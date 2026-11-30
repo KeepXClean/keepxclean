@@ -198,6 +198,15 @@ export interface BentoV020HighlightsTranslations {
   cloudSync: BentoHighlightItem;
 }
 
+export interface BentoV030HighlightsTranslations {
+  badge: string;
+  title: string;
+  dualTrackFreq: BentoHighlightItem;
+  threadTrust: BentoHighlightItem;
+  quoteAndScene: BentoHighlightItem;
+  dryRunTriage: BentoHighlightItem;
+}
+
 export interface BentoTranslations {
   badge: string;
   title: string;
@@ -209,6 +218,7 @@ export interface BentoTranslations {
   card3: BentoCard3Translations;
   card4: BentoCard4Translations;
   v020Highlights: BentoV020HighlightsTranslations;
+  v030Highlights: BentoV030HighlightsTranslations;
 }
 
 export interface ArchitectureTranslations {

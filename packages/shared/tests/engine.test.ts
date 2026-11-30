@@ -72,7 +72,7 @@ function makeMockTweet(
 describe('KeepXClean Rule Engine', () => {
   it('respects master and per-rule switches for profile badges', () => {
     const config = createDefaultConfig();
-    const author = makeMockAuthor({ dailyTweetRate: 100 });
+    const author = makeMockAuthor({ statusesCount: 18000, dailyTweetRate: 180 });
     expect(
       evaluateAuthorProfile(author, config).riskBadges.length
     ).toBeGreaterThan(0);
@@ -95,19 +95,19 @@ describe('KeepXClean Rule Engine', () => {
   });
 
   it('intercepts high-frequency daily posters', () => {
-    const config = createDefaultConfig('standard'); // maxDailyTweets = 45
+    const config = createDefaultConfig('standard'); // maxDailyTweets = 150
     const tweet = makeMockTweet(
       {},
       {
-        statusesCount: 9500,
+        statusesCount: 18000,
         accountAgeDays: 100,
-        dailyTweetRate: 95,
+        dailyTweetRate: 180,
       }
     );
     const res = evaluateTweet(tweet, config);
     expect(res.blocked).toBe(true);
     expect(res.ruleId).toBe('high_frequency_daily');
-    expect(res.reasonText).toContain('High frequency: 95 posts/day');
+    expect(res.reasonText).toContain('High frequency: 180 posts/day');
     expect(res.evidence).toContainEqual({
       label: 'Daily limit',
       value: config.rules.highFrequency.maxDailyTweets,
@@ -115,7 +115,7 @@ describe('KeepXClean Rule Engine', () => {
 
     config.locale = 'zh-CN';
     const zhRes = evaluateTweet(tweet, config);
-    expect(zhRes.reasonText).toContain('历史日均 95 条');
+    expect(zhRes.reasonText).toContain('历史日均 180 条');
     expect(zhRes.evidence).toContainEqual({
       label: '日均上限',
       value: config.rules.highFrequency.maxDailyTweets,
@@ -198,19 +198,41 @@ describe('KeepXClean Rule Engine', () => {
     const config = createDefaultConfig('standard');
     config.enabledCloudLangGroups = [...CLOUD_KEYWORD_LANG_GROUPS];
 
-    // Every built-in cloud keyword must have a unique ID, compile cleanly, and default to no follower exemption
+    // Built-in cloud keywords: cliche rules carry 20,000-follower exemption while hard scam/nsfw/crypto/follow carry none
     const ids = DEFAULT_CLOUD_KEYWORDS.map((k) => k.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const item of DEFAULT_CLOUD_KEYWORDS) {
       expect(() => new RegExp(item.pattern, 'i')).not.toThrow();
-      expect(item.maxFollowersExempt).toBeUndefined();
+      if (item.packCategory === 'cliche') {
+        expect(item.maxFollowersExempt).toBe(20_000);
+      } else {
+        expect(item.maxFollowersExempt).toBeUndefined();
+      }
     }
 
-    // High-follower unfollowed marketing accounts (e.g. 500k followers) are still intercepted by default
+    // Established creators (>= 20k followers) are exempted on cliché rules, while < 20k cliche & 500k scam still block
     expect(
       evaluateTweet(
         makeMockTweet(
           { text: '冷知识：章鱼其实有三颗心脏。' },
+          { followersCount: 500_000 }
+        ),
+        config
+      ).blocked
+    ).toBe(false);
+    expect(
+      evaluateTweet(
+        makeMockTweet(
+          { text: '冷知识：章鱼其实有三颗心脏。' },
+          { followersCount: 19_999 }
+        ),
+        config
+      ).ruleId
+    ).toBe('cloud_keyword');
+    expect(
+      evaluateTweet(
+        makeMockTweet(
+          { text: '最新纸飞机 Telegram 中文汉化包点击安装' },
           { followersCount: 500_000 }
         ),
         config
@@ -384,7 +406,7 @@ describe('KeepXClean Rule Engine', () => {
       expect(res.ruleId).toBe('reply_spam');
     }
 
-    // Bio funnel link spam (linktr.ee / t.me) in replies is caught, while github.com is allowed
+    // Creator multi-link bio (linktr.ee) with substantive reply is allowed, while short water reply or high-risk t.me bio link is caught
     const funnelBioReply = makeMockTweet(
       {
         scene: 'reply',
@@ -393,10 +415,41 @@ describe('KeepXClean Rule Engine', () => {
       },
       {
         followersCount: 300,
-        bioUrls: ['https://linktr.ee/crypto_girl'],
+        bioUrls: ['https://linktr.ee/indie_creator'],
       }
     );
-    expect(evaluateTweet(funnelBioReply, config).ruleId).toBe('reply_spam');
+    expect(evaluateTweet(funnelBioReply, config).blocked).toBe(false);
+
+    const creatorBioWaterReply = makeMockTweet(
+      {
+        scene: 'reply',
+        isReply: true,
+        text: '@author This!',
+      },
+      {
+        followersCount: 300,
+        bioUrls: ['https://linktr.ee/indie_creator'],
+      }
+    );
+    expect(evaluateTweet(creatorBioWaterReply, config).ruleId).toBe(
+      'reply_spam'
+    );
+
+    const noCloudCfg = { ...config, enableCloudKeywords: false };
+    const highRiskBioReply = makeMockTweet(
+      {
+        scene: 'reply',
+        isReply: true,
+        text: '@author Totally agree with your perspective on the market today!',
+      },
+      {
+        followersCount: 300,
+        bioUrls: ['https://t.me/+secret_vip'],
+      }
+    );
+    expect(evaluateTweet(highRiskBioReply, noCloudCfg).ruleId).toBe(
+      'reply_spam'
+    );
 
     const githubBioReply = makeMockTweet(
       {
@@ -623,25 +676,55 @@ describe('KeepXClean Rule Engine', () => {
       ).ruleId
     ).toBe('keyword');
 
-    // 4. Followed friend quoting an unfollowed crowd-blocked scammer is caught with scammer's UID in evidence
+    // 4. Followed friend quoting an unfollowed crowd-blocked scammer with substantive warning commentary is exempted,
+    // while pure RTs and single-symbol promo quotes still block with scammer's UID in evidence
     const snapshot = createDefaultCrowdSnapshot();
     snapshot.counts['scammer-99'] = { c: 6, t: 'scam' };
+    const scammerAuthor = makeMockAuthor({
+      restId: 'scammer-99',
+      screenName: 'scam_airdrop',
+      followersCount: 300,
+      following: false,
+    });
     const followedQuotingScammer = makeMockTweet(
       {
         text: '大家小心这个骗子',
-        quotedAuthor: makeMockAuthor({
-          restId: 'scammer-99',
-          screenName: 'scam_airdrop',
-          followersCount: 300,
-          following: false,
-        }),
+        quotedAuthor: scammerAuthor,
       },
       { restId: 'friend-1', screenName: 'my_friend', following: true }
     );
-    const quoteRes = evaluateTweet(followedQuotingScammer, config, snapshot);
-    expect(quoteRes.blocked).toBe(true);
-    expect(quoteRes.ruleId).toBe('crowd_block');
-    expect(quoteRes.evidence).toContainEqual({
+    expect(evaluateTweet(followedQuotingScammer, config, snapshot).blocked).toBe(
+      false
+    );
+
+    const followedDotQuote = makeMockTweet(
+      {
+        text: '.',
+        quotedAuthor: scammerAuthor,
+      },
+      { restId: 'friend-1', screenName: 'my_friend', following: true }
+    );
+    const dotQuoteRes = evaluateTweet(followedDotQuote, config, snapshot);
+    expect(dotQuoteRes.blocked).toBe(true);
+    expect(dotQuoteRes.ruleId).toBe('crowd_block');
+    expect(dotQuoteRes.evidence).toContainEqual({
+      key: 'hit_uid',
+      label: 'Matched UID',
+      value: 'scammer-99',
+    });
+
+    const followedPureRt = makeMockTweet(
+      {
+        text: 'RT @scam_airdrop: claim free airdrop now',
+        retweetedText: 'claim free airdrop now',
+        retweetedAuthor: scammerAuthor,
+      },
+      { restId: 'friend-1', screenName: 'my_friend', following: true }
+    );
+    const pureRtRes = evaluateTweet(followedPureRt, config, snapshot);
+    expect(pureRtRes.blocked).toBe(true);
+    expect(pureRtRes.ruleId).toBe('crowd_block');
+    expect(pureRtRes.evidence).toContainEqual({
       key: 'hit_uid',
       label: 'Matched UID',
       value: 'scammer-99',
@@ -652,13 +735,13 @@ describe('KeepXClean Rule Engine', () => {
     const config = createDefaultConfig('standard');
     const followedHighFreq = makeMockTweet(
       {},
-      { dailyTweetRate: 120, statusesCount: 12000, following: true }
+      { dailyTweetRate: 180, statusesCount: 18000, following: true }
     );
     expect(evaluateTweet(followedHighFreq, config).blocked).toBe(false);
 
     const profileHighFreq = makeMockTweet(
       { scene: 'profile' },
-      { dailyTweetRate: 120, statusesCount: 12000, following: false }
+      { dailyTweetRate: 180, statusesCount: 18000, following: false }
     );
     const profileRes = evaluateTweet(profileHighFreq, config);
     expect(profileRes.blocked).toBe(false);
@@ -781,7 +864,7 @@ describe('KeepXClean Rule Engine', () => {
               created_at_ms: createdAtMs,
             },
             tweet_counts: {
-              tweets: 9500, // 95 tweets/day over 100 days
+              tweets: 18000, // 180 tweets/day over 100 days
               media_tweets: 120,
             },
             relationship_counts: {
@@ -812,7 +895,7 @@ describe('KeepXClean Rule Engine', () => {
                                 rest_id: '2040000000000000001',
                                 details: {
                                   full_text:
-                                    'Posting 95 times a day with new 2026 schema!',
+                                    'Posting 180 times a day with new 2026 schema!',
                                   hashtag_entities: [],
                                   cashtag_entities: [],
                                   url_entities: [],
@@ -832,7 +915,7 @@ describe('KeepXClean Rule Engine', () => {
                                         created_at_ms: createdAtMs,
                                       },
                                       tweet_counts: {
-                                        tweets: 9500,
+                                        tweets: 18000,
                                       },
                                       relationship_counts: {
                                         followers: 80,
@@ -868,8 +951,8 @@ describe('KeepXClean Rule Engine', () => {
 
     const authorRecord = processed.authorsByScreenName['spammer_2026'];
     expect(authorRecord).toBeDefined();
-    expect(authorRecord.author.statusesCount).toBe(9500);
-    expect(authorRecord.author.dailyTweetRate).toBeGreaterThan(90);
+    expect(authorRecord.author.statusesCount).toBe(18000);
+    expect(authorRecord.author.dailyTweetRate).toBeGreaterThan(170);
     expect(processed.modified).toBe(true);
     expect(processed.interceptedLogs).toHaveLength(1);
     expect(processed.interceptedLogs[0].ruleId).toBe('high_frequency_daily');
@@ -1144,16 +1227,31 @@ describe('KeepXClean Rule Engine', () => {
     };
 
     const processed = processGraphqlResponsePayload(
-      graphqlQuotePayload,
+      structuredClone(graphqlQuotePayload),
       'https://x.com/i/api/graphql/xxx/HomeTimeline',
       '/home',
       config,
       snapshot
     );
-    expect(processed.modified).toBe(true);
-    expect(processed.interceptedLogs).toHaveLength(1);
-    expect(processed.interceptedLogs[0].authorUid).toBe('u-scammer-jp');
-    expect(processed.interceptedLogs[0].authorScreenName).toBe('scammer_jp');
+    // Followed friend's substantive warning Quote Tweet ('注意喚起です') is exempted in v0.3.0
+    expect(processed.modified).toBe(false);
+    expect(processed.interceptedLogs).toHaveLength(0);
+
+    // Non-substantive single-dot Quote Tweet by followed friend still blocks and attributes scammer_jp
+    const dotQuotePayload = structuredClone(graphqlQuotePayload);
+    dotQuotePayload.data.home.home_timeline_urt.instructions[0]!.entries[0]!.content.itemContent.tweet_results.result.legacy.full_text =
+      '.';
+    const dotProcessed = processGraphqlResponsePayload(
+      dotQuotePayload,
+      'https://x.com/i/api/graphql/xxx/HomeTimeline',
+      '/home',
+      config,
+      snapshot
+    );
+    expect(dotProcessed.modified).toBe(true);
+    expect(dotProcessed.interceptedLogs).toHaveLength(1);
+    expect(dotProcessed.interceptedLogs[0].authorUid).toBe('u-scammer-jp');
+    expect(dotProcessed.interceptedLogs[0].authorScreenName).toBe('scammer_jp');
   });
 
   it('detects profile, reply, search, and timeline scenes accurately across GraphQL and SSR URLs', () => {

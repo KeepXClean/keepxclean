@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type ReactNode,
 } from 'react';
 import {
@@ -31,7 +32,6 @@ import {
   useI18n,
 } from '../i18n';
 import {
-  command,
   isExtensionContextValid,
   reloadXTabs,
   runtimeUrl,
@@ -130,7 +130,8 @@ export function Panel({
   action,
   children,
   className = '',
-}: {
+  ...props
+}: Omit<HTMLAttributes<HTMLElement>, 'title'> & {
   title?: string;
   description?: string;
   action?: ReactNode;
@@ -138,7 +139,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`panel ${className}`.trim()}>
+    <section className={`panel ${className}`.trim()} {...props}>
       {title && (
         <div className="panel-header">
           <div>
@@ -266,14 +267,14 @@ export function ReloadXButton({
 export function Pill({
   children,
   kind = '',
-  title,
-}: {
+  className = '',
+  ...props
+}: HTMLAttributes<HTMLSpanElement> & {
   children: ReactNode;
   kind?: string;
-  title?: string;
 }) {
   return (
-    <span className={`pill ${kind}`.trim()} title={title}>
+    <span className={`pill ${kind} ${className}`.trim()} {...props}>
       {children}
     </span>
   );
@@ -739,16 +740,16 @@ export function usePagination<T>(items: T[], resetKey: string) {
   const pageSize = 25;
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
   const prevResetKey = useRef(resetKey);
+  const isReset = prevResetKey.current !== resetKey;
   useEffect(() => {
     if (prevResetKey.current !== resetKey) {
       prevResetKey.current = resetKey;
       setPage(1);
+    } else if (page > pages) {
+      setPage(pages);
     }
-  }, [resetKey]);
-  useEffect(() => {
-    if (page > pages) setPage(pages);
-  }, [page, pages]);
-  const current = Math.min(page, pages);
+  }, [resetKey, page, pages]);
+  const current = isReset ? 1 : Math.min(page, pages);
   return {
     page: current,
     setPage,
@@ -855,11 +856,10 @@ export function LoadError({ error }: { error: string }) {
               throw new Error(m.errors.contextInvalidated);
             }
             const data = await chrome.storage.local.get(STORAGE_KEYS.CONFIG);
-            await command({
+            await mutate({
               type: 'config.recover',
               expected: digest(data[STORAGE_KEYS.CONFIG]),
             });
-            await reload();
           }}
         >
           <p>{m.common.restoreDefaultsConfirmBody}</p>

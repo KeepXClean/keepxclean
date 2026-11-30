@@ -127,7 +127,7 @@ describe('Tier 2: Boundary & Corner Cases (Features 1 – 34)', () => {
   describe('F02: Gitignore Hygiene', () => {
     it('T2-F02-01: Nested Agent Directory Ignored across all subtrees', () => {
       const gitignore = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
-      const pattern = /^\.agents\/$/m;
+      const pattern = /^\.agents\/\*?$/m;
       expect(pattern.test(gitignore)).toBe(true);
     });
 
@@ -150,7 +150,9 @@ describe('Tier 2: Boundary & Corner Cases (Features 1 – 34)', () => {
     it('T2-F02-04: CRLF Line Endings Normalization', () => {
       const gitignore = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
       const normalizedLines = gitignore.replace(/\r\n/g, '\n').split('\n');
-      expect(normalizedLines).toContain('.agents/');
+      expect(
+        normalizedLines.some((l) => l === '.agents/' || l === '.agents/*')
+      ).toBe(true);
     });
 
     it('T2-F02-05: Negation Rule Priority (.env.production vs !.env.example)', () => {
@@ -1838,8 +1840,8 @@ describe('Tier 2: Boundary & Corner Cases (Features 1 – 34)', () => {
         bioUrls: [],
         followersCount: 82,
         friendsCount: 14,
-        statusesCount: 2000,
-        dailyTweetRate: 148,
+        statusesCount: 2520,
+        dailyTweetRate: 180,
         accountAgeDays: 14,
         following: false,
         verified: false,

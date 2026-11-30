@@ -21,6 +21,7 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 import {
+  createDefaultCrowdSnapshot,
   TWEET_LANGUAGE_CODES,
   getTweetLanguageLabel,
   resolveEnabledCloudLangGroups,
@@ -46,6 +47,7 @@ import {
   Switch,
 } from '../../ui/components';
 import { useFocusHighlight, useHashQuery } from '../../ui/useHashQuery';
+import { RulesDryRunSandbox } from './RulesDryRunSandbox';
 
 export const ruleDefinitions = [
   { key: 'replySpam', icon: MessageCircle },
@@ -64,6 +66,7 @@ export const ruleDefinitions = [
 const SCENE_MODE_ORDER: SceneModeKey[] = [
   'for_you',
   'following',
+  'lists',
   'reply',
   'search',
 ];
@@ -128,12 +131,35 @@ export function summarizeRule(
     }
     case 'highFrequency': {
       const r = rules.highFrequency;
-      return m.rules.summary.highFreq(
-        r.maxDailyTweets,
-        r.slidingWindowEnabled,
-        r.slidingWindowHours,
-        r.slidingWindowMaxTweets
-      );
+      const parts: string[] = [];
+      if (r.dailyAverageEnabled) {
+        let dailyPart = m.rules.summary.highFreqDaily(r.maxDailyTweets);
+        if (r.dailyAverageMaxFollowers > 0) {
+          dailyPart += ` (${m.rules.summary.highFreqDailyFollowers(
+            formatCount(r.dailyAverageMaxFollowers, locale)
+          )})`;
+        }
+        parts.push(dailyPart);
+        if (r.dailyAverageExemptReplies) {
+          parts.push(m.rules.summary.highFreqReplyExempt);
+        }
+      }
+      if (r.slidingWindowEnabled) {
+        parts.push(
+          m.rules.summary.highFreqWindow(
+            r.slidingWindowHours,
+            r.slidingWindowMaxTweets
+          )
+        );
+      }
+      if (r.maxTopLevelRepliesPerAuthor > 0) {
+        parts.push(
+          m.rules.summary.highFreqTopLevelReplies(r.maxTopLevelRepliesPerAuthor)
+        );
+      }
+      return parts.length
+        ? parts.join(' · ')
+        : m.rules.summary.enabledSelectItems;
     }
     case 'crowdBlock':
       return m.rules.summary.crowdBlock(rules.crowdBlock.minBlockCount);
@@ -291,7 +317,7 @@ export function rulePatch(
 export function RulesPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { config, snapshot } = data!;
+  const { config, snapshot = createDefaultCrowdSnapshot() } = data!;
   const hashQuery = useHashQuery();
   const focusRuleParam = hashQuery.get('focus') || hashQuery.get('rule');
   const validRuleFocus = ruleDefinitions.some((r) => r.key === focusRuleParam)
@@ -361,8 +387,17 @@ export function RulesPage() {
         field: 'maxDailyTweets',
         title: m.rules.fields.maxDailyTweets.title,
         unit: m.rules.fields.maxDailyTweets.unit,
-        max: 150,
-        step: 0.1,
+        min: 1,
+        max: 300,
+        step: 1,
+      },
+      {
+        field: 'dailyAverageMaxFollowers',
+        title: m.rules.fields.dailyAverageMaxFollowers.title,
+        unit: m.rules.fields.dailyAverageMaxFollowers.unit,
+        min: 0,
+        step: 500,
+        max: 50000,
       },
       {
         field: 'slidingWindowHours',
@@ -370,12 +405,22 @@ export function RulesPage() {
         unit: m.rules.fields.slidingWindowHours.unit,
         min: 0.1,
         step: 0.1,
+        max: 24,
       },
       {
         field: 'slidingWindowMaxTweets',
         title: m.rules.fields.slidingWindowMaxTweets.title,
         unit: m.rules.fields.slidingWindowMaxTweets.unit,
-        max: 25,
+        min: 1,
+        max: 60,
+      },
+      {
+        field: 'maxTopLevelRepliesPerAuthor',
+        title: m.rules.fields.maxTopLevelRepliesPerAuthor.title,
+        unit: m.rules.fields.maxTopLevelRepliesPerAuthor.unit,
+        min: 0,
+        step: 1,
+        max: 20,
       },
     ],
     crowdBlock: [
@@ -463,6 +508,14 @@ export function RulesPage() {
       { field: 'blockFollowBack', title: m.rules.fields.blockFollowBack },
     ],
     highFrequency: [
+      {
+        field: 'dailyAverageEnabled',
+        title: m.rules.fields.dailyAverageEnabled,
+      },
+      {
+        field: 'dailyAverageExemptReplies',
+        title: m.rules.fields.dailyAverageExemptReplies,
+      },
       {
         field: 'slidingWindowEnabled',
         title: m.rules.fields.slidingWindowEnabled,
@@ -613,6 +666,7 @@ export function RulesPage() {
                 {hasBypassScene && (
                   <Banner>{m.rules.sceneModes.bypassNote}</Banner>
                 )}
+                <Banner>{m.rules.sceneModes.bookmarksNote}</Banner>
                 {overrideCount > 0 && (
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
                     <Button
@@ -624,6 +678,7 @@ export function RulesPage() {
                             sceneModes: {
                               for_you: 'inherit',
                               following: 'inherit',
+                              lists: 'inherit',
                               reply: 'inherit',
                               search: 'inherit',
                             },
@@ -865,6 +920,18 @@ export function RulesPage() {
             />
           </Setting>
           <Setting
+            title={m.rules.exemptFollowersTitle}
+            description={m.rules.exemptFollowersDesc}
+          >
+            <Switch
+              label={m.rules.exemptFollowersTitle}
+              checked={config.exemptFollowers}
+              onChange={(exemptFollowers) =>
+                perform({ type: 'config.patch', patch: { exemptFollowers } })
+              }
+            />
+          </Setting>
+          <Setting
             title={m.rules.profileBadgeOnlyTitle}
             description={m.rules.profileBadgeOnlyDesc}
           >
@@ -880,6 +947,19 @@ export function RulesPage() {
             />
           </Setting>
         </Panel>
+
+        <RulesDryRunSandbox
+          config={config}
+          snapshot={snapshot}
+          onJumpToRule={(ruleKey) => {
+            setExpanded(ruleKey);
+            requestAnimationFrame(() => {
+              document
+                .querySelector(`[data-rule-key="${ruleKey}"]`)
+                ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            });
+          }}
+        />
       </div>
     </Page>
   );

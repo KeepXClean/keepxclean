@@ -1502,7 +1502,8 @@ describe('Tier 4 (v0.2.0): Real-World Multi-Feature User Journeys (10 Journeys)'
           const copiedSummary = String(
             mountedDegraded.clipboardWrites[mountedDegraded.clipboardWrites.length - 1]
           );
-          expect(copiedSummary).toContain('0.2.0');
+          const rootPkgForDiag = JSON.parse(requireFile('package.json')) as { version: string };
+          expect(copiedSummary).toContain(rootPkgForDiag.version);
           expect(/HomeTimeline|TweetDetail/.test(copiedSummary)).toBe(true);
           expect(/home_renamed_v4|threaded_v4/.test(copiedSummary)).toBe(true);
           expect(copiedSummary).not.toContain('secret_canary_t4');
@@ -1821,7 +1822,8 @@ describe('Tier 4 (v0.2.0): Real-World Multi-Feature User Journeys (10 Journeys)'
   // T4-V2-10: Release & CWS Auditor Compliance Walkthrough
   // -------------------------------------------------------------------------
   it('T4-V2-10: Release & CWS Auditor Compliance Walkthrough', async () => {
-    // (1) All 5 workspace package.json files === '0.2.0', CHANGELOG.md & web CURRENT_VERSION === 'v0.2.0'
+    const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
+    // (1) All 5 workspace package.json files === rootPkg.version, CHANGELOG.md & web CURRENT_VERSION === `v${rootPkg.version}`
     for (const pkgRel of [
       'package.json',
       'packages/shared/package.json',
@@ -1830,18 +1832,18 @@ describe('Tier 4 (v0.2.0): Real-World Multi-Feature User Journeys (10 Journeys)'
       'apps/web/package.json',
     ]) {
       const pkg = JSON.parse(requireFile(pkgRel)) as { version?: string };
-      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: '0.2.0' });
+      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: rootPkg.version });
     }
     const changelog = requireFile('CHANGELOG.md', 'root CHANGELOG.md');
-    expect(changelog).toContain('0.2.0');
+    expect(changelog).toContain(rootPkg.version);
 
     const webCfg = await requireModule<{ CURRENT_VERSION?: string }>(
       'apps/web/src/config.ts',
       'web config'
     );
-    expect(webCfg.CURRENT_VERSION).toBe('v0.2.0');
+    expect(webCfg.CURRENT_VERSION).toBe(`v${rootPkg.version}`);
 
-    // (2) 10 web locales 100% key parity, '0.2.0' present, 0 stale '0.1.2', distinct localization
+    // (2) 10 web locales 100% key parity, rootPkg.version present, 0 stale '0.1.2', distinct localization
     const webLocales = await requireModule<{ getDictionary: (loc: string) => Record<string, any> }>(
       'apps/web/src/locales/index.ts',
       'web locales'
@@ -1851,7 +1853,7 @@ describe('Tier 4 (v0.2.0): Real-World Multi-Feature User Journeys (10 Journeys)'
     for (const loc of Shared.SUPPORTED_LOCALES) {
       const dict = webLocales.getDictionary(loc);
       expect(collectAllKeys(dict)).toEqual(enKeys);
-      expect(String(dict.nav?.downloadCta ?? '')).toContain('0.2.0');
+      expect(String(dict.nav?.downloadCta ?? '')).toContain(rootPkg.version);
       const src = requireFile(`apps/web/src/locales/${loc}.ts`);
       expect(src).not.toMatch(/(?:^|[^0-9.])0\.1\.2(?![0-9])/);
     }
@@ -1898,7 +1900,7 @@ describe('Tier 4 (v0.2.0): Real-World Multi-Feature User Journeys (10 Journeys)'
     }>('apps/web/src/components/HeroSandbox/types.ts', 'HeroSandbox types');
 
     const sandbox = getSandboxData('en');
-    expect(sandbox.originalPost.content).toContain('v0.2.0');
+    expect(sandbox.originalPost.content).toContain(`v${rootPkg.version}`);
     expect(/grok/i.test(combinedSandbox)).toBe(true);
     expect(/(duplicate|复读|重复|dup)/i.test(combinedSandbox)).toBe(true);
     expect(/(for[_\s-]?you|following|推荐|关注)/i.test(combinedSandbox)).toBe(true);

@@ -14,8 +14,8 @@ import type {
   TriggeredRuleId,
 } from '@keepxclean/shared';
 import { formatCount, useI18n, type ExtensionMessages } from '../i18n';
-import { disableMatchedTarget, openOptions } from '../services/client';
-import { useApp } from '../state/store';
+import { openOptions } from '../services/client';
+import { mutate, useApp } from '../state/store';
 import {
   Banner,
   BrandIcon,
@@ -493,9 +493,11 @@ function Inline({
       data?.config.localBlocklistUids,
       author.restId
     );
-    const crowdCount = hasOwnUid(data?.snapshot.counts, author.restId)
-      ? (data?.snapshot.counts[author.restId]?.c ?? 0)
-      : 0;
+    const crowdEntry = hasOwnUid(data?.snapshot.counts, author.restId)
+      ? data?.snapshot.counts[author.restId]
+      : undefined;
+    const crowdCount =
+      crowdEntry && crowdEntry.t !== 'other' ? crowdEntry.c : 0;
     const badges = item.badges ?? [];
     const hasCrowdBadge = Boolean(item.hasCrowdBadge);
     const createdHint = author.createdAt
@@ -625,7 +627,7 @@ export function ContentApp({ controller }: { controller: DomController }) {
 
   async function handleDisableTarget(target: MatchedTarget) {
     try {
-      await disableMatchedTarget(target);
+      await mutate({ type: 'target.disable', target });
       setInlineNotice({
         id: Date.now(),
         kind: 'success',

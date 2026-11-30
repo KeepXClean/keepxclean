@@ -16,7 +16,7 @@ export const zhCN: TranslationDictionary = {
     faq: '常见问答',
     privacy: '隐私政策',
     github: 'GitHub 源码',
-    downloadCta: '获取 v0.2.0',
+    downloadCta: '获取 v0.3.0',
     addToChrome: '添加至 Chrome',
     cwsBadge: 'Chrome 商店审核中',
     cwsReviewBadge: 'Chrome 商店审核中',
@@ -32,8 +32,8 @@ export const zhCN: TranslationDictionary = {
     headlineHighlight: 'X 时间线与评论区',
     subheadline:
       '直接解析 X 自身 GraphQL 响应，在浏览器本地以 <1ms 确定性执行。新增官方 @grok 保护、同贴复读水军拦截、10 语种公共词库包、离线规则包与可选跨设备同步，零新增扩展权限。',
-    ctaDownload: '下载 GitHub 发布版 (v0.2.0)',
-    ctaPrimary: '下载 GitHub 发布版 (v0.2.0)',
+    ctaDownload: '下载 GitHub 发布版 (v0.3.0)',
+    ctaPrimary: '下载 GitHub 发布版 (v0.3.0)',
     ctaStore: '添加至 Chrome',
     ctaSecondary: '查看 GitHub 源码',
     ctaGitHub: '查看 GitHub 源码',
@@ -83,7 +83,7 @@ export const zhCN: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0 正式发布！本地优先架构，<1ms 确定性规则匹配，新增官方 @grok 保护、同贴复读去重与 10 语种公共词库包，零新增权限。',
+        'KeepXClean v0.3.0 正式发布！本地优先架构，<1ms 确定性规则匹配，新增官方 @grok 保护、同贴复读去重与 10 语种公共词库包，零新增权限。',
       time: '2小时前',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const zhCN: TranslationDictionary = {
         desc: '通过 chrome.storage.sync 分片（≤6 KB）同步规则、分场景策略、外链域名与规则包并提供三选一冲突处理；大体积本地黑名单与日志始终留存本机。',
       },
     },
+    v030Highlights: {
+      badge: 'v0.3.0 精准防误伤升级',
+      title: '上下文感知精准降噪，彻底告别正常讨论误屏蔽',
+      dualTrackFreq: {
+        tag: 'Snowflake 真实时间滑窗',
+        title: '真实发布时间滑动窗口与可配置双轨高频',
+        desc: '基于推文真实发布时间统计短时刷屏，彻底消除搜索与翻旧帖误杀；评论区豁免历史终身日均，让活跃老推友自由参与讨论。',
+      },
+      threadTrust: {
+        tag: '对话上下文保护',
+        title: '会话分支信任传递、楼中楼与自发帖保护',
+        desc: '楼主、本人或已关注账号参与的对话分支自动放行上下文，保护连载长推串、楼中楼追问与自发帖下的读者互动及高赞神评。',
+      },
+      quoteAndScene: {
+        tag: '引用免连坐 · 书签与列表',
+        title: '带评引用贴保护、书签免拦与列表独立场景',
+        desc: '关注人发表实质性评论的引用贴不再因原帖违规而连坐隐藏；书签页默认仅去广告，X 列表支持独立分场景策略。',
+      },
+      dryRunTriage: {
+        tag: '本地沙盒 · 排除词复盘',
+        title: '纯本地规则试运行回测沙盒、排除词与疑似误伤筛选',
+        desc: '设置页粘贴文本即可 <1ms 本地预览命中与豁免；自定义词支持填写排除词（例外词），拦截历史支持一键筛出疑似误伤记录。',
+      },
+    },
   },
   architecture: {
     badge: '本地优先架构',
@@ -264,10 +288,10 @@ export const zhCN: TranslationDictionary = {
     sectionDesc:
       '下载 Release 压缩包 · 本地解压 · 打开 Chrome 开发者模式加载已解压程序。',
     copyTooltip: '复制 chrome://extensions',
-    readyStatus: 'KeepXClean v0.2.0 · 就绪可用',
+    readyStatus: 'KeepXClean v0.3.0 · 就绪可用',
     step1Title: '第一步：下载发布包 (.zip)',
     step1Desc:
-      '从 GitHub Releases 下载最新的 keepxclean-v0.2.0.zip 并解压到本地固定文件夹。',
+      '从 GitHub Releases 下载最新的 keepxclean-v0.3.0.zip 并解压到本地固定文件夹。',
     step1Action: '下载发布包 (.zip)',
     step2Title: '第二步：开启扩展开发者模式',
     step2Desc:
@@ -336,7 +360,7 @@ export const zhCN: TranslationDictionary = {
     install: '安装指南',
     faq: '常见问答',
     githubRepo: 'GitHub 仓库',
-    releaseZip: '发布包 v0.2.0 (.zip)',
+    releaseZip: '发布包 v0.3.0 (.zip)',
     statsApi: '社区防线 API',
     issues: '问题反馈',
     privacyPolicy: '隐私政策（双语）',

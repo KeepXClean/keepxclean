@@ -16,7 +16,7 @@ export const fr: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Confidentialité',
     github: 'GitHub',
-    downloadCta: 'Obtenir v0.2.0',
+    downloadCta: 'Obtenir v0.3.0',
     addToChrome: 'Ajouter à Chrome',
     cwsBadge: 'En cours d’examen sur Chrome Web Store',
     cwsReviewBadge: 'En cours d’examen sur Chrome Web Store',
@@ -32,8 +32,8 @@ export const fr: TranslationDictionary = {
     headlineHighlight: 'dans vos réponses et timeline sur X',
     subheadline:
       'Filtrage local déterministe en < 1ms sur les réponses GraphQL de X. Protection officielle de @grok, blocage des réponses dupliquées, packs publics en 10 langues, packs hors ligne et synchronisation facultative sans nouvelle permission.',
-    ctaDownload: 'Télécharger la version (v0.2.0)',
-    ctaPrimary: 'Télécharger la version (v0.2.0)',
+    ctaDownload: 'Télécharger la version (v0.3.0)',
+    ctaPrimary: 'Télécharger la version (v0.3.0)',
     ctaStore: 'Ajouter à Chrome',
     ctaSecondary: 'Voir le code sur GitHub',
     ctaGitHub: 'Voir le code sur GitHub',
@@ -83,7 +83,7 @@ export const fr: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0 est disponible ! Moteur local déterministe en < 1ms avec protection officielle de @grok, déduplication des réponses copiées et packs publics en 10 langues, sans nouvelle permission.',
+        'KeepXClean v0.3.0 est disponible ! Moteur local déterministe en < 1ms avec protection officielle de @grok, déduplication des réponses copiées et packs publics en 10 langues, sans nouvelle permission.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const fr: TranslationDictionary = {
         desc: 'Synchronisez règles, modes par scène, domaines et packs via chrome.storage.sync par blocs <=6 Ko avec choix en cas de conflit ; les listes de blocage locales et journaux restent sur l’appareil.',
       },
     },
+    v030Highlights: {
+      badge: 'Nouveautés v0.3.0',
+      title: 'Moteur de précision anti-faux positifs et protection du contexte',
+      dualTrackFreq: {
+        tag: 'Fenêtre réelle Snowflake',
+        title: 'Fenêtre glissante sur l’heure réelle de publication et fréquence configurable',
+        desc: 'Évalue les rafales selon l’horodatage réel du post et non le défilement, éliminant les faux blocages en recherche tout en exemptant les discussions en réponses.',
+      },
+      threadTrust: {
+        tag: 'Contexte de discussion',
+        title: 'Confiance des fils, auto-threads et protection des lecteurs',
+        desc: 'Propage la confiance aux branches impliquant l’auteur ou vos abonnements, protège les auto-threads et sous-réponses, et préserve les retours sous vos propres posts.',
+      },
+      quoteAndScene: {
+        tag: 'Citations et scènes',
+        title: 'Citations commentées protégées, Signets et Listes',
+        desc: 'Les citations argumentées des comptes suivis ne subissent plus de blocage collatéral ; vos Signets restent intacts et les Listes disposent de leur propre mode.',
+      },
+      dryRunTriage: {
+        tag: 'Bac à sable local & exclusions',
+        title: 'Simulation locale de règles, mots exclus et tri des faux positifs',
+        desc: 'Testez vos règles localement en <1ms, ajoutez des mots d’exclusion en texte clair sans regex complexe et filtrez les faux positifs suspectés en 1 clic.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture Local-First',
@@ -264,10 +288,10 @@ export const fr: TranslationDictionary = {
     sectionDesc:
       'Télécharger l’archive ZIP · Extraire le dossier · Activer le mode développeur Chrome et charger.',
     copyTooltip: 'Copier chrome://extensions',
-    readyStatus: 'KeepXClean v0.2.0 · Prêt à nettoyer',
+    readyStatus: 'KeepXClean v0.3.0 · Prêt à nettoyer',
     step1Title: 'Étape 1 : Télécharger l’archive (.zip)',
     step1Desc:
-      'Téléchargez la dernière archive keepxclean (v0.2.0) depuis les versions GitHub et extrayez-la dans un dossier.',
+      'Téléchargez la dernière archive keepxclean (v0.3.0) depuis les versions GitHub et extrayez-la dans un dossier.',
     step1Action: 'Télécharger le fichier ZIP',
     step2Title: 'Étape 2 : Activer le mode développeur',
     step2Desc:
@@ -336,7 +360,7 @@ export const fr: TranslationDictionary = {
     install: 'Guide d’installation',
     faq: 'FAQ',
     githubRepo: 'Dépôt GitHub',
-    releaseZip: 'Version v0.2.0 (.zip)',
+    releaseZip: 'Version v0.3.0 (.zip)',
     statsApi: 'API Statistiques',
     issues: 'Suivi des Problèmes',
     privacyPolicy: 'Politique de Confidentialité (Bilingue)',

@@ -5,8 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare } from 'miniflare';
 import {
   CLOUD_KEYWORD_LANG_GROUPS,
+  createDefaultConfig,
   DEFAULT_CLOUD_KEYWORDS,
+  evaluateTweet,
+  HIGH_FOLLOWER_PROTECT_THRESHOLD,
   isCloudKeywordLangGroup,
+  type BlockReasonTag,
+  type CrowdBlockSnapshot,
+  type ExtractedTweet,
   type KeywordRuleItem,
 } from '@keepxclean/shared';
 import {
@@ -1340,6 +1346,829 @@ describe('D1 0004 lang_group snapshot passthrough, upgrade safety & security inv
         await db.prepare('DELETE FROM cloud_keywords WHERE id = ?').bind(id).run();
       }
       await requestWorker('/v1/snapshot.json?fresh=1');
+    }
+  });
+});
+
+describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive invariants', () => {
+  interface StatsResponse {
+    ok: boolean;
+    domain: string;
+    totalFlaggedAccounts: number;
+    activeCrowdBlocked: number;
+    totalVotes: number;
+  }
+
+  let freshIpSeq = 151;
+  function nextFreshSnapshotIp(): string {
+    const ip = `203.0.113.${freshIpSeq}`;
+    freshIpSeq += 1;
+    return ip;
+  }
+
+  async function postWithIp(
+    pathname: string,
+    ip: string,
+    body: unknown,
+    overrides?: TestEnvOverrides
+  ): Promise<Record<string, unknown>> {
+    const res = await requestWorker(
+      pathname,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': ip,
+        },
+        body: JSON.stringify(body),
+      },
+      overrides
+    );
+    expect(res.status).toBe(200);
+    return res.json() as Promise<Record<string, unknown>>;
+  }
+
+  async function fetchFreshSnapshot(
+    overrides?: TestEnvOverrides
+  ): Promise<CrowdBlockSnapshot> {
+    const res = await requestWorker(
+      '/v1/snapshot.json?fresh=1',
+      { headers: { 'CF-Connecting-IP': nextFreshSnapshotIp() } },
+      overrides
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=60, s-maxage=300'
+    );
+    return res.json() as Promise<CrowdBlockSnapshot>;
+  }
+
+  async function fetchCachedSnapshot(
+    overrides?: TestEnvOverrides
+  ): Promise<CrowdBlockSnapshot> {
+    const res = await requestWorker('/v1/snapshot.json', {}, overrides);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=300, s-maxage=600'
+    );
+    return res.json() as Promise<CrowdBlockSnapshot>;
+  }
+
+  async function fetchStats(
+    overrides?: TestEnvOverrides
+  ): Promise<StatsResponse> {
+    const res = await requestWorker('/v1/stats', {}, overrides);
+    expect(res.status).toBe(200);
+    return res.json() as Promise<StatsResponse>;
+  }
+
+  function makeSampleTweet(
+    uid: string,
+    followersCount: number
+  ): ExtractedTweet {
+    return {
+      tweetId: '1890000000000000001',
+      text: 'Sharing an ordinary technical writeup on distributed systems design today.',
+      lang: 'en',
+      urls: [],
+      hashtagCount: 0,
+      cashtagCount: 0,
+      isPromoted: false,
+      isReply: false,
+      replyCount: 5,
+      favoriteCount: 40,
+      viewCount: 2000,
+      scene: 'timeline',
+      timelineFeed: 'for_you',
+      author: {
+        restId: uid,
+        screenName: `creator_${uid}`,
+        name: `Creator ${uid}`,
+        bio: 'Systems engineer writing long-form notes.',
+        bioUrls: [],
+        createdAt: 'Mon Jan 01 00:00:00 +0000 2018',
+        accountAgeDays: 2500,
+        statusesCount: 1200,
+        dailyTweetRate: 0.48,
+        followersCount,
+        friendsCount: 300,
+        followRatio: followersCount / 300,
+        mediaCount: 100,
+        favouritesCount: 800,
+        isBlueVerified: true,
+        following: false,
+        defaultProfileImage: false,
+      },
+    };
+  }
+
+  it('excludes pure "other" and omitted-tag reports (>= 3 reporters) from snapshot.counts and activeCrowdBlocked while preserving raw telemetry', async () => {
+    const ip = '198.51.100.11';
+    const statsBefore = await fetchStats();
+
+    for (let i = 1; i <= 4; i++) {
+      const rep = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610101',
+        reporterUidHash: `m2_s1a_r0${i}_hash`,
+        reporterAccountAgeDays: 365,
+        tag: 'other',
+      });
+      expect(Object.keys(rep).sort()).toEqual([
+        'blockCount',
+        'countedPublicly',
+        'dominantTag',
+        'highFollowerProtected',
+        'isNewVote',
+        'ok',
+        'targetUid',
+      ]);
+      expect(rep).toEqual({
+        ok: true,
+        countedPublicly: true,
+        isNewVote: true,
+        targetUid: '610101',
+        blockCount: 0,
+        dominantTag: 'other',
+        highFollowerProtected: false,
+      });
+    }
+
+    for (let i = 1; i <= 3; i++) {
+      const rep = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610102',
+        reporterUidHash: `m2_s1b_r0${i}_hash`,
+        reporterAccountAgeDays: 365,
+      });
+      expect(rep).toEqual({
+        ok: true,
+        countedPublicly: true,
+        isNewVote: true,
+        targetUid: '610102',
+        blockCount: 0,
+        dominantTag: 'other',
+        highFollowerProtected: false,
+      });
+    }
+
+    const rowA = await db
+      .prepare(
+        'SELECT block_count, dominant_tag FROM account_reputation WHERE target_uid = ?'
+      )
+      .bind('610101')
+      .first();
+    const rowB = await db
+      .prepare(
+        'SELECT block_count, dominant_tag FROM account_reputation WHERE target_uid = ?'
+      )
+      .bind('610102')
+      .first();
+    expect(rowA).toEqual({ block_count: 4, dominant_tag: 'other' });
+    expect(rowB).toEqual({ block_count: 3, dominant_tag: 'other' });
+
+    const freshSnap = await fetchFreshSnapshot();
+    expect(freshSnap.counts['610101']).toBeUndefined();
+    expect(freshSnap.counts['610102']).toBeUndefined();
+    expect(freshSnap.counts['770001']).toBeUndefined();
+
+    const cachedSnap = await fetchCachedSnapshot();
+    expect(cachedSnap.counts['610101']).toBeUndefined();
+    expect(cachedSnap.counts['610102']).toBeUndefined();
+
+    const statsAfter = await fetchStats();
+    expect(statsAfter.activeCrowdBlocked).toBe(statsBefore.activeCrowdBlocked);
+    expect(statsAfter.totalFlaggedAccounts).toBe(
+      statsBefore.totalFlaggedAccounts + 2
+    );
+    expect(statsAfter.totalVotes).toBe(statsBefore.totalVotes + 7);
+  });
+
+  it('excludes /v1/blocks/batch-import targets (>= 3 distinct importers) from both R2 and D1 snapshots and activeCrowdBlocked', async () => {
+    const ip = '198.51.100.12';
+    const statsBefore = await fetchStats();
+
+    for (let i = 1; i <= 4; i++) {
+      const res = await postWithIp('/v1/blocks/batch-import', ip, {
+        targetUids: ['610201', '610202'],
+        reporterUidHash: `m2_s2_imp${i}_hash`,
+        reporterAccountAgeDays: 180,
+      });
+      expect(res).toEqual({
+        ok: true,
+        countedPublicly: true,
+        importedCount: 2,
+        totalSubmitted: 2,
+      });
+    }
+
+    for (const uid of ['610201', '610202']) {
+      const repRow = await db
+        .prepare(
+          `SELECT block_count, spam_count, nsfw_count, scam_count, ad_count, bot_count, dominant_tag
+           FROM account_reputation WHERE target_uid = ?`
+        )
+        .bind(uid)
+        .first();
+      expect(repRow).toEqual({
+        block_count: 4,
+        spam_count: 0,
+        nsfw_count: 0,
+        scam_count: 0,
+        ad_count: 0,
+        bot_count: 0,
+        dominant_tag: 'other',
+      });
+    }
+
+    const r2Snap = await fetchFreshSnapshot();
+    expect(r2Snap.counts['610201']).toBeUndefined();
+    expect(r2Snap.counts['610202']).toBeUndefined();
+    expect(r2Snap.counts['900000']).toBeUndefined();
+    expect(r2Snap.counts['770002']).toBeUndefined();
+
+    const d1FreshSnap = await fetchFreshSnapshot({ noR2: true });
+    expect(d1FreshSnap.counts['610201']).toBeUndefined();
+    expect(d1FreshSnap.counts['610202']).toBeUndefined();
+
+    const d1CachedSnap = await fetchCachedSnapshot({ noR2: true });
+    expect(d1CachedSnap.counts['610201']).toBeUndefined();
+    expect(d1CachedSnap.counts['610202']).toBeUndefined();
+
+    const statsAfter = await fetchStats();
+    expect(statsAfter.activeCrowdBlocked).toBe(statsBefore.activeCrowdBlocked);
+    expect(statsAfter.totalFlaggedAccounts).toBe(
+      statsBefore.totalFlaggedAccounts + 2
+    );
+    expect(statsAfter.totalVotes).toBe(statsBefore.totalVotes + 8);
+  });
+
+  it('counts only objective votes on mixed targets (2 "other" + 1 "spam" excluded; 2 "other" + 2 "spam" emits { c: 2, t: "spam" })', async () => {
+    const ip = '198.51.100.13';
+    const statsBefore = await fetchStats();
+
+    const oth1 = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610301',
+      reporterUidHash: 'm2_s3_oth1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    expect(oth1.blockCount).toBe(0);
+
+    const oth2 = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610301',
+      reporterUidHash: 'm2_s3_oth2_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    expect(oth2.blockCount).toBe(0);
+
+    const spm1 = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610301',
+      reporterUidHash: 'm2_s3_spm1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'spam',
+    });
+    expect(spm1.blockCount).toBe(1);
+    expect(spm1.dominantTag).toBe('spam');
+
+    const midRow = await db
+      .prepare(
+        'SELECT block_count, spam_count, dominant_tag FROM account_reputation WHERE target_uid = ?'
+      )
+      .bind('610301')
+      .first();
+    expect(midRow).toEqual({
+      block_count: 3,
+      spam_count: 1,
+      dominant_tag: 'spam',
+    });
+
+    const midSnap = await fetchFreshSnapshot();
+    expect(midSnap.counts['610301']).toBeUndefined();
+    const midStats = await fetchStats();
+    expect(midStats.activeCrowdBlocked).toBe(statsBefore.activeCrowdBlocked);
+
+    const spm2 = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610301',
+      reporterUidHash: 'm2_s3_spm2_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'spam',
+    });
+    expect(spm2.blockCount).toBe(2);
+    expect(spm2.dominantTag).toBe('spam');
+
+    const finalRow = await db
+      .prepare(
+        'SELECT block_count, spam_count, dominant_tag FROM account_reputation WHERE target_uid = ?'
+      )
+      .bind('610301')
+      .first();
+    expect(finalRow).toEqual({
+      block_count: 4,
+      spam_count: 2,
+      dominant_tag: 'spam',
+    });
+
+    const finalSnap = await fetchFreshSnapshot();
+    expect(finalSnap.counts['610301']).toEqual({ c: 2, t: 'spam' });
+
+    const finalStats = await fetchStats();
+    expect(finalStats.activeCrowdBlocked).toBe(
+      statsBefore.activeCrowdBlocked + 1
+    );
+    expect(finalStats.totalFlaggedAccounts).toBe(
+      statsBefore.totalFlaggedAccounts + 1
+    );
+    expect(finalStats.totalVotes).toBe(statsBefore.totalVotes + 4);
+  });
+
+  it('upgrades "other" and batch-import votes to objective tags without row duplication and prevents subjective/unknown tag downgrades', async () => {
+    const ip = '198.51.100.14';
+
+    const initialOther = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    expect(initialOther).toMatchObject({
+      isNewVote: true,
+      blockCount: 0,
+      dominantTag: 'other',
+    });
+
+    const upgraded = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'scam',
+    });
+    expect(upgraded).toMatchObject({
+      isNewVote: false,
+      blockCount: 1,
+      dominantTag: 'scam',
+    });
+
+    const reportCount1 = await db
+      .prepare('SELECT COUNT(*) AS cnt FROM block_reports WHERE target_uid = ?')
+      .bind('610401')
+      .first<{ cnt: number }>();
+    expect(Number(reportCount1?.cnt ?? 0)).toBe(1);
+
+    // Attempting to overwrite with 'other', omitted tag, unrecognized 'reply_spam', or batch-import MUST NOT downgrade 'scam'
+    const retryOther = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    expect(retryOther).toMatchObject({
+      isNewVote: false,
+      blockCount: 1,
+      dominantTag: 'scam',
+    });
+
+    const retryOmitted = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+    });
+    expect(retryOmitted).toMatchObject({
+      isNewVote: false,
+      blockCount: 1,
+      dominantTag: 'scam',
+    });
+
+    const retryUnknownTag = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'reply_spam',
+    });
+    expect(retryUnknownTag).toMatchObject({
+      countedPublicly: true,
+      isNewVote: false,
+      blockCount: 1,
+      dominantTag: 'scam',
+    });
+
+    const sameReporterBatch = await postWithIp('/v1/blocks/batch-import', ip, {
+      targetUids: ['610401'],
+      reporterUidHash: 'm2_s4_rep1_hash',
+      reporterAccountAgeDays: 365,
+    });
+    expect(sameReporterBatch.importedCount).toBe(0);
+
+    // 2nd reporter batch-imports 'other' first, then upgrades to 'scam'
+    const rep2Batch = await postWithIp('/v1/blocks/batch-import', ip, {
+      targetUids: ['610401'],
+      reporterUidHash: 'm2_s4_rep2_hash',
+      reporterAccountAgeDays: 365,
+    });
+    expect(rep2Batch.importedCount).toBe(1);
+    expect((await fetchFreshSnapshot()).counts['610401']).toBeUndefined();
+
+    const rep2Upgrade = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610401',
+      reporterUidHash: 'm2_s4_rep2_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'scam',
+    });
+    expect(rep2Upgrade).toMatchObject({
+      isNewVote: false,
+      blockCount: 2,
+      dominantTag: 'scam',
+    });
+
+    const reportCount2 = await db
+      .prepare('SELECT COUNT(*) AS cnt FROM block_reports WHERE target_uid = ?')
+      .bind('610401')
+      .first<{ cnt: number }>();
+    expect(Number(reportCount2?.cnt ?? 0)).toBe(2);
+
+    const snap = await fetchFreshSnapshot();
+    expect(snap.counts['610401']).toEqual({ c: 2, t: 'scam' });
+  });
+
+  it('removes target from rebuilt/cached snapshot and activeCrowdBlocked when /v1/blocks/unreport drops objective_count from 2 to 1 while 2 "other" votes remain', async () => {
+    const ip = '198.51.100.15';
+
+    for (const hash of ['m2_s5_oth1_hash', 'm2_s5_oth2_hash']) {
+      await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610501',
+        reporterUidHash: hash,
+        reporterAccountAgeDays: 365,
+        tag: 'other',
+      });
+    }
+    for (const hash of ['m2_s5_scm1_hash', 'm2_s5_scm2_hash']) {
+      await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610501',
+        reporterUidHash: hash,
+        reporterAccountAgeDays: 365,
+        tag: 'scam',
+      });
+    }
+
+    const activeSnap = await fetchFreshSnapshot();
+    expect(activeSnap.counts['610501']).toEqual({ c: 2, t: 'scam' });
+    const statsActive = await fetchStats();
+
+    const unreported = await postWithIp('/v1/blocks/unreport', ip, {
+      targetUid: '610501',
+      reporterUidHash: 'm2_s5_scm2_hash',
+    });
+    expect(unreported).toEqual({ ok: true });
+
+    const rowAfter = await db
+      .prepare(
+        'SELECT block_count, scam_count, dominant_tag FROM account_reputation WHERE target_uid = ?'
+      )
+      .bind('610501')
+      .first();
+    expect(rowAfter).toEqual({
+      block_count: 3,
+      scam_count: 1,
+      dominant_tag: 'scam',
+    });
+
+    const rebuiltSnap = await fetchFreshSnapshot();
+    expect(rebuiltSnap.counts['610501']).toBeUndefined();
+    const cachedSnap = await fetchCachedSnapshot();
+    expect(cachedSnap.counts['610501']).toBeUndefined();
+
+    const statsAfter = await fetchStats();
+    expect(statsAfter.activeCrowdBlocked).toBe(
+      statsActive.activeCrowdBlocked - 1
+    );
+    expect(statsAfter.totalFlaggedAccounts).toBe(
+      statsActive.totalFlaggedAccounts
+    );
+    expect(statsAfter.totalVotes).toBe(statsActive.totalVotes - 1);
+  });
+
+  it('verifies all 5 objective tags (spam, nsfw, scam, ad, bot), deterministic alphabetical tie-breaking, and SQL ground-truth parity on /v1/stats', async () => {
+    const ip = '198.51.100.16';
+    const statsBefore = await fetchStats();
+    const objectiveTags: Array<Exclude<BlockReasonTag, 'other'>> = [
+      'spam',
+      'nsfw',
+      'scam',
+      'ad',
+      'bot',
+    ];
+
+    for (let idx = 0; idx < objectiveTags.length; idx++) {
+      const tag = objectiveTags[idx]!;
+      const uid = `61060${idx + 1}`;
+      const r1 = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: uid,
+        reporterUidHash: `m2_s6_${tag}_1_h`,
+        reporterAccountAgeDays: 365,
+        tag,
+      });
+      expect(r1.blockCount).toBe(1);
+
+      const ro = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: uid,
+        reporterUidHash: `m2_s6_${tag}_o_h`,
+        reporterAccountAgeDays: 365,
+        tag: 'other',
+      });
+      expect(ro.blockCount).toBe(1);
+      expect(ro.dominantTag).toBe(tag);
+
+      const r2 = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: uid,
+        reporterUidHash: `m2_s6_${tag}_2_h`,
+        reporterAccountAgeDays: 365,
+        tag,
+      });
+      expect(r2.blockCount).toBe(2);
+      expect(r2.dominantTag).toBe(tag);
+    }
+
+    // Deterministic alphabetical tie-breaking: 1 'spam' + 1 'ad' + 2 'other' -> { c: 2, t: 'ad' }
+    await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610606',
+      reporterUidHash: 'm2_s6_tie_spm_h',
+      reporterAccountAgeDays: 365,
+      tag: 'spam',
+    });
+    await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610606',
+      reporterUidHash: 'm2_s6_tie_ad_h',
+      reporterAccountAgeDays: 365,
+      tag: 'ad',
+    });
+    await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610606',
+      reporterUidHash: 'm2_s6_tie_ot1_h',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    const tieRes = await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610606',
+      reporterUidHash: 'm2_s6_tie_ot2_h',
+      reporterAccountAgeDays: 365,
+      tag: 'other',
+    });
+    expect(tieRes.blockCount).toBe(2);
+    expect(tieRes.dominantTag).toBe('ad');
+
+    const snap = await fetchFreshSnapshot();
+    for (let idx = 0; idx < objectiveTags.length; idx++) {
+      const tag = objectiveTags[idx]!;
+      const uid = `61060${idx + 1}`;
+      expect(snap.counts[uid]).toEqual({ c: 2, t: tag });
+    }
+    expect(snap.counts['610606']).toEqual({ c: 2, t: 'ad' });
+
+    const statsAfter = await fetchStats();
+    expect(statsAfter.activeCrowdBlocked).toBe(
+      statsBefore.activeCrowdBlocked + 6
+    );
+    expect(statsAfter.totalFlaggedAccounts).toBe(
+      statsBefore.totalFlaggedAccounts + 6
+    );
+    expect(statsAfter.totalVotes).toBe(statsBefore.totalVotes + 19);
+
+    const sqlActive2 = await db
+      .prepare(
+        'SELECT COUNT(*) AS cnt FROM account_reputation WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= 2'
+      )
+      .first<{ cnt: number }>();
+    expect(statsAfter.activeCrowdBlocked).toBe(Number(sqlActive2?.cnt ?? 0));
+
+    const statsMin3 = await fetchStats({ MIN_SNAPSHOT_BLOCK_COUNT: '3' });
+    const sqlActive3 = await db
+      .prepare(
+        'SELECT COUNT(*) AS cnt FROM account_reputation WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= 3'
+      )
+      .first<{ cnt: number }>();
+    expect(statsMin3.activeCrowdBlocked).toBe(Number(sqlActive3?.cnt ?? 0));
+  });
+
+  it('preserves high-follower protection (p: true at >= 50,000 vs 49,999 boundary) without letting subjective "other" votes defeat the 5x engine threshold', async () => {
+    const ip = '198.51.100.17';
+    expect(HIGH_FOLLOWER_PROTECT_THRESHOLD).toBe(50_000);
+
+    // (a) High-follower creator with 5 pure 'other' reports
+    for (let i = 1; i <= 5; i++) {
+      const res = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610701',
+        targetFollowersCount: 60_000,
+        reporterUidHash: `m2_s7a_r0${i}_hash`,
+        reporterAccountAgeDays: 365,
+        tag: 'other',
+      });
+      expect(res.highFollowerProtected).toBe(true);
+      expect(res.blockCount).toBe(0);
+    }
+
+    // (b) High-follower creator with 3 'bot' + 12 'other' = 15 raw votes
+    for (let i = 1; i <= 15; i++) {
+      const seq = String(i).padStart(2, '0');
+      const tag: BlockReasonTag = i <= 3 ? 'bot' : 'other';
+      const res = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610702',
+        targetFollowersCount: 60_000,
+        reporterUidHash: `m2_s7b_r${seq}_hash`,
+        reporterAccountAgeDays: 365,
+        tag,
+      });
+      expect(res.highFollowerProtected).toBe(true);
+      expect(res.blockCount).toBe(Math.min(i, 3));
+      expect(res.dominantTag).toBe('bot');
+    }
+
+    // (c) Boundary account at 49,999 followers (< 50,000) with 2 'bot' votes
+    for (let i = 1; i <= 2; i++) {
+      const res = await postWithIp('/v1/blocks/report', ip, {
+        targetUid: '610703',
+        targetFollowersCount: 49_999,
+        reporterUidHash: `m2_s7c_r0${i}_hash`,
+        reporterAccountAgeDays: 365,
+        tag: 'bot',
+      });
+      expect(res.highFollowerProtected).toBe(false);
+      expect(res.blockCount).toBe(i);
+    }
+
+    const snap = await fetchFreshSnapshot();
+    expect(snap.counts['610701']).toBeUndefined();
+    expect(snap.counts['610702']).toEqual({ c: 3, t: 'bot', p: true });
+    expect(snap.counts['610703']).toEqual({ c: 2, t: 'bot' });
+    expect(snap.counts['610703']?.p).toBeUndefined();
+
+    // End-to-end verification with shared engine: standard preset minBlockCount=3 * 5 = 15 required
+    const standardConfig = createDefaultConfig();
+    const highFollowerDecision = evaluateTweet(
+      makeSampleTweet('610702', 60_000),
+      standardConfig,
+      snap
+    );
+    expect(highFollowerDecision.blocked).toBe(false);
+  });
+
+  it('rejects malformed JSON primitives/arrays and scalar object-coercion with HTTP 400 and isolates corrupt manual D1 account_reputation rows', async () => {
+    const ip = '198.51.100.18';
+
+    // Part A: Non-object JSON bodies (null, array, string, number, broken JSON) must return 400, never 500
+    const badRawBodies = ['null', '[]', '"string_body"', '12345', '{broken'];
+    for (const pathname of [
+      '/v1/blocks/report',
+      '/v1/blocks/unreport',
+      '/v1/blocks/batch-import',
+    ]) {
+      for (const raw of badRawBodies) {
+        const res = await requestWorker(pathname, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': ip,
+          },
+          body: raw,
+        });
+        expect(res.status).toBe(400);
+        const errBody = (await res.json()) as { ok: boolean; error: string };
+        expect(errBody).toEqual({ ok: false, error: 'invalid_json' });
+      }
+    }
+
+    // Part B: Scalar object/array coercion attacks
+    const arrayTargetReport = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        targetUid: [610801],
+        reporterUidHash: 'm2_s8_coer1_hash',
+        reporterAccountAgeDays: 365,
+        tag: 'spam',
+      }),
+    });
+    expect(arrayTargetReport.status).toBe(400);
+
+    const arrayHashReport = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        targetUid: '610801',
+        reporterUidHash: ['m2_s8_coer1_hash'],
+        reporterAccountAgeDays: 365,
+        tag: 'spam',
+      }),
+    });
+    expect(arrayHashReport.status).toBe(400);
+
+    const arrayTargetUnreport = await requestWorker('/v1/blocks/unreport', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        targetUid: [610801],
+        reporterUidHash: 'm2_s8_coer1_hash',
+      }),
+    });
+    expect(arrayTargetUnreport.status).toBe(400);
+
+    const coercedBatch = await postWithIp('/v1/blocks/batch-import', ip, {
+      targetUids: [[610802], { uid: '610803' }],
+      reporterUidHash: 'm2_s8_coer2_hash',
+      reporterAccountAgeDays: 365,
+    });
+    expect(coercedBatch).toEqual({
+      ok: true,
+      countedPublicly: true,
+      importedCount: 0,
+    });
+
+    // Float followers sanitization on /v1/blocks/report
+    await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610804',
+      targetFollowersCount: 50_000.9,
+      reporterUidHash: 'm2_s8_flw1_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'ad',
+    });
+    await postWithIp('/v1/blocks/report', ip, {
+      targetUid: '610804',
+      targetFollowersCount: -999,
+      reporterUidHash: 'm2_s8_flw2_hash',
+      reporterAccountAgeDays: 365,
+      tag: 'ad',
+    });
+    const flwRow = await db
+      .prepare('SELECT followers_count FROM account_reputation WHERE target_uid = ?')
+      .bind('610804')
+      .first<{ followers_count: number }>();
+    expect(flwRow?.followers_count).toBe(50_000);
+    expect(Number.isSafeInteger(flwRow?.followers_count)).toBe(true);
+
+    // Part C: Corrupt manual D1 account_reputation rows must never poison /v1/snapshot.json
+    const corruptUids = [
+      'corrupt-non-digit',
+      '__proto__',
+      '610891',
+      '610892',
+    ];
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO account_reputation
+             (target_uid, followers_count, block_count, spam_count, nsfw_count, scam_count, ad_count, bot_count, dominant_tag, updated_at)
+             VALUES (?, 0, 5, 5, 0, 0, 0, 0, 'spam', 1700000000000)`
+          )
+          .bind('corrupt-non-digit'),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO account_reputation
+             (target_uid, followers_count, block_count, spam_count, nsfw_count, scam_count, ad_count, bot_count, dominant_tag, updated_at)
+             VALUES (?, 0, 5, 5, 0, 0, 0, 0, 'spam', 1700000000000)`
+          )
+          .bind('__proto__'),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO account_reputation
+             (target_uid, followers_count, block_count, spam_count, nsfw_count, scam_count, ad_count, bot_count, dominant_tag, updated_at)
+             VALUES ('610891', 100, 2, 0, 0, 1, 1, 0, 'other', 1700000000000)`
+          ),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO account_reputation
+             (target_uid, followers_count, block_count, spam_count, nsfw_count, scam_count, ad_count, bot_count, dominant_tag, updated_at)
+             VALUES ('610892', -50, 2, 2.8, 0, 0, 0, 0, 'bogus_tag', 1700000000000)`
+          ),
+      ]);
+
+      const snap = await fetchFreshSnapshot();
+      expect(
+        Object.prototype.hasOwnProperty.call(snap.counts, 'corrupt-non-digit')
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(snap.counts, '__proto__')
+      ).toBe(false);
+      expect('c' in ({} as Record<string, unknown>)).toBe(false);
+
+      expect(snap.counts['610891']).toEqual({ c: 2, t: 'ad' });
+      expect(snap.counts['610892']).toEqual({ c: 2, t: 'spam' });
+      expect(snap.counts['610892']?.p).toBeUndefined();
+      expect(snap.counts['610804']).toEqual({ c: 2, t: 'ad', p: true });
+
+      const validObjSet = new Set(['ad', 'bot', 'nsfw', 'scam', 'spam']);
+      for (const [uid, entry] of Object.entries(snap.counts)) {
+        expect(/^\d{1,25}$/.test(uid)).toBe(true);
+        expect(Number.isSafeInteger(entry.c)).toBe(true);
+        expect(entry.c).toBeGreaterThanOrEqual(2);
+        expect(validObjSet.has(entry.t ?? '')).toBe(true);
+      }
+    } finally {
+      for (const uid of corruptUids) {
+        await db
+          .prepare('DELETE FROM account_reputation WHERE target_uid = ?')
+          .bind(uid)
+          .run();
+      }
+      await fetchFreshSnapshot();
     }
   });
 });

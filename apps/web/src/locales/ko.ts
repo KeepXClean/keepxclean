@@ -16,7 +16,7 @@ export const ko: TranslationDictionary = {
     faq: '자주 묻는 질문',
     privacy: '개인정보 처리방침',
     github: 'GitHub 소스코드',
-    downloadCta: 'v0.2.0 다운로드',
+    downloadCta: 'v0.3.0 다운로드',
     addToChrome: 'Chrome에 추가',
     cwsBadge: 'Chrome 웹 스토어 심사 중',
     cwsReviewBadge: 'Chrome 웹 스토어 심사 중',
@@ -32,8 +32,8 @@ export const ko: TranslationDictionary = {
     headlineHighlight: 'X 타임라인과 답글창 되찾기',
     subheadline:
       'X의 GraphQL 응답을 브라우저 로컬에서 1ms 미만으로 결정론적 처리합니다. 공식 @grok 보호, 동일 스레드 복붙 답글 차단, 10개 언어 공용 키워드 팩, 오프라인 규칙 팩 및 선택적 기기 동기화를 추가 권한 없이 제공합니다.',
-    ctaDownload: 'GitHub 릴리스 (v0.2.0) 다운로드',
-    ctaPrimary: 'GitHub 릴리스 (v0.2.0) 다운로드',
+    ctaDownload: 'GitHub 릴리스 (v0.3.0) 다운로드',
+    ctaPrimary: 'GitHub 릴리스 (v0.3.0) 다운로드',
     ctaStore: 'Chrome에 추가',
     ctaSecondary: 'GitHub에서 소스 보기',
     ctaGitHub: 'GitHub에서 소스 보기',
@@ -83,7 +83,7 @@ export const ko: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0이 출시되었습니다! 1ms 미만 로컬 우선 엔진에 공식 @grok 보호, 중복 답글 차단, 10개 언어 공용 키워드 팩을 추가 권한 없이 담았습니다.',
+        'KeepXClean v0.3.0이 출시되었습니다! 1ms 미만 로컬 우선 엔진에 공식 @grok 보호, 중복 답글 차단, 10개 언어 공용 키워드 팩을 추가 권한 없이 담았습니다.',
       time: '2시간 전',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const ko: TranslationDictionary = {
         desc: 'chrome.storage.sync로 규칙·장면 정책·도메인·팩을 6KB 이하 청크로 동기화하며 3가지 충돌 해결을 지원합니다. 대용량 로컬 차단 목록과 로그는 기기에만 유지됩니다.',
       },
     },
+    v030Highlights: {
+      badge: 'v0.3.0 오차단 방지 업그레이드',
+      title: '대화 맥락을 이해하는 정밀 오차단 방지 엔진',
+      dualTrackFreq: {
+        tag: 'Snowflake 실제 시각 윈도우',
+        title: '실제 게시 시각 슬라이딩 윈도우 및 세밀한 빈도 설정',
+        desc: '스크롤 시각이 아닌 실제 트윗 게시 시각으로 도배를 계산해 과거 글 검색 시 오차단을 없애고, 답글창에서는 누적 일평균 제한을 면제합니다.',
+      },
+      threadTrust: {
+        tag: '대화 맥락 보호',
+        title: '대화 스레드 신뢰 전파·타래 및 내 게시물 독자 보호',
+        desc: '작성자·본인·팔로우 계정이 참여한 대화 흐름과 작성자 연재 타래, 대댓글 문답, 내 게시물의 독자 응원 답글을 안전하게 보호합니다.',
+      },
+      quoteAndScene: {
+        tag: '인용 보호 · 북마크/리스트',
+        title: '의견이 담긴 인용 글 보호 및 북마크·리스트 전용 모드',
+        desc: '팔로우한 계정이 실질적인 의견을 덧붙인 인용 트윗은 원글 때문에 숨겨지지 않으며, 북마크 보호와 리스트별 장면 모드를 지원합니다.',
+      },
+      dryRunTriage: {
+        tag: '로컬 테스트 · 제외어',
+        title: '로컬 규칙 테스트 샌드박스, 제외 키워드 및 오차단 의심 필터',
+        desc: '설정에서 텍스트를 붙여넣어 1ms 미만으로 매칭·면제 결과를 미리 확인하고, 제외 키워드 지정과 기록 내 오차단 의심 필터를 제공합니다.',
+      },
+    },
   },
   architecture: {
     badge: '로컬 우선 아키텍처',
@@ -265,10 +289,10 @@ export const ko: TranslationDictionary = {
     sectionDesc:
       '릴리스 ZIP 다운로드 · 압축 해제 · Chrome 개발자 모드에서 압축해제된 확장 프로그램 로드.',
     copyTooltip: 'chrome://extensions 복사',
-    readyStatus: 'KeepXClean v0.2.0 · 사용 준비 완료',
+    readyStatus: 'KeepXClean v0.3.0 · 사용 준비 완료',
     step1Title: '1단계: 배포 패키지 (.zip) 다운로드',
     step1Desc:
-      'GitHub Releases에서 최신 keepxclean-v0.2.0.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
+      'GitHub Releases에서 최신 keepxclean-v0.3.0.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
     step1Action: '릴리스 ZIP 다운로드',
     step2Title: '2단계: 개발자 모드 활성화',
     step2Desc:
@@ -337,7 +361,7 @@ export const ko: TranslationDictionary = {
     install: '설치 가이드',
     faq: '자주 묻는 질문',
     githubRepo: 'GitHub 저장소',
-    releaseZip: '릴리스 v0.2.0 (.zip)',
+    releaseZip: '릴리스 v0.3.0 (.zip)',
     statsApi: '커뮤니티 통계 API',
     issues: '이슈 트래커',
     privacyPolicy: '개인정보 처리방침 (이중언어)',

@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, ExternalLink, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { dismissParseHealth } from '../../services/client';
 import type { ParseHealthState } from '../../services/model';
 import { formatRedactedHealthDiagnostic } from '../../services/parse-health';
-import { useApp } from '../../state/store';
+import { mutate, useApp } from '../../state/store';
 import { Button } from '../../ui/components';
 
 export function shouldShowParseHealthBanner(
@@ -118,7 +117,7 @@ export function ParseHealthBanner() {
   async function handleDismiss() {
     setDismissing(true);
     try {
-      await dismissParseHealth();
+      await mutate<ParseHealthState>({ type: 'health.dismiss' });
     } catch {
       // Ignore transient IPC error; banner stays visible
     } finally {

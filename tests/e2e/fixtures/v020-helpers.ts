@@ -85,6 +85,13 @@ export function fileExists(repoRelPath: string): boolean {
   return fs.existsSync(path.resolve(REPO_ROOT, repoRelPath));
 }
 
+export function getExpectedRepoVersion(): string {
+  const pkg = JSON.parse(requireFile('package.json', 'root package.json')) as {
+    version?: string;
+  };
+  return String(pkg.version ?? '0.3.0');
+}
+
 // ============================================================================
 // Section 2: Direct Engine Factories & X GraphQL Payload Builders
 // ============================================================================
@@ -662,7 +669,7 @@ export function createMockChromeEnv(
     : {};
 
   const extensionId = options.extensionId ?? 'kxc-e2e-extension';
-  const manifestVersion = options.manifestVersion ?? '0.2.0';
+  const manifestVersion = options.manifestVersion ?? getExpectedRepoVersion();
   const uiLanguage = options.uiLanguage ?? 'en';
 
   const quotaBytes = options.syncQuota?.quotaBytes ?? CHROME_SYNC_QUOTA_BYTES;
@@ -1204,12 +1211,16 @@ const VIRTUAL_DOM_GLOBAL_KEYS = [
   'localStorage',
   'matchMedia',
   'HTMLElement',
+  'HTMLInputElement',
+  'HTMLTextAreaElement',
+  'HTMLSelectElement',
   'Element',
   'Node',
   'HTMLCanvasElement',
   'Image',
   'MutationObserver',
   'CustomEvent',
+  'InputEvent',
   'Event',
   'getComputedStyle',
   'requestAnimationFrame',
@@ -1221,6 +1232,10 @@ export function installVirtualDomGlobals(
 ): () => void {
   const saved = new Map<string, PropertyDescriptor | undefined>();
   const win = vb.window as Record<string, unknown>;
+  const defaultView = (vb.document?.defaultView ?? null) as Record<
+    string,
+    unknown
+  > | null;
 
   for (const key of VIRTUAL_DOM_GLOBAL_KEYS) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -1235,7 +1250,10 @@ export function installVirtualDomGlobals(
       value =
         win.cancelAnimationFrame ?? ((id: number) => clearTimeout(id));
     } else {
-      value = win[key];
+      value = win[key] ?? defaultView?.[key];
+      if (win[key] === undefined && value !== undefined) {
+        win[key] = value;
+      }
     }
     Object.defineProperty(globalThis, key, {
       value,
@@ -1307,6 +1325,16 @@ export async function bootBackgroundHarness(
   };
 
   if (!options.skipInitialFlush) {
+    if (!options.onRuntimeSendMessage) {
+      try {
+        await chromeEnv.chrome.runtime.sendMessage({
+          type: 'KXC_COMMAND',
+          action: { type: 'tabs.list' },
+        });
+      } catch {
+        // Ignore if custom/error harness rejects during initial ready() barrier
+      }
+    }
     await flush(20);
   }
 
@@ -1674,25 +1702,40 @@ export async function mountExtensionComponent(
     ) => unknown | Promise<unknown>;
   } = {}
 ): Promise<MountedExtensionComponent> {
-  const extRequire = createRequire(
-    path.resolve(REPO_ROOT, 'apps/extension/package.json')
-  );
-  const React = extRequire('react') as typeof import('react') & {
-    act: (cb: () => void | Promise<void>) => Promise<void>;
-  };
-  const ReactDOMClient = extRequire('react-dom/client') as {
-    createRoot: (container: Element) => {
-      render: (node: unknown) => void;
-      unmount: () => void;
-    };
-  };
-
   const currentState = structuredClone(initialState);
 
   const browser = createVirtualBrowser({
     url: options.url ?? 'chrome-extension://kxc-e2e-extension/options.html',
   });
   const restoreDomGlobals = installVirtualDomGlobals(browser);
+
+  let React: typeof import('react') & {
+    act: (cb: () => void | Promise<void>) => Promise<void>;
+  };
+  let ReactDOMClient: {
+    createRoot: (container: Element) => {
+      render: (node: unknown) => void;
+      unmount: () => void;
+    };
+  };
+  try {
+    const extRequire = createRequire(
+      path.resolve(REPO_ROOT, 'apps/extension/package.json')
+    );
+    React = extRequire('react') as typeof import('react') & {
+      act: (cb: () => void | Promise<void>) => Promise<void>;
+    };
+    ReactDOMClient = extRequire('react-dom/client') as {
+      createRoot: (container: Element) => {
+        render: (node: unknown) => void;
+        unmount: () => void;
+      };
+    };
+  } catch (err) {
+    restoreDomGlobals();
+    browser.cleanup();
+    throw err;
+  }
   let restoreDialogModal: () => void;
   try {
     restoreDialogModal = installDialogModalPolyfill(browser.window);
@@ -3907,7 +3950,7 @@ export function validateVersionTestFileNoStale012(
           ts.isNoSubstitutionTemplateLiteral(expected)
             ? expected.text
             : null;
-        if (isCurrentVersion && expectedStr === 'v0.2.0') {
+        if (isCurrentVersion && expectedStr === `v${getExpectedRepoVersion()}`) {
           hasPositiveV020Assertion = true;
         }
       }

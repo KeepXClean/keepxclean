@@ -1,5 +1,6 @@
 import {
   createDefaultConfig,
+  CURRENT_PRESET_VERSION,
   resolveEnabledCloudLangGroups,
   type CloudKeywordLangGroup,
   type FilterConfig,
@@ -12,7 +13,6 @@ import {
   errorText,
   type CloudSyncMeta,
   type CloudSyncStrategy,
-  type SyncedConfigFields,
   type SyncedConfigPayload,
 } from '../services/model';
 import { PROTO_POLLUTION_KEYS, SCENE_MODE_KEYS } from '../services/schema';
@@ -24,6 +24,21 @@ import {
   writeCloudSyncMeta,
   writeConfig,
 } from './repository';
+import {
+  canonicalJson,
+  computePreMigrationSyncedHashes,
+  extractSyncedPayload,
+  sha256Hex,
+  SYNCED_CONFIG_KEYS,
+} from './sync-hash';
+
+export {
+  canonicalJson,
+  computePreMigrationSyncedHashes,
+  extractSyncedPayload,
+  sha256Hex,
+  SYNCED_CONFIG_KEYS,
+};
 
 export const SYNC_META_KEY = 'kxc_sync_meta_v1';
 export const SYNC_CHUNK_PREFIX = 'kxc_sync_chunk_';
@@ -40,22 +55,6 @@ export interface SyncStorageMeta {
   updatedAt: number;
   deviceId: string;
 }
-
-export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
-  'enabled',
-  'preset',
-  'interceptionMode',
-  'sceneModes',
-  'exemptFollowing',
-  'profileSceneBadgeOnly',
-  'locale',
-  'theme',
-  'enableCloudKeywords',
-  'enabledCloudLangGroups',
-  'disabledCloudKeywordIds',
-  'rules',
-  'installedPacks',
-] as const;
 
 const ALLOWED_SYNC_PAYLOAD_KEYS = new Set<string>([
   'version',
@@ -130,36 +129,6 @@ export function utf8Bytes(str: string): number {
 
 export function storageItemBytes(key: string, value: unknown): number {
   return utf8Bytes(key) + utf8Bytes(JSON.stringify(value));
-}
-
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    const items = value.map((item) =>
-      item === undefined ? 'null' : canonicalJson(item)
-    );
-    return `[${items.join(',')}]`;
-  }
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  const pairs: string[] = [];
-  for (const key of keys) {
-    const entryVal = obj[key];
-    if (entryVal === undefined) continue;
-    pairs.push(`${JSON.stringify(key)}:${canonicalJson(entryVal)}`);
-  }
-  return `{${pairs.join(',')}}`;
-}
-
-export async function sha256Hex(input: string): Promise<string> {
-  const encoded = textEncoder.encode(input);
-  const buffer = new Uint8Array(encoded).buffer;
-  const digestBuf = await globalThis.crypto.subtle.digest('SHA-256', buffer);
-  return Array.from(new Uint8Array(digestBuf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 function jsonEscapedUtf8Cost(ch: string, cp: number): number {
@@ -283,36 +252,6 @@ export function reassembleSyncChunks(
   };
 }
 
-export function extractSyncedPayload(
-  config: FilterConfig
-): SyncedConfigPayload {
-  return {
-    version: 1,
-    enabled: config.enabled,
-    preset: config.preset,
-    interceptionMode: config.interceptionMode,
-    sceneModes: structuredClone(
-      config.sceneModes ?? {
-        for_you: 'inherit',
-        following: 'inherit',
-        reply: 'inherit',
-        search: 'inherit',
-      }
-    ),
-    exemptFollowing: config.exemptFollowing,
-    profileSceneBadgeOnly: config.profileSceneBadgeOnly,
-    locale: config.locale,
-    theme: config.theme,
-    enableCloudKeywords: config.enableCloudKeywords,
-    ...(config.enabledCloudLangGroups !== undefined
-      ? { enabledCloudLangGroups: [...config.enabledCloudLangGroups] }
-      : {}),
-    disabledCloudKeywordIds: [...config.disabledCloudKeywordIds],
-    rules: structuredClone(config.rules),
-    installedPacks: structuredClone(config.installedPacks ?? []),
-  };
-}
-
 export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
   const e = getActiveErrors();
   const obj = record(raw, 'syncPayload');
@@ -327,6 +266,8 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       candidate[key] = obj[key];
     } else if (key === 'enabledCloudLangGroups') {
       delete candidate.enabledCloudLangGroups;
+    } else if (key === 'presetVersion') {
+      delete candidate.presetVersion;
     }
   }
   const validated = validateConfig(candidate);
@@ -341,9 +282,12 @@ export function applySyncedPayloadToLocal(
   const candidate = structuredClone(local);
   candidate.enabled = validatedRemote.enabled;
   candidate.preset = validatedRemote.preset;
+  candidate.presetVersion =
+    validatedRemote.presetVersion ?? CURRENT_PRESET_VERSION;
   candidate.interceptionMode = validatedRemote.interceptionMode;
   candidate.sceneModes = structuredClone(validatedRemote.sceneModes);
   candidate.exemptFollowing = validatedRemote.exemptFollowing;
+  candidate.exemptFollowers = validatedRemote.exemptFollowers;
   candidate.profileSceneBadgeOnly = validatedRemote.profileSceneBadgeOnly;
   candidate.locale = validatedRemote.locale;
   candidate.theme = validatedRemote.theme;
@@ -465,6 +409,7 @@ export function mergeSyncedPayloads(
   const mergedScenes: Record<SceneModeKey, SceneModeOverride> = {
     for_you: 'inherit',
     following: 'inherit',
+    lists: 'inherit',
     reply: 'inherit',
     search: 'inherit',
   };

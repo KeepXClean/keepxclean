@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Ban,
   ChevronRight,
@@ -7,9 +8,14 @@ import {
   Trash2,
   UserRoundCheck,
 } from 'lucide-react';
-import type { InterceptionLogEntry, TriggeredRuleId } from '@keepxclean/shared';
+import {
+  getSuspectedSignalLabels,
+  isSuspectedFalsePositiveLog,
+  type InterceptionLogEntry,
+  type TriggeredRuleId,
+} from '@keepxclean/shared';
 import { formatCount, formatDateTime, useI18n } from '../../i18n';
-import { rollStats } from '../../services/model';
+import { defaultStats, rollStats } from '../../services/model';
 import { mutate, useApp } from '../../state/store';
 import {
   Banner,
@@ -24,6 +30,7 @@ import {
   SearchBox,
   usePagination,
 } from '../../ui/components';
+import { useHashQuery } from '../../ui/useHashQuery';
 import { accountProfileUrl } from '../accounts/AccountsPage';
 import { OperationCard } from './Operations';
 import { ReportCardModal } from './ReportCardModal';
@@ -67,27 +74,52 @@ function blocklistLog(log: InterceptionLogEntry, reason: string) {
 export function HistoryPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { config, logs, stats, operations } = data!;
+  const {
+    config,
+    logs = [],
+    stats = defaultStats(),
+    operations = [],
+  } = data!;
+  const hashQuery = useHashQuery();
   const [query, setQuery] = useState(''),
     [rule, setRule] = useState('all'),
     [scene, setScene] = useState('all'),
+    [onlySuspected, setOnlySuspected] = useState(
+      () => hashQuery.get('filter') === 'suspected'
+    ),
     [detail, setDetail] = useState<InterceptionLogEntry | null>(null),
     [clear, setClear] = useState(false),
     [reportOpen, setReportOpen] = useState(false),
     [success, setSuccess] = useState('');
 
+  useEffect(() => {
+    if (hashQuery.get('filter') === 'suspected') {
+      setOnlySuspected(true);
+    }
+  }, [hashQuery]);
+
   const ruleLabels = m.history.ruleLabels;
   const sceneLabels = m.history.sceneLabels;
+  const signalLabels = getSuspectedSignalLabels(locale);
+
+  const suspectedCount = useMemo(
+    () => logs.filter((entry) => isSuspectedFalsePositiveLog(entry)).length,
+    [logs]
+  );
 
   const filtered = logs.filter(
     (x) =>
+      (!onlySuspected || isSuspectedFalsePositiveLog(x)) &&
       (rule === 'all' || x.ruleId === rule) &&
       (scene === 'all' || x.scene === scene) &&
       `${x.authorName} ${x.authorScreenName} ${x.tweetSnippet} ${x.reasonText}`
         .toLowerCase()
         .includes(query.toLowerCase())
   );
-  const page = usePagination(filtered, query + rule + scene);
+  const page = usePagination(
+    filtered,
+    `${query}:${rule}:${scene}:${onlySuspected}`
+  );
 
   const addWhite = async (log: InterceptionLogEntry) => {
     try {
@@ -408,6 +440,18 @@ export function HistoryPage() {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="lang-chip"
+          data-kxc-suspected-filter="true"
+          aria-pressed={onlySuspected}
+          title={m.history.suspectedFilterTooltip}
+          onClick={() => setOnlySuspected((prev) => !prev)}
+        >
+          <AlertTriangle size={14} />
+          <span>{m.history.suspectedFilterLabel}</span>
+          <span className="lang-code">{suspectedCount}</span>
+        </button>
       </div>
 
       <Panel className="table-panel">
@@ -427,9 +471,13 @@ export function HistoryPage() {
                 </thead>
                 <tbody>
                   {page.items.map((log) => {
-                    const isWhite = Boolean(config.whitelistUids[log.authorUid]);
-                    const isBlack = Boolean(
-                      config.localBlocklistUids[log.authorUid]
+                    const isWhite = Object.prototype.hasOwnProperty.call(
+                      config.whitelistUids,
+                      log.authorUid
+                    );
+                    const isBlack = Object.prototype.hasOwnProperty.call(
+                      config.localBlocklistUids,
+                      log.authorUid
                     );
                     const targetLabel = log.authorScreenName || log.authorUid;
                     return (
@@ -470,14 +518,37 @@ export function HistoryPage() {
                           </div>
                         </td>
                         <td>
-                          <Pill kind="neutral">
-                            {Object.prototype.hasOwnProperty.call(
-                              ruleLabels,
-                              log.ruleId
-                            )
-                              ? ruleLabels[log.ruleId]
-                              : String(log.ruleId)}
-                          </Pill>
+                          <div className="row wrap" style={{ gap: 5 }}>
+                            <Pill kind="neutral">
+                              {Object.prototype.hasOwnProperty.call(
+                                ruleLabels,
+                                log.ruleId
+                              )
+                                ? ruleLabels[log.ruleId]
+                                : String(log.ruleId)}
+                            </Pill>
+                            {isSuspectedFalsePositiveLog(log) &&
+                              (log.suspectedSignals?.length ? (
+                                log.suspectedSignals.map((sig) => (
+                                  <Pill
+                                    kind="warning"
+                                    key={sig}
+                                    data-suspected-signal={sig}
+                                  >
+                                    {Object.prototype.hasOwnProperty.call(
+                                      signalLabels,
+                                      sig
+                                    )
+                                      ? signalLabels[sig]
+                                      : m.history.suspectedBadgeFallback}
+                                  </Pill>
+                                ))
+                              ) : (
+                                <Pill kind="warning">
+                                  {m.history.suspectedBadgeFallback}
+                                </Pill>
+                              ))}
+                          </div>
                           <p
                             className="small muted break"
                             style={{ maxWidth: 260, marginTop: 4 }}
@@ -567,12 +638,18 @@ export function HistoryPage() {
         ) : (
           <Empty
             title={
-              logs.length
-                ? m.history.emptyFilterTitle
-                : m.history.emptyCleanTitle
+              onlySuspected
+                ? m.history.emptySuspectedTitle
+                : logs.length
+                  ? m.history.emptyFilterTitle
+                  : m.history.emptyCleanTitle
             }
             description={
-              logs.length ? m.history.emptyFilterDesc : m.history.emptyCleanDesc
+              onlySuspected
+                ? m.history.emptySuspectedDesc
+                : logs.length
+                  ? m.history.emptyFilterDesc
+                  : m.history.emptyCleanDesc
             }
           />
         )}
@@ -606,7 +683,10 @@ export function HistoryPage() {
                 </a>
               ) : (
                 <>
-                  {!config.localBlocklistUids[detail.authorUid] &&
+                  {!Object.prototype.hasOwnProperty.call(
+                    config.localBlocklistUids,
+                    detail.authorUid
+                  ) &&
                     /^\d{1,25}$/.test(detail.authorUid) && (
                       <Button
                         variant="danger"
@@ -659,6 +739,28 @@ export function HistoryPage() {
               {detail.tweetSnippet || m.history.noSavedSnippet}
             </p>
             <Banner>{detail.reasonText}</Banner>
+            {isSuspectedFalsePositiveLog(detail) && (
+              <div className="stack-sm" data-kxc-detail-suspected="true">
+                <span className="small muted">
+                  {m.history.suspectedSignalsHeading}
+                </span>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  {detail.suspectedSignals?.length ? (
+                    detail.suspectedSignals.map((sig) => (
+                      <Pill kind="warning" key={sig}>
+                        {Object.prototype.hasOwnProperty.call(signalLabels, sig)
+                          ? signalLabels[sig]
+                          : m.history.suspectedBadgeFallback}
+                      </Pill>
+                    ))
+                  ) : (
+                    <Pill kind="warning">
+                      {m.history.suspectedBadgeFallback}
+                    </Pill>
+                  )}
+                </div>
+              </div>
+            )}
             {detail.evidence && (
               <div className="stack-sm">
                 {detail.evidence.map((item, i) => (

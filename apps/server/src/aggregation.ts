@@ -1,5 +1,14 @@
-/** Run with the report mutation in the same D1 batch transaction.
+/**
+ * Run with the report mutation in the same D1 batch transaction.
  * Recomputing from deduplicated reports keeps retries and reason edits exact.
+ *
+ * v0.3.0 Module 4.3 invariant:
+ * - `block_count` (`COUNT(*)`) tracks ALL deduplicated reports (including subjective
+ *   `'other'` reports and `/v1/blocks/batch-import` entries) for raw telemetry
+ *   (`totalFlaggedAccounts`, `totalVotes`, `totalAccounts`, `totalReports`).
+ * - `(spam_count + nsfw_count + scam_count + ad_count + bot_count)` tracks objective
+ *   spam/scam/nsfw/ad/bot votes only and drives `/v1/snapshot.json` (`counts[uid].c`),
+ *   `/v1/blocks/report` (`blockCount`), and `/v1/stats` (`activeCrowdBlocked`).
  */
 export function aggregateAccount(
   db: D1Database,
@@ -19,7 +28,7 @@ export function aggregateAccount(
     SELECT ?, ?, ?, ?, COUNT(*),
       COALESCE(SUM(tag = 'spam'), 0), COALESCE(SUM(tag = 'nsfw'), 0),
       COALESCE(SUM(tag = 'scam'), 0), COALESCE(SUM(tag = 'ad'), 0), COALESCE(SUM(tag = 'bot'), 0),
-      COALESCE((SELECT tag FROM block_reports WHERE target_uid = ? AND tag != 'other'
+      COALESCE((SELECT tag FROM block_reports WHERE target_uid = ? AND tag IN ('spam', 'nsfw', 'scam', 'ad', 'bot')
         GROUP BY tag ORDER BY COUNT(*) DESC, tag ASC LIMIT 1), 'other'), ?
     FROM block_reports WHERE target_uid = ?
     ON CONFLICT(target_uid) DO UPDATE SET

@@ -6,6 +6,7 @@ import {
   type ExtractedAuthor,
   type ExtractedTweet,
   type FilterConfig,
+  type InterceptionLogEntry,
   type ViewerProfile,
 } from '@keepxclean/shared';
 import { command, isExtensionContextValid } from '../src/services/client';
@@ -13,8 +14,172 @@ import { sanitizeParseHealthReport } from '../src/services/parse-health';
 import { getState, subscribe } from '../src/state/store';
 import { ContentApp } from '../src/content/ContentApp';
 import { DomController } from '../src/content/dom-controller';
-import { createMainBridge } from '../src/content/main-bridge';
+import {
+  cloneSafeMainPayload,
+  createMainBridge,
+} from '../src/content/main-bridge';
 import uiCss from '../src/ui/ui.css?inline';
+
+const PROTO_KEYS = new Set(['then', '__proto__', 'constructor', 'prototype']);
+
+function isSafePlainDetail(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return false;
+  }
+  const ownKeys = Reflect.ownKeys(value);
+  if (ownKeys.length > 64 || ownKeys.some((k) => typeof k === 'symbol')) {
+    return false;
+  }
+  if (Object.prototype.toString.call(value) !== '[object Object]') {
+    return false;
+  }
+  for (const rawKey of ownKeys) {
+    const key = rawKey as string;
+    if (PROTO_KEYS.has(key)) return false;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (desc && (desc.get !== undefined || desc.set !== undefined)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function readOwnProp(
+  obj: object,
+  key: string
+): { ok: true; value: unknown } | { ok: false } {
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  if (desc === undefined) return { ok: true, value: undefined };
+  if (desc.get !== undefined || desc.set !== undefined || !('value' in desc)) {
+    return { ok: false };
+  }
+  return { ok: true, value: desc.value };
+}
+
+function readCustomEventDetail(event: Event): unknown {
+  try {
+    if (!event || typeof event !== 'object') return undefined;
+    if (Object.getOwnPropertySymbols(event).length !== 0) return undefined;
+    if (
+      !(event instanceof CustomEvent) ||
+      Object.getPrototypeOf(event) !== CustomEvent.prototype
+    ) {
+      return undefined;
+    }
+    const ownDesc = Object.getOwnPropertyDescriptor(event, 'detail');
+    if (ownDesc !== undefined) {
+      if (
+        ownDesc.get !== undefined ||
+        ownDesc.set !== undefined ||
+        !('value' in ownDesc)
+      ) {
+        return undefined;
+      }
+      return ownDesc.value;
+    }
+    if (
+      typeof Object.getOwnPropertyDescriptor(CustomEvent.prototype, 'detail')
+        ?.get !== 'function'
+    ) {
+      return undefined;
+    }
+    return event.detail;
+  } catch {
+    return undefined;
+  }
+}
+
+const PER_LOG_ENTRY_BUDGET = 300;
+const MAX_FAILED_LOG_BATCH_WORK = 15_000;
+const LOG_ENTRY_CLONE_LIMITS = {
+  maxArrayLen: 64,
+  maxObjectKeys: 32,
+} as const;
+
+function sanitizeInterceptedLogs(rawLogs: unknown): InterceptionLogEntry[] {
+  try {
+    if (
+      !Array.isArray(rawLogs) ||
+      Object.getPrototypeOf(rawLogs) !== Array.prototype
+    ) {
+      return [];
+    }
+    const lenDesc = Object.getOwnPropertyDescriptor(rawLogs, 'length');
+    if (
+      !lenDesc ||
+      lenDesc.get !== undefined ||
+      lenDesc.set !== undefined ||
+      !('value' in lenDesc) ||
+      typeof lenDesc.value !== 'number' ||
+      !Number.isInteger(lenDesc.value) ||
+      lenDesc.value <= 0
+    ) {
+      return [];
+    }
+    if (Object.getOwnPropertySymbols(rawLogs).length !== 0) {
+      return [];
+    }
+    const limit = Math.min(lenDesc.value, 2000);
+    const sharedRejected = new WeakSet<object>();
+    const failedEntries = new WeakSet<object>();
+    const safeEntries: InterceptionLogEntry[] = [];
+    let failedWork = 0;
+    for (let i = 0; i < limit; i++) {
+      const elemDesc = Object.getOwnPropertyDescriptor(rawLogs, String(i));
+      if (
+        !elemDesc ||
+        elemDesc.get !== undefined ||
+        elemDesc.set !== undefined ||
+        !('value' in elemDesc)
+      ) {
+        continue;
+      }
+      const rawEntry = elemDesc.value;
+      if (
+        !rawEntry ||
+        typeof rawEntry !== 'object' ||
+        Array.isArray(rawEntry) ||
+        failedEntries.has(rawEntry)
+      ) {
+        continue;
+      }
+      const entryBudget = { remaining: PER_LOG_ENTRY_BUDGET, containers: 24 };
+      const cloned = cloneSafeMainPayload(
+        rawEntry,
+        4,
+        new WeakSet<object>(),
+        entryBudget,
+        sharedRejected,
+        new WeakMap<object, number>(),
+        LOG_ENTRY_CLONE_LIMITS
+      );
+      if (
+        !cloned.ok ||
+        !cloned.value ||
+        typeof cloned.value !== 'object' ||
+        Array.isArray(cloned.value)
+      ) {
+        failedEntries.add(rawEntry);
+        failedWork += Math.max(
+          1,
+          PER_LOG_ENTRY_BUDGET - Math.max(0, entryBudget.remaining)
+        );
+        if (failedWork > MAX_FAILED_LOG_BATCH_WORK) {
+          break;
+        }
+        continue;
+      }
+      safeEntries.push(cloned.value as InterceptionLogEntry);
+    }
+    return safeEntries;
+  } catch {
+    return [];
+  }
+}
 
 export default defineContentScript({
   matches: ['*://*.x.com/*', '*://*.twitter.com/*'],
@@ -26,7 +191,9 @@ export default defineContentScript({
     let controller: DomController | undefined;
     let ui: { mount: () => void; remove: () => void } | undefined;
     let disposed = false;
-    const buffer: CustomEvent[] = [];
+    const buffer: Array<{ event: CustomEvent; seq: number }> = [];
+    let eventSeq = 0;
+    let lastViewerSeq = 0;
 
     let lastConfig: FilterConfig | undefined;
     let lastSnapshot: CrowdBlockSnapshot | undefined;
@@ -98,105 +265,195 @@ export default defineContentScript({
     const ready = () => sync(true);
     const viewer = (event: Event) => {
       if (!guardContext()) return;
-      const profile = (event as CustomEvent<ViewerProfile>).detail;
-      if (
-        profile &&
-        typeof profile === 'object' &&
-        !Array.isArray(profile) &&
-        typeof profile.restId === 'string' &&
-        /^\d{1,25}$/.test(profile.restId)
-      ) {
-        lastViewerUid = profile.restId;
-        controller?.setViewer(profile.restId);
-        void command({ type: 'viewer.set', viewer: profile }).catch(
-          () => undefined
-        );
+      try {
+        const raw = readCustomEventDetail(event);
+        if (!isSafePlainDetail(raw)) return;
+        const restIdProp = readOwnProp(raw, 'restId');
+        if (!restIdProp.ok || typeof restIdProp.value !== 'string') return;
+        const restId = restIdProp.value;
+        if (/^\d{1,25}$/.test(restId)) {
+          const screenNameProp = readOwnProp(raw, 'screenName');
+          const ageProp = readOwnProp(raw, 'accountAgeDays');
+          const followersProp = readOwnProp(raw, 'followersCount');
+          const hashProp = readOwnProp(raw, 'reporterHash');
+          if (
+            !screenNameProp.ok ||
+            !ageProp.ok ||
+            !followersProp.ok ||
+            !hashProp.ok
+          ) {
+            return;
+          }
+          if (
+            (screenNameProp.value !== undefined &&
+              typeof screenNameProp.value !== 'string') ||
+            (ageProp.value !== undefined &&
+              (typeof ageProp.value !== 'number' ||
+                !Number.isFinite(ageProp.value) ||
+                ageProp.value < 0)) ||
+            (followersProp.value !== undefined &&
+              (typeof followersProp.value !== 'number' ||
+                !Number.isFinite(followersProp.value) ||
+                followersProp.value < 0)) ||
+            (hashProp.value !== undefined &&
+              typeof hashProp.value !== 'string')
+          ) {
+            return;
+          }
+          lastViewerSeq = ++eventSeq;
+          lastViewerUid = restId;
+          controller?.setViewer(restId);
+          const cleanViewer: ViewerProfile = {
+            restId,
+            screenName:
+              typeof screenNameProp.value === 'string'
+                ? screenNameProp.value.slice(0, 100)
+                : '',
+            accountAgeDays:
+              typeof ageProp.value === 'number' ? ageProp.value : 0,
+            followersCount:
+              typeof followersProp.value === 'number' ? followersProp.value : 0,
+            reporterHash:
+              typeof hashProp.value === 'string' ? hashProp.value : '',
+          };
+          if (/^[a-f0-9]{64}$/.test(cleanViewer.reporterHash)) {
+            void command({ type: 'viewer.set', viewer: cleanViewer }).catch(
+              () => undefined
+            );
+          }
+        } else if (restId === '') {
+          lastViewerSeq = ++eventSeq;
+          lastViewerUid = undefined;
+          controller?.setViewer(undefined);
+        }
+      } catch {
+        // Ignore untrusted MAIN-world event errors
+      }
+    };
+    const processGraphqlEvent = (event: Event, seq: number) => {
+      if (!guardContext()) return;
+      try {
+        const raw = readCustomEventDetail(event);
+        if (!isSafePlainDetail(raw)) return;
+        if (!controller) {
+          buffer.push({ event: event as CustomEvent, seq });
+          if (buffer.length > 20) buffer.shift();
+          return;
+        }
+        if (seq >= lastViewerSeq) {
+          const viewerProp = readOwnProp(raw, 'viewerUid');
+          if (viewerProp.ok) {
+            if (
+              typeof viewerProp.value === 'string' &&
+              /^\d{1,25}$/.test(viewerProp.value)
+            ) {
+              lastViewerSeq = seq;
+              lastViewerUid = viewerProp.value;
+              controller.setViewer(viewerProp.value);
+            } else if (
+              viewerProp.value === undefined ||
+              viewerProp.value === ''
+            ) {
+              lastViewerSeq = seq;
+              lastViewerUid = undefined;
+              controller.setViewer(undefined);
+            }
+          }
+        }
+        let decisions: Record<string, { tweet: ExtractedTweet }> = {};
+        let authors: Record<string, { author: ExtractedAuthor }> = {};
+        const decisionsProp = readOwnProp(raw, 'decisionsByTweetId');
+        if (
+          decisionsProp.ok &&
+          decisionsProp.value &&
+          typeof decisionsProp.value === 'object' &&
+          !Array.isArray(decisionsProp.value)
+        ) {
+          decisions = decisionsProp.value as Record<
+            string,
+            { tweet: ExtractedTweet }
+          >;
+        }
+        const authorsProp = readOwnProp(raw, 'authorsByScreenName');
+        if (
+          authorsProp.ok &&
+          authorsProp.value &&
+          typeof authorsProp.value === 'object' &&
+          !Array.isArray(authorsProp.value)
+        ) {
+          authors = authorsProp.value as Record<
+            string,
+            { author: ExtractedAuthor }
+          >;
+        }
+        try {
+          controller.ingest(decisions, authors);
+        } catch {
+          // Never allow untrusted MAIN-world payloads to abort content processing
+        }
+        const logsProp = readOwnProp(raw, 'interceptedLogs');
+        if (logsProp.ok) {
+          const safeEntries = sanitizeInterceptedLogs(logsProp.value);
+          if (safeEntries.length > 0) {
+            void command({
+              type: 'logs.append',
+              entries: safeEntries,
+            }).catch(() => undefined);
+          }
+        }
+      } catch {
+        // Ignore untrusted MAIN-world event errors
       }
     };
     const graphql = (event: Event) => {
-      if (!guardContext()) return;
-      let detail: Record<string, unknown> | null | undefined;
-      try {
-        detail = (event as CustomEvent).detail;
-      } catch {
-        return;
-      }
-      if (!detail || typeof detail !== 'object') return;
-      if (!controller) {
-        buffer.push(event as CustomEvent);
-        if (buffer.length > 20) buffer.shift();
-        return;
-      }
-      let decisions: Record<string, { tweet: ExtractedTweet }> = {};
-      let authors: Record<string, { author: ExtractedAuthor }> = {};
-      try {
-        const rawDecisions = detail.decisionsByTweetId;
-        if (
-          rawDecisions &&
-          typeof rawDecisions === 'object' &&
-          !Array.isArray(rawDecisions)
-        ) {
-          decisions = rawDecisions as Record<string, { tweet: ExtractedTweet }>;
-        }
-      } catch {
-        decisions = {};
-      }
-      try {
-        const rawAuthors = detail.authorsByScreenName;
-        if (
-          rawAuthors &&
-          typeof rawAuthors === 'object' &&
-          !Array.isArray(rawAuthors)
-        ) {
-          authors = rawAuthors as Record<string, { author: ExtractedAuthor }>;
-        }
-      } catch {
-        authors = {};
-      }
-      try {
-        controller.ingest(decisions, authors);
-      } catch {
-        // Never allow untrusted MAIN-world payloads to abort content processing
-      }
-      let interceptedLogs: unknown;
-      try {
-        interceptedLogs = detail.interceptedLogs;
-      } catch {
-        interceptedLogs = undefined;
-      }
-      if (Array.isArray(interceptedLogs) && interceptedLogs.length)
-        void command({
-          type: 'logs.append',
-          entries: interceptedLogs,
-        }).catch(() => undefined);
+      processGraphqlEvent(event, ++eventSeq);
     };
     const nativeBlock = (event: Event) => {
       if (!guardContext()) return;
-      const uid = (event as CustomEvent).detail?.targetUid;
-      if (typeof uid !== 'string' || !/^\d{1,25}$/.test(uid)) return;
-      const author = controller?.findAuthor(uid);
-      void command({
-        type: 'block.start',
-        nativeAlreadyDone: true,
-        entry: {
-          uid,
-          screenName: author?.screenName || '',
-          name: author?.name,
-          addedAt: Date.now(),
-        },
-        followers: author?.followersCount,
-      }).catch(() => undefined);
+      try {
+        const raw = readCustomEventDetail(event);
+        if (!isSafePlainDetail(raw)) return;
+        const uidProp = readOwnProp(raw, 'targetUid');
+        if (
+          !uidProp.ok ||
+          typeof uidProp.value !== 'string' ||
+          !/^\d{1,25}$/.test(uidProp.value)
+        ) {
+          return;
+        }
+        const uid = uidProp.value;
+        const author = controller?.findAuthor(uid);
+        void command({
+          type: 'block.start',
+          nativeAlreadyDone: true,
+          entry: {
+            uid,
+            screenName: author?.screenName || '',
+            name: author?.name,
+            addedAt: Date.now(),
+          },
+          followers: author?.followersCount,
+        }).catch(() => undefined);
+      } catch {
+        // Ignore untrusted MAIN-world event errors
+      }
     };
 
     const parseHealth = (event: Event) => {
       if (!guardContext()) return;
-      const report = sanitizeParseHealthReport((event as CustomEvent).detail);
-      if (!report) return;
-      const state = getState();
-      if (report.status === 'ok' && state.data?.health?.status === 'ok') {
-        return;
+      try {
+        const raw = readCustomEventDetail(event);
+        if (!isSafePlainDetail(raw)) return;
+        const report = sanitizeParseHealthReport(raw);
+        if (!report) return;
+        const state = getState();
+        if (report.status === 'ok' && state.data?.health?.status === 'ok') {
+          return;
+        }
+        void command({ type: 'health.update', report }).catch(() => undefined);
+      } catch {
+        // Ignore untrusted MAIN-world event errors
       }
-      void command({ type: 'health.update', report }).catch(() => undefined);
     };
 
     window.addEventListener('KXC_VIEWER_DETECTED', viewer);
@@ -255,8 +512,10 @@ export default defineContentScript({
     const state = getState();
     if (state.data) controller.update(state.data.config, state.data.snapshot);
     controller.start();
-    buffer.splice(0).forEach(graphql);
+    buffer
+      .splice(0)
+      .forEach(({ event, seq }) => processGraphqlEvent(event, seq));
     sync();
-    void bridge.request('GET_VIEWER');
+    void bridge.request('GET_VIEWER').catch(() => undefined);
   },
 });

@@ -1802,3 +1802,31 @@
 .kxc-root .lang-chip[aria-pressed='true'] .lang-code {
   color: var(--accent-stat);
 }
+.kxc-root .sandbox-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.kxc-root .sandbox-textarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.5;
+}
+.kxc-root .sandbox-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.kxc-root .sandbox-result {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.kxc-root .sandbox-result[data-status='allow'] {
+  border-color: var(--success-border);
+}
+.kxc-root .sandbox-result[data-status='blocked'] {
+  border-color: var(--danger-border);
+}
+

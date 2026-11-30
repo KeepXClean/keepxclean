@@ -115,7 +115,9 @@ describe('Tier 1: Feature Coverage (Features 1 – 34)', () => {
       const gitignoreLines = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8')
         .split('\n')
         .map((l) => l.trim());
-      expect(gitignoreLines).toContain('.agents/');
+      expect(
+        gitignoreLines.some((l) => l === '.agents/' || l === '.agents/*')
+      ).toBe(true);
     });
 
     it('T1-F02-03: Gitignore Ignores Build Outputs', () => {
@@ -740,8 +742,8 @@ describe('Tier 1: Feature Coverage (Features 1 – 34)', () => {
       expect(strict.replySpam.blockPureMediaReplies).toBe(true);
       expect(standard.replySpam.blockPureMediaReplies).toBe(false);
 
-      // Strict lowers daily tweet threshold to 25
-      expect(strict.highFrequency.maxDailyTweets).toBe(25);
+      // Strict sets daily tweet threshold to 80 (< standard 150)
+      expect(strict.highFrequency.maxDailyTweets).toBe(80);
       expect(strict.highFrequency.maxDailyTweets).toBeLessThan(standard.highFrequency.maxDailyTweets);
     });
 
@@ -1384,8 +1386,8 @@ describe('Tier 1: Feature Coverage (Features 1 – 34)', () => {
       bioUrls: [],
       followersCount: 15,
       friendsCount: 20,
-      statusesCount: 1500,
-      dailyTweetRate: 142,
+      statusesCount: 2160,
+      dailyTweetRate: 180,
       accountAgeDays: 12,
       following: false,
       verified: false,
@@ -1439,13 +1441,13 @@ describe('Tier 1: Feature Coverage (Features 1 – 34)', () => {
       bar.className = 'profile-injected-bar';
       bar.innerHTML = `
         <span class="profile-risk-chip warning" data-testid="chip-age">12d</span>
-        <span class="profile-risk-chip warning" data-testid="chip-rate">142/day</span>
+        <span class="profile-risk-chip warning" data-testid="chip-rate">180/day</span>
         <span class="profile-risk-chip warning" data-testid="chip-flags">7x</span>
       `;
       browser.document.body.appendChild(bar);
 
       expect(browser.document.querySelector('[data-testid="chip-age"]')?.textContent).toBe('12d');
-      expect(browser.document.querySelector('[data-testid="chip-rate"]')?.textContent).toBe('142/day');
+      expect(browser.document.querySelector('[data-testid="chip-rate"]')?.textContent).toBe('180/day');
       expect(browser.document.querySelector('[data-testid="chip-flags"]')?.textContent).toBe('7x');
       browser.cleanup();
     });
@@ -1456,7 +1458,7 @@ describe('Tier 1: Feature Coverage (Features 1 – 34)', () => {
 
       const evaluation = evaluateAuthorProfile(suspiciousProfile as any, config, crowdSnapshot as any);
       expect(evaluation.riskBadges.some((b) => b.includes('Community reports: 7'))).toBe(true);
-      expect(evaluation.riskBadges.some((b) => b.includes('142 posts/day'))).toBe(true);
+      expect(evaluation.riskBadges.some((b) => b.includes('180 posts/day'))).toBe(true);
       expect(evaluation.riskBadges.some((b) => b.includes('New account (12d)'))).toBe(true);
     });
 

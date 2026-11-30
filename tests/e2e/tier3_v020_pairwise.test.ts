@@ -2093,6 +2093,7 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
       expect(synced.sceneModes).toEqual({
         for_you: 'strip',
         following: 'bypass',
+        lists: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });
@@ -3263,8 +3264,9 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
     expect(wxtSrc).not.toMatch(/clipboardWrite|['"]tabs['"]|['"]scripting['"]/);
     expect(wxtSrc).toContain('keepxclean@keepxclean.com');
 
+    const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
     const extPkg = JSON.parse(requireFile('apps/extension/package.json')) as { version?: string };
-    expect(extPkg.version).toBe('0.2.0');
+    expect(extPkg.version).toBe(rootPkg.version);
 
     for (const builtRel of [
       'apps/extension/.output/chrome-mv3/manifest.json',
@@ -3275,17 +3277,18 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
           version?: string;
           permissions?: string[];
         };
-        expect(mf.version).toBe('0.2.0');
+        expect(mf.version).toBe(extPkg.version);
         expect([...(mf.permissions ?? [])].sort()).toEqual(['alarms', 'storage']);
       }
     }
   });
 
   // -------------------------------------------------------------------------
-  // T3-V2-28: F18 × F19 × M00.4 Web v0.2.0 versions, 10 locales, privacy & brand
+  // T3-V2-28: F18 × F19 × M00.4 Web versions, 10 locales, privacy & brand
   // -------------------------------------------------------------------------
-  it('T3-V2-28: F18 × F19 × M00.4 Web v0.2.0 versions, 10 locales, 5-row privacyContent & brand compliance', async () => {
-    // (1) All 5 workspace package.json files === '0.2.0' + web CURRENT_VERSION === 'v0.2.0'
+  it('T3-V2-28: F18 × F19 × M00.4 Web versions, 10 locales, 5-row privacyContent & brand compliance', async () => {
+    const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
+    // (1) All 5 workspace package.json files aligned + web CURRENT_VERSION === `v${rootPkg.version}`
     for (const pkgRel of [
       'package.json',
       'packages/shared/package.json',
@@ -3294,15 +3297,15 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
       'apps/web/package.json',
     ]) {
       const pkg = JSON.parse(requireFile(pkgRel)) as { version?: string };
-      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: '0.2.0' });
+      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: rootPkg.version });
     }
     const webCfg = await requireModule<{ CURRENT_VERSION?: string }>(
       'apps/web/src/config.ts',
       'web config'
     );
-    expect(webCfg.CURRENT_VERSION).toBe('v0.2.0');
+    expect(webCfg.CURRENT_VERSION).toBe(`v${rootPkg.version}`);
 
-    // (2) 10 web locales key parity + 0.2.0 markers + 0 stale 0.1.2 + distinct localization
+    // (2) 10 web locales key parity + release version markers + 0 stale 0.1.2 + distinct localization
     const webLocales = await requireModule<{ getDictionary: (loc: string) => Record<string, any> }>(
       'apps/web/src/locales/index.ts',
       'web locales'
@@ -3313,9 +3316,9 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
     for (const loc of Shared.SUPPORTED_LOCALES) {
       const dict = webLocales.getDictionary(loc);
       expect(collectAllKeys(dict)).toEqual(enKeys);
-      expect(String(dict.nav?.downloadCta ?? '')).toContain('0.2.0');
-      expect(String(dict.install?.readyStatus ?? '')).toContain('0.2.0');
-      expect(String(dict.footer?.releaseZip ?? '')).toContain('0.2.0');
+      expect(String(dict.nav?.downloadCta ?? '')).toContain(rootPkg.version);
+      expect(String(dict.install?.readyStatus ?? '')).toContain(rootPkg.version);
+      expect(String(dict.footer?.releaseZip ?? '')).toContain(rootPkg.version);
 
       const src = requireFile(`apps/web/src/locales/${loc}.ts`);
       expect(src).not.toMatch(/(?:^|[^0-9.])0\.1\.2(?![0-9])/);
@@ -3380,9 +3383,10 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
     const zhData = getSandboxData('zh-CN');
     const twData = getSandboxData('zh-TW');
 
-    // Verify genuine v0.2.0 HeroSandbox upgrades exist (supports literal or CURRENT_VERSION interpolation)
-    expect(enData.originalPost.content).toContain('v0.2.0');
-    expect(zhData.originalPost.content).toContain('v0.2.0');
+    const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
+    // Verify genuine HeroSandbox upgrades exist (supports literal or CURRENT_VERSION interpolation)
+    expect(enData.originalPost.content).toContain(`v${rootPkg.version}`);
+    expect(zhData.originalPost.content).toContain(`v${rootPkg.version}`);
     expect(/grok/i.test(combinedSrc)).toBe(true);
     expect(/(duplicate|复读|重复|dup)/i.test(combinedSrc)).toBe(true);
     expect(/(for[_\s-]?you|following|推荐|关注)/i.test(combinedSrc)).toBe(true);

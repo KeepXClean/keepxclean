@@ -10,14 +10,9 @@ import {
   type UIThemeSetting,
 } from '@keepxclean/shared';
 import { formatCount, formatDateTime, useI18n } from '../../i18n';
+import { authorizeService } from '../../services/client';
 import {
-  authorizeService,
-  disableCloudSync,
-  enableCloudSync,
-  pushCloudSyncNow,
-  resolveCloudSync,
-} from '../../services/client';
-import {
+  defaultCloudSyncMeta,
   digest,
   type CloudSyncMeta,
   type CloudSyncStrategy,
@@ -52,7 +47,11 @@ function resolveBrowserLocaleLabel(): string {
 export function SyncStatus({ compact = false }: { compact?: boolean }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { sync, snapshot } = data!;
+  const snapshot = data!.snapshot;
+  const sync = data!.sync ?? {
+    status: 'idle' as const,
+    source: 'builtin' as const,
+  };
   const lastSuccessText = formatDateTime(
     sync.lastSuccess,
     locale,
@@ -110,7 +109,7 @@ export function SyncStatus({ compact = false }: { compact?: boolean }) {
           {m.preferences.lastPulled(lastSuccessText)}
         </span>
       </div>
-      {sync.source !== 'builtin' && (
+      {sync.source !== 'builtin' && snapshot && (
         <p className="small muted">
           {m.preferences.snapshotMeta(
             formatDateTime(snapshot.updatedAt, locale, m.common.neverSynced),
@@ -419,7 +418,10 @@ function CloudSyncConflictModal({
     setBusyStrategy(strategy);
     setError('');
     try {
-      const meta = await resolveCloudSync(strategy);
+      const meta = await mutate<CloudSyncMeta>({
+        type: 'cloudSync.resolve',
+        strategy,
+      });
       if (meta?.status === 'synced') {
         onResolved();
       }
@@ -630,9 +632,9 @@ function CloudSyncPanel({
     setBusy(true);
     setError('');
     try {
-      const meta = nextEnabled
-        ? await enableCloudSync()
-        : await disableCloudSync();
+      const meta = await mutate<CloudSyncMeta>({
+        type: nextEnabled ? 'cloudSync.enable' : 'cloudSync.disable',
+      });
       if (nextEnabled && meta.status === 'conflict' && meta.pendingRemote) {
         setPendingConflict({
           remote: meta.pendingRemote,
@@ -654,7 +656,7 @@ function CloudSyncPanel({
     setSyncingNow(true);
     setError('');
     try {
-      const meta = await pushCloudSyncNow();
+      const meta = await mutate<CloudSyncMeta>({ type: 'cloudSync.pushNow' });
       if (meta.status === 'synced') {
         onSuccess(cs.syncedNowNotice);
       }
@@ -771,7 +773,7 @@ function CloudSyncPanel({
 export function PreferencesPage() {
   const { data } = useApp();
   const { m } = useI18n();
-  const { config, cloudSync } = data!;
+  const { config, cloudSync = defaultCloudSyncMeta() } = data!;
   const input = useRef<HTMLInputElement>(null);
   const [service, setService] = useState(config.customApiBaseUrl || ''),
     [serviceError, setServiceError] = useState(''),

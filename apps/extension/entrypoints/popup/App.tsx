@@ -80,7 +80,7 @@ export function App() {
                 variant="ghost icon sm"
                 aria-label={m.quick.refreshSnapshotAria}
                 title={m.preferences.syncNowBtn}
-                loading={state.data.sync.status === 'syncing'}
+                loading={state.data.sync?.status === 'syncing'}
                 onClick={() => perform({ type: 'snapshot.refresh' })}
               >
                 <RefreshCw size={13} />

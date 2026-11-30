@@ -4,6 +4,19 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-30
+
+### Added
+- **Real-Timestamp Sliding Window & Configurable Dual-Track `highFrequency`**: Upgraded `SlidingWindowTracker` to use real tweet publish timestamps (`created_at` + Snowflake `tweetId`) instead of scroll observation time—eliminating false burst blocks when searching or scrolling historical timelines—and added granular `rules.highFrequency` controls (`dailyAverageEnabled`, `dailyAverageExemptReplies`, raised `maxDailyTweets` presets `200`/`150`/`80`, `dailyAverageMaxFollowers: 5000`, and `maxTopLevelRepliesPerAuthor` `0`/`4`/`3`).
+- **Conversation Thread Trust & Multi-Turn Reply Protections**: Added `TweetDetail` `conversationthread-*` trust propagation (including `TimelineAddToModule` pagination) when OP, the signed-in viewer (`viewerUid`), whitelisted accounts, or followed accounts participate; preserved `inReplyToUserId` to protect author Self-Threads (`inReplyToUserId === author.restId`) and nested floor-in-floor replies (`inReplyToTweetId !== focalTweetId`); added viewer self-tweet unconditional allow, own-post reader appreciation protection, optional `exemptFollowers` (`followed_by`), paired quote/guillemet citation desensitization (`「…」`, `“…”`, `"`), and high-like quality reply protection (`favoriteCount >= 50` with healthy like-to-view ratio).
+- **Substantive Quote-Tweet Protection, Bio-Link Tiering & Identity/Script Precision**: Protected followed and whitelisted authors' substantive Quote Tweets (`QT`) from collateral auto-rule blocking while keeping pure Retweet (`RT`) filtering intact; split bio-link detection into strict `HIGH_RISK_BIO_LINK_RE` vs. `CREATOR_BIO_LINK_RE` (`linktr.ee`, `lit.link`, `solo.to`, `beacons.ai`—triggered only alongside ultra-short water replies); added `maxFollowersExempt: 20_000` to `cliche` public keyword rules; extracted X `verification.verified_type` (`Business` / `Government`) institutional exemptions; added local `zh`/`ja` CJK Han-without-Kana script correction in `languageFilter`; and tightened `isLikelyImpersonator` against ordinary display-name collisions.
+- **`Bookmarks` Exemption, `Lists` Per-Scene Mode & `crowdBlock` Objective-Tag Filtering**: Added `Bookmarks` scene detection (stripping promoted ads only while preserving all saved posts), `sceneModes.lists` per-scene presentation control for X Lists, `/articles` profile path coverage, and objective-tag-only `crowdBlock` counting (`spam`/`scam`/`nsfw`/`ad`/`bot` only, excluding subjective `'other'` and private batch-import votes across Cloudflare Worker D1 snapshots, `/v1/stats`, and client defense-in-depth).
+- **Custom Keyword Exclude Words, Suspected False-Positive Triage & Local Dry-Run Sandbox**: Added plain-text `excludeWords` support to custom keywords and `.kxc-pack.json` packs, a 1-click "Suspected False Positives" filter chip with signal badges and quick Allowlist in `#/history`, and a `< 1ms` pure-local Rules Dry-Run Backtest Sandbox in `#/rules` across all 10 UI locales.
+
+### Changed
+- **Smooth `v0.2.0 -> v0.3.0` Preset Upgrade Migration (`presetVersion: 3`)**: Automatically aligns `light`, `standard`, and `strict` preset users to `v0.3.0` anti-false-positive rule defaults (with pre-upgrade backup and conflict-free `chrome.storage.sync` hash progression) while preserving 100% of `custom` users' thresholds, allowlists, blocklists, keywords, domains, and installed packs.
+- Maintained strictly zero new extension permissions (`['storage', 'alarms']` only on both Chrome MV3 and Firefox MV3) and updated `keepxclean.com` across all 10 locales.
+
 ## [0.2.0] - 2026-11-25
 
 ### Added

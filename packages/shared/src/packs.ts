@@ -1,4 +1,6 @@
 import {
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   MAX_RULE_PACK_BLOCKED_UIDS,
   MAX_RULE_PACK_BYTES,
   MAX_RULE_PACK_DOMAINS,
@@ -38,11 +40,13 @@ const FORBIDDEN_PACK_KEYS = new Set([
   'enabledCloudLangGroups',
   'rules',
   'preset',
+  'presetVersion',
   'interceptionMode',
   'sceneModes',
   'installedPacks',
   'onboardingDismissed',
   'exemptFollowing',
+  'exemptFollowers',
   'profileSceneBadgeOnly',
   'theme',
   'enabled',
@@ -6305,6 +6309,49 @@ function validateKeywordItem(
       );
     }
     clean.maxFollowersExempt = raw.maxFollowersExempt;
+  }
+
+  if (raw.excludeWords !== undefined) {
+    if (!Array.isArray(raw.excludeWords)) {
+      throw new Error(`keywords[${idx}].excludeWords must be an array`);
+    }
+    if (raw.excludeWords.length > MAX_KEYWORD_EXCLUDE_WORDS) {
+      throw new Error(
+        `keywords[${idx}].excludeWords exceeds maximum count of ${MAX_KEYWORD_EXCLUDE_WORDS}`
+      );
+    }
+    const excludeWords: string[] = [];
+    const seenLower = new Set<string>();
+    for (let i = 0; i < raw.excludeWords.length; i++) {
+      if (!(i in raw.excludeWords)) {
+        throw new Error(
+          `keywords[${idx}].excludeWords must not contain sparse holes`
+        );
+      }
+      const rawWord = raw.excludeWords[i];
+      if (typeof rawWord !== 'string') {
+        throw new Error(`keywords[${idx}].excludeWords[${i}] must be a string`);
+      }
+      if (hasAsciiControlChars(rawWord)) {
+        throw new Error(
+          `keywords[${idx}].excludeWords[${i}] must not contain control characters`
+        );
+      }
+      const word = rawWord.trim();
+      if (!word || word.length > MAX_KEYWORD_EXCLUDE_WORD_LENGTH) {
+        throw new Error(
+          `keywords[${idx}].excludeWords[${i}] must be 1..${MAX_KEYWORD_EXCLUDE_WORD_LENGTH} chars`
+        );
+      }
+      const key = word.toLowerCase();
+      if (!seenLower.has(key)) {
+        seenLower.add(key);
+        excludeWords.push(word);
+      }
+    }
+    if (excludeWords.length > 0) {
+      clean.excludeWords = excludeWords;
+    }
   }
 
   if (raw.note !== undefined) {

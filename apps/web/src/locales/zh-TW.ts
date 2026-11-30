@@ -16,7 +16,7 @@ export const zhTW: TranslationDictionary = {
     faq: '常見問答',
     privacy: '隱私權政策',
     github: 'GitHub 原始碼',
-    downloadCta: '取得 v0.2.0',
+    downloadCta: '取得 v0.3.0',
     addToChrome: '新增至 Chrome',
     cwsBadge: 'Chrome 商店審核中',
     cwsReviewBadge: 'Chrome 商店審核中',
@@ -32,8 +32,8 @@ export const zhTW: TranslationDictionary = {
     headlineHighlight: 'X 時間軸與留言區',
     subheadline:
       '直接解析 X 自身 GraphQL 回應，在瀏覽器本機以 <1ms 確定性執行。新增官方 @grok 保護、同貼複讀水軍攔截、10 語種公共詞庫包、離線規則包與可選跨裝置同步，零新增擴充權限。',
-    ctaDownload: '下載 GitHub 發布版 (v0.2.0)',
-    ctaPrimary: '下載 GitHub 發布版 (v0.2.0)',
+    ctaDownload: '下載 GitHub 發布版 (v0.3.0)',
+    ctaPrimary: '下載 GitHub 發布版 (v0.3.0)',
     ctaStore: '新增至 Chrome',
     ctaSecondary: '查看 GitHub 原始碼',
     ctaGitHub: '查看 GitHub 原始碼',
@@ -83,7 +83,7 @@ export const zhTW: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0 正式發布！採用本地優先架構，<1ms 確定性規則比對，新增官方 @grok 保護、同貼複讀去重與 10 語種公共詞庫包，零新增權限。',
+        'KeepXClean v0.3.0 正式發布！採用本地優先架構，<1ms 確定性規則比對，新增官方 @grok 保護、同貼複讀去重與 10 語種公共詞庫包，零新增權限。',
       time: '2小時前',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const zhTW: TranslationDictionary = {
         desc: '透過 chrome.storage.sync 分片（≤6 KB）同步規則、分場景策略、外連網域與規則包並提供三選一衝突選擇；大體積本機黑名單與日誌始終留存本機。',
       },
     },
+    v030Highlights: {
+      badge: 'v0.3.0 精準防誤傷升級',
+      title: '語境感知精準降噪，徹底告別正常討論誤屏蔽',
+      dualTrackFreq: {
+        tag: 'Snowflake 真實時間滑窗',
+        title: '真實發布時間滑動視窗與可配置雙軌高頻',
+        desc: '依推文真實發布時間計算短時洗版，消除搜尋與翻閱舊貼誤殺；留言區豁免歷史終身日均，讓活躍老推友自在參與討論。',
+      },
+      threadTrust: {
+        tag: '對話語境保護',
+        title: '會話分支信任傳遞、樓中樓與自發貼保護',
+        desc: '原推主、本人或已追蹤帳號參與的對話分支自動放行上下文，保護連載長推串、樓中樓追問與自發貼下的讀者互動。',
+      },
+      quoteAndScene: {
+        tag: '引用免連坐 · 書籤與列表',
+        title: '帶評引用貼保護、書籤免攔與列表獨立場景',
+        desc: '追蹤對象發表實質評論的引用推文不再受原貼連坐隱藏；書籤頁預設僅去廣告，X 列表支援獨立場景策略。',
+      },
+      dryRunTriage: {
+        tag: '本機沙盒 · 排除詞復盤',
+        title: '純本機規則試運行回測沙盒、排除詞與疑似誤傷篩選',
+        desc: '貼上文字即可於 <1ms 本機預覽命中與豁免結果；自訂關鍵字支援排除詞（例外詞），攔截歷史支援一鍵篩出疑似誤傷紀錄。',
+      },
+    },
   },
   architecture: {
     badge: '本地優先架構',
@@ -264,10 +288,10 @@ export const zhTW: TranslationDictionary = {
     sectionDesc:
       '下載 Release 壓縮包 · 本地解壓 · 開啟 Chrome 開發人員模式載入未打包項目。',
     copyTooltip: '複製 chrome://extensions',
-    readyStatus: 'KeepXClean v0.2.0 · 就緒可用',
+    readyStatus: 'KeepXClean v0.3.0 · 就緒可用',
     step1Title: '第一步：下載發布套件 (.zip)',
     step1Desc:
-      '從 GitHub Releases 下載最新的 keepxclean-v0.2.0.zip 並解壓縮至本地固定資料夾。',
+      '從 GitHub Releases 下載最新的 keepxclean-v0.3.0.zip 並解壓縮至本地固定資料夾。',
     step1Action: '下載發布套件 (.zip)',
     step2Title: '第二步：開啟擴充功能開發者模式',
     step2Desc:
@@ -336,7 +360,7 @@ export const zhTW: TranslationDictionary = {
     install: '安裝指南',
     faq: '常見問答',
     githubRepo: 'GitHub 倉庫',
-    releaseZip: '發布套件 v0.2.0 (.zip)',
+    releaseZip: '發布套件 v0.3.0 (.zip)',
     statsApi: '社群防線 API',
     issues: '問題反饋',
     privacyPolicy: '隱私權政策（雙語）',

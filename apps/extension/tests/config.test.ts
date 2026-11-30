@@ -121,6 +121,7 @@ describe('configuration contracts', () => {
     expect(next.sceneModes).toEqual({
       for_you: 'inherit',
       following: 'inherit',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -649,6 +650,7 @@ describe('configuration contracts', () => {
     expect(hydrated.sceneModes).toEqual({
       for_you: 'inherit',
       following: 'inherit',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -684,6 +686,7 @@ describe('configuration contracts', () => {
     expect(config.sceneModes).toEqual({
       for_you: 'strip',
       following: 'bypass',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -978,6 +981,23 @@ describe('configuration contracts', () => {
               keywords: {
                 ...c.rules.keywords,
                 items: [{ ...validKeyword, scopes: arr }],
+              },
+            },
+          };
+        },
+      },
+      {
+        name: 'keyword.excludeWords',
+        validItem: 'official',
+        build: (arr) => {
+          const c = createDefaultConfig('standard');
+          return {
+            ...c,
+            rules: {
+              ...c.rules,
+              keywords: {
+                ...c.rules.keywords,
+                items: [{ ...validKeyword, excludeWords: arr }],
               },
             },
           };
@@ -1331,6 +1351,23 @@ describe('configuration contracts', () => {
         },
       },
       {
+        name: 'keyword.excludeWords',
+        validItem: 'official',
+        build: (arr) => {
+          const c = createDefaultConfig('standard');
+          return {
+            ...c,
+            rules: {
+              ...c.rules,
+              keywords: {
+                ...c.rules.keywords,
+                items: [{ ...validKeyword, excludeWords: arr }],
+              },
+            },
+          };
+        },
+      },
+      {
         name: 'installedPack.disabledItemIds',
         validItem: 'dom-r4-1',
         build: (arr) => ({
@@ -1539,8 +1576,60 @@ describe('configuration contracts', () => {
       applyConfigCommand(cfg, {
         type: 'keyword.delete',
         id: 'non-existent-kw',
-        expected: undefined as unknown as string,
       })
     ).toThrow();
+    expect(() =>
+      applyConfigCommand(cfg, {
+        type: 'domain.delete',
+        id: 'non-existent-dom',
+      })
+    ).toThrow();
+
+    // Direct ID-based RPC delete without expected succeeds when ID exists, while mismatched expected still throws
+    let withItems = applyConfigCommand(cfg, {
+      type: 'keyword.save',
+      item: {
+        id: 'kw-direct-del',
+        pattern: 'spam-kw',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      },
+    });
+    withItems = applyConfigCommand(withItems, {
+      type: 'domain.save',
+      item: {
+        id: 'dom-direct-del',
+        domain: 'spam.example',
+        enabled: true,
+      },
+    });
+
+    expect(() =>
+      applyConfigCommand(withItems, {
+        type: 'keyword.delete',
+        id: 'kw-direct-del',
+        expected: 'stale-digest',
+      })
+    ).toThrow();
+    expect(() =>
+      applyConfigCommand(withItems, {
+        type: 'domain.delete',
+        id: 'dom-direct-del',
+        expected: 'stale-digest',
+      })
+    ).toThrow();
+
+    const afterKwDel = applyConfigCommand(withItems, {
+      type: 'keyword.delete',
+      id: 'kw-direct-del',
+    });
+    expect(afterKwDel.rules.keywords.items).toHaveLength(0);
+
+    const afterDomDel = applyConfigCommand(afterKwDel, {
+      type: 'domain.delete',
+      id: 'dom-direct-del',
+    });
+    expect(afterDomDel.rules.domainFilter.items).toHaveLength(0);
   });
 });

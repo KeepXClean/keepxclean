@@ -5,6 +5,7 @@ import type {
   SceneModeKey,
   SceneModeOverride,
   TriggeredRuleId,
+  TweetScene,
 } from '@keepxclean/shared';
 import type { CloudSyncStatus } from '../services/model';
 
@@ -125,6 +126,7 @@ export interface ExtensionMessages {
       overrideCount: (count: number) => string;
       resetAllBtn: string;
       bypassNote: string;
+      bookmarksNote: string;
       scenes: Record<SceneModeKey, string>;
       modes: Record<SceneModeOverride, string>;
     };
@@ -132,6 +134,8 @@ export interface ExtensionMessages {
     exemptionsDesc: string;
     exemptFollowingTitle: string;
     exemptFollowingDesc: string;
+    exemptFollowersTitle: string;
+    exemptFollowersDesc: string;
     profileBadgeOnlyTitle: string;
     profileBadgeOnlyDesc: string;
     langModeTitle: string;
@@ -150,8 +154,10 @@ export interface ExtensionMessages {
       minWeightedLength: { title: string; unit: string };
       bioLinkMaxFollowers: { title: string; unit: string };
       maxDailyTweets: { title: string; unit: string };
+      dailyAverageMaxFollowers: { title: string; unit: string };
       slidingWindowHours: { title: string; unit: string };
       slidingWindowMaxTweets: { title: string; unit: string };
+      maxTopLevelRepliesPerAuthor: { title: string; unit: string };
       minBlockCount: { title: string; unit: string };
       maxHashtags: { title: string; unit: string };
       maxCashtags: { title: string; unit: string };
@@ -169,6 +175,8 @@ export interface ExtensionMessages {
       hideGrokReplies: string;
       blockCommentGiveaway: string;
       blockFollowBack: string;
+      dailyAverageEnabled: string;
+      dailyAverageExemptReplies: string;
       slidingWindowEnabled: string;
       blockDefaultAvatarInReplies: string;
     };
@@ -195,6 +203,11 @@ export interface ExtensionMessages {
         hours: number,
         maxWindow: number
       ) => string;
+      highFreqDaily: (daily: number) => string;
+      highFreqDailyFollowers: (followers: string) => string;
+      highFreqReplyExempt: string;
+      highFreqWindow: (hours: number, maxWindow: number) => string;
+      highFreqTopLevelReplies: (count: number) => string;
       crowdBlock: (min: number) => string;
       keywordsLocalOn: (count: number) => string;
       keywordsLocalOff: string;
@@ -214,6 +227,48 @@ export interface ExtensionMessages {
       ) => string;
       hideAds: string;
     };
+    sandbox: {
+      title: string;
+      desc: string;
+      resetBtn: string;
+      sampleTextLabel: string;
+      sampleTextPlaceholder: string;
+      quotedTextLabel: string;
+      quotedTextPlaceholder: string;
+      sceneLabel: string;
+      scenes: Record<
+        | 'for_you'
+        | 'following'
+        | 'lists'
+        | 'reply'
+        | 'search'
+        | 'profile'
+        | 'bookmarks',
+        string
+      >;
+      followersLabel: string;
+      likesLabel: string;
+      dailyRateLabel: string;
+      bioLabel: string;
+      bioPlaceholder: string;
+      togglesLabel: string;
+      toggleFollowing: string;
+      toggleFollowedBy: string;
+      toggleNestedReply: string;
+      toggleTrustedThread: string;
+      toggleSelfThread: string;
+      toggleOwnPost: string;
+      toggleQuoteTweet: string;
+      emptyPrompt: string;
+      pausedHint: string;
+      statusAllow: string;
+      statusBadgeOnly: string;
+      statusBlocked: (actionLabel: string) => string;
+      matchedRuleLabel: string;
+      jumpToRuleBtn: string;
+      exemptionsHeading: string;
+      suspectedHeading: string;
+    };
   };
   quick: {
     pausedBanner: string;
@@ -229,6 +284,7 @@ export interface ExtensionMessages {
     crowdMinLabel: string;
     crowdMinUnit: string;
     exemptFollowing: string;
+    exemptFollowers: string;
     quickKeywordHeading: string;
     manageKeywords: string;
     quickKeywordAria: string;
@@ -286,6 +342,8 @@ export interface ExtensionMessages {
     noNote: string;
     scopes: Record<KeywordMatchScope, string>;
     onlyRepliesPill: string;
+    excludeWordsPill: (count: number) => string;
+    excludeWordsTooltip: (words: string) => string;
     enableItemAria: (pattern: string) => string;
     editItemAria: (pattern: string) => string;
     deleteItemAria: (pattern: string) => string;
@@ -326,6 +384,11 @@ export interface ExtensionMessages {
       exemptDesc: string;
       exemptThresholdLabel: string;
       exemptPositiveError: string;
+      excludeWordsLabel: string;
+      excludeWordsHelp: string;
+      excludeWordsPlaceholder: string;
+      excludeWordsMaxCountError: (count: number) => string;
+      excludeWordsMaxLenError: (count: number) => string;
       noteLabel: string;
       notePlaceholder: string;
       enableItemTitle: string;
@@ -563,7 +626,13 @@ export interface ExtensionMessages {
     clearBtn: string;
     reportBtn: string;
     ruleLabels: Record<TriggeredRuleId, string>;
-    sceneLabels: Record<'timeline' | 'reply' | 'search' | 'profile', string>;
+    sceneLabels: Record<TweetScene, string>;
+    suspectedFilterLabel: string;
+    suspectedFilterTooltip: string;
+    suspectedSignalsHeading: string;
+    suspectedBadgeFallback: string;
+    emptySuspectedTitle: string;
+    emptySuspectedDesc: string;
     blockedFromLogReason: (ruleLabel: string) => string;
     addedWhiteNotice: (account: string) => string;
     addedBlackNotice: (account: string) => string;
@@ -739,6 +808,7 @@ export interface ExtensionMessages {
         | 'enabled'
         | 'interceptionMode'
         | 'exemptFollowing'
+        | 'exemptFollowers'
         | 'profileSceneBadgeOnly'
         | 'syncNativeXBlock'
         | 'enableCrowdReport'
@@ -958,5 +1028,7 @@ export interface ExtensionMessages {
     cloudSyncInvalidStrategy: string;
     cloudSyncUnavailable: string;
     cloudSyncFailed: (detail: string) => string;
+    tooManyExcludeWords: (count: number) => string;
+    invalidExcludeWord: string;
   };
 }

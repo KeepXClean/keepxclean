@@ -53,13 +53,110 @@ export default defineContentScript({
       // Ignore storage access errors
     }
 
+    function getCsrfToken(): string {
+      try {
+        const match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : '';
+      } catch {
+        return '';
+      }
+    }
+
+    function getTwidUid(): string {
+      try {
+        const match = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/);
+        if (!match) return '';
+        const decoded = decodeURIComponent(match[1]);
+        const uidMatch = decoded.match(/u=(\d+)/);
+        return uidMatch ? uidMatch[1] : '';
+      } catch {
+        return '';
+      }
+    }
+
+    async function sha256Hex(input: string): Promise<string> {
+      const data = new TextEncoder().encode(input);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+
+    let lastTwidUid = getTwidUid();
+    let currentViewerUid = lastTwidUid;
+
+    function applyViewerUidChange(nextUid: string): boolean {
+      const normalized = /^\d{1,25}$/.test(nextUid) ? nextUid : '';
+      if (normalized === currentViewerUid) return false;
+      const hadPreviousViewer = currentViewerUid !== '';
+      currentViewerUid = normalized;
+      duplicateTracker.clear();
+      if (hadPreviousViewer) {
+        windowTracker.clear();
+      }
+      if (!normalized && hadPreviousViewer) {
+        window.dispatchEvent(
+          new CustomEvent('KXC_VIEWER_DETECTED', {
+            detail: { restId: '' },
+          })
+        );
+      }
+      return true;
+    }
+
+    // Attempt to detect current logged-in viewer profile from cookie / Viewer response
+    async function emitViewerFromUid(
+      restId: string,
+      screenName = '',
+      accountAgeDays = 0,
+      followersCount = 0
+    ) {
+      if (!restId) return;
+      applyViewerUidChange(restId);
+      const resolvedAgeDays =
+        accountAgeDays > 0
+          ? accountAgeDays
+          : (deriveAccountAgeDaysFromRestId(restId) ?? 0);
+      const reporterHash = await sha256Hex(`kxc_v1_${restId}`);
+      window.dispatchEvent(
+        new CustomEvent('KXC_VIEWER_DETECTED', {
+          detail: {
+            restId,
+            screenName,
+            accountAgeDays: resolvedAgeDays,
+            followersCount,
+            reporterHash,
+          },
+        })
+      );
+    }
+
+    function syncViewerFromCookie(): void {
+      const cookieUid = getTwidUid();
+      if (cookieUid) {
+        const changed = applyViewerUidChange(cookieUid);
+        lastTwidUid = cookieUid;
+        if (changed) void emitViewerFromUid(cookieUid);
+      } else if (lastTwidUid) {
+        lastTwidUid = '';
+        applyViewerUidChange('');
+      }
+    }
+
+    if (lastTwidUid) {
+      void emitViewerFromUid(lastTwidUid);
+    }
+
     function duplicateStateFingerprint(
       config: FilterConfig,
-      snapshot: CrowdBlockSnapshot
+      snapshot: CrowdBlockSnapshot,
+      viewerUid = ''
     ): string {
       return JSON.stringify({
         enabled: config.enabled,
         exemptFollowing: config.exemptFollowing,
+        exemptFollowers: config.exemptFollowers,
+        viewerUid,
         whitelistUids: config.whitelistUids,
         localBlocklistUids: config.localBlocklistUids,
         sceneModes: config.sceneModes,
@@ -75,7 +172,8 @@ export default defineContentScript({
 
     let lastDuplicateStateFp = duplicateStateFingerprint(
       currentConfig,
-      currentSnapshot
+      currentSnapshot,
+      currentViewerUid
     );
 
     // Listen for config & crowd snapshot updates from ISOLATED content script
@@ -92,7 +190,12 @@ export default defineContentScript({
       }
       currentConfig = nextConfig;
       currentSnapshot = nextSnapshot;
-      const nextFp = duplicateStateFingerprint(currentConfig, currentSnapshot);
+      syncViewerFromCookie();
+      const nextFp = duplicateStateFingerprint(
+        currentConfig,
+        currentSnapshot,
+        currentViewerUid
+      );
       if (nextFp !== lastDuplicateStateFp) {
         lastDuplicateStateFp = nextFp;
         duplicateTracker.clear();
@@ -113,93 +216,6 @@ export default defineContentScript({
     // Notify ISOLATED script that MAIN world interceptor is ready for state sync
     window.dispatchEvent(new CustomEvent('KXC_INTERCEPTOR_READY'));
 
-    // Scan inline SSR Relay ($R) script tags on initial document load
-    const scannedScripts = new WeakSet<Element>();
-    function scanSsrRelayScripts() {
-      const scripts = document.querySelectorAll('script:not([src])');
-      scripts.forEach((script) => {
-        if (scannedScripts.has(script)) return;
-        const txt = script.textContent ?? '';
-        if (!txt.includes('Result.Ok') || !txt.includes('\\"data\\"')) return;
-        scannedScripts.add(script);
-
-        const regex = /value:("(?:\\.|[^"\\])*")/g;
-        let match: RegExpExecArray | null;
-        while ((match = regex.exec(txt)) !== null) {
-          try {
-            const innerJsonStr = JSON.parse(match[1]) as string;
-            if (
-              typeof innerJsonStr === 'string' &&
-              innerJsonStr.startsWith('{')
-            ) {
-              transformGraphqlJsonText(innerJsonStr, 'SSR_RELAY');
-            }
-          } catch {
-            // Ignore malformed script fragment
-          }
-        }
-      });
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', scanSsrRelayScripts);
-      window.addEventListener('load', scanSsrRelayScripts);
-    } else {
-      scanSsrRelayScripts();
-    }
-
-    function getCsrfToken(): string {
-      const match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
-      return match ? decodeURIComponent(match[1]) : '';
-    }
-
-    function getTwidUid(): string {
-      const match = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/);
-      if (!match) return '';
-      const decoded = decodeURIComponent(match[1]);
-      const uidMatch = decoded.match(/u=(\d+)/);
-      return uidMatch ? uidMatch[1] : '';
-    }
-
-    async function sha256Hex(input: string): Promise<string> {
-      const data = new TextEncoder().encode(input);
-      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(hashBuffer))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-
-    // Attempt to detect current logged-in viewer profile from cookie / Viewer response
-    async function emitViewerFromUid(
-      restId: string,
-      screenName = '',
-      accountAgeDays = 0,
-      followersCount = 0
-    ) {
-      if (!restId) return;
-      const resolvedAgeDays =
-        accountAgeDays > 0
-          ? accountAgeDays
-          : (deriveAccountAgeDaysFromRestId(restId) ?? 0);
-      const reporterHash = await sha256Hex(`kxc_v1_${restId}`);
-      window.dispatchEvent(
-        new CustomEvent('KXC_VIEWER_DETECTED', {
-          detail: {
-            restId,
-            screenName,
-            accountAgeDays: resolvedAgeDays,
-            followersCount,
-            reporterHash,
-          },
-        })
-      );
-    }
-
-    const initialTwid = getTwidUid();
-    if (initialTwid) {
-      void emitViewerFromUid(initialTwid);
-    }
-
     function isTargetGraphqlUrl(url: string): boolean {
       return url.includes('/graphql/');
     }
@@ -211,7 +227,17 @@ export default defineContentScript({
       const viewerResult =
         payload?.data?.viewer?.user_results?.result ??
         payload?.data?.viewer?.user_result?.result;
-      if (!viewerResult) return;
+      if (!viewerResult) {
+        if (
+          payload?.data &&
+          typeof payload.data === 'object' &&
+          'viewer' in payload.data &&
+          !getTwidUid()
+        ) {
+          applyViewerUidChange('');
+        }
+        return;
+      }
       const legacy = viewerResult.legacy ?? {};
       const core = viewerResult.core ?? {};
       const relCounts = viewerResult.relationship_counts ?? {};
@@ -229,9 +255,53 @@ export default defineContentScript({
       const followers = Number(
         relCounts.followers ?? legacy.followers_count ?? 0
       );
-      if (restId) {
+      if (/^\d{1,25}$/.test(restId)) {
+        applyViewerUidChange(restId);
         void emitViewerFromUid(restId, screenName, ageDays, followers);
       }
+    }
+
+    // Scan inline SSR Relay ($R) script tags on initial document load
+    const scannedScripts = new WeakSet<Element>();
+    function scanSsrRelayScripts() {
+      const scripts = document.querySelectorAll('script:not([src])');
+      const fragments: string[] = [];
+      scripts.forEach((script) => {
+        if (scannedScripts.has(script)) return;
+        const txt = script.textContent ?? '';
+        if (!txt.includes('Result.Ok') || !txt.includes('\\"data\\"')) return;
+        scannedScripts.add(script);
+
+        const regex = /value:("(?:\\.|[^"\\])*")/g;
+        let match: RegExpExecArray | null;
+        while ((match = regex.exec(txt)) !== null) {
+          try {
+            const innerJsonStr = JSON.parse(match[1]) as string;
+            if (
+              typeof innerJsonStr === 'string' &&
+              innerJsonStr.startsWith('{')
+            ) {
+              fragments.push(innerJsonStr);
+            }
+          } catch {
+            // Ignore malformed script fragment
+          }
+        }
+      });
+      fragments.sort(
+        (a, b) =>
+          (b.includes('"viewer"') ? 1 : 0) - (a.includes('"viewer"') ? 1 : 0)
+      );
+      for (const fragment of fragments) {
+        transformGraphqlJsonText(fragment, 'SSR_RELAY');
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', scanSsrRelayScripts);
+      window.addEventListener('load', scanSsrRelayScripts);
+    } else {
+      scanSsrRelayScripts();
     }
 
     function transformGraphqlJsonText(
@@ -241,11 +311,13 @@ export default defineContentScript({
     ): string {
       if (!rawText) return rawText;
       try {
+        syncViewerFromCookie();
         const parsed = JSON.parse(rawText);
         if (url.includes('/Viewer') || parsed?.data?.viewer) {
           inspectViewerPayload(parsed);
         }
 
+        const activeViewerUid = currentViewerUid || undefined;
         const processed = processGraphqlResponsePayload(
           parsed,
           url,
@@ -253,7 +325,8 @@ export default defineContentScript({
           currentConfig,
           currentSnapshot,
           windowTracker,
-          duplicateTracker
+          duplicateTracker,
+          activeViewerUid ? { viewerUid: activeViewerUid } : undefined
         );
 
         const healthReport = healthTracker.observe({
@@ -272,7 +345,8 @@ export default defineContentScript({
         }
 
         const ownAuthor = Object.values(processed.authorsByScreenName).find(
-          ({ author }) => author.restId === getTwidUid()
+          ({ author }) =>
+            currentViewerUid !== '' && author.restId === currentViewerUid
         )?.author;
         if (ownAuthor)
           void emitViewerFromUid(
@@ -318,6 +392,7 @@ export default defineContentScript({
                 interceptedLogs: processed.interceptedLogs,
                 decisionsByTweetId: processed.decisionsByTweetId,
                 authorsByScreenName: processed.authorsByScreenName,
+                viewerUid: activeViewerUid,
               },
             })
           );
@@ -735,13 +810,8 @@ export default defineContentScript({
         clearTimeout(timer);
       }
     }) as unknown as EventListener);
-    let lastViewerUid = initialTwid;
     const checkViewer = () => {
-      const uid = getTwidUid();
-      if (uid !== lastViewerUid) {
-        lastViewerUid = uid;
-        if (uid) void emitViewerFromUid(uid);
-      }
+      syncViewerFromCookie();
     };
     window.addEventListener('focus', checkViewer);
     document.addEventListener('visibilitychange', checkViewer);

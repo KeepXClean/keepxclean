@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.2.0',
+    downloadCta: 'Get v0.3.0',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Deterministic local filtering directly against X GraphQL responses. No separate registration, < 1ms execution, official @grok protection, duplicate-reply defense, 10-language public packs, offline rule packs, and optional cross-device sync.',
-    ctaDownload: 'Download Release (v0.2.0)',
-    ctaPrimary: 'Download Release (v0.2.0)',
+    ctaDownload: 'Download Release (v0.3.0)',
+    ctaPrimary: 'Download Release (v0.3.0)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
+        'KeepXClean v0.3.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const en: TranslationDictionary = {
         desc: 'Sync rules, scene modes, domains, and packs via chrome.storage.sync in <=6 KB chunks with 3-way conflict choice—while large local blocklists and logs stay on device.',
       },
     },
+    v030Highlights: {
+      badge: 'New in v0.3.0',
+      title: 'Zero-Collateral Precision Anti-False-Positive Engine',
+      dualTrackFreq: {
+        tag: 'Snowflake Sliding Window',
+        title: 'Real-Timestamp Burst & Configurable Frequency',
+        desc: 'Drives sliding windows from real tweet publish timestamps instead of scroll time—eliminating search false positives while exempting active human commenters from lifetime daily averages.',
+      },
+      threadTrust: {
+        tag: 'Conversation Context',
+        title: 'Thread Trust, Self-Threads & Reader Protection',
+        desc: 'Propagates trust across OP/followed reply branches, protects author self-threads and nested replies, and preserves reader encouragement on your own posts.',
+      },
+      quoteAndScene: {
+        tag: 'Substantive Quotes & Scenes',
+        title: 'Protected Quote-Tweet Commentary, Bookmarks & Lists',
+        desc: 'Followed creators’ substantive quote-tweet critiques never get collaterally hidden; saved Bookmarks stay untouched and X Lists get dedicated per-scene controls.',
+      },
+      dryRunTriage: {
+        tag: 'Local Dry-Run & Triage',
+        title: 'Dry-Run Backtest Sandbox, Exclude Words & Triage',
+        desc: 'Test custom rules locally in <1ms, add plain-text exclude words without complex regex, and review suspected false-positive intercepts in 1 click.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture & Security',
@@ -264,10 +288,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.2.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.3.0 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.2.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.3.0) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -336,7 +360,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.2.0 (.zip)',
+    releaseZip: 'Release v0.3.0 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

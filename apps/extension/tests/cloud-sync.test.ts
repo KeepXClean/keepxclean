@@ -10,6 +10,7 @@ import {
   canonicalJson,
   chunkSyncPayload,
   CLOUD_SYNC_DEBOUNCE_MS,
+  computePreMigrationSyncedHashes,
   disableCloudSync,
   enableCloudSync,
   extractSyncedPayload,
@@ -38,6 +39,10 @@ import {
   setOnConfigWrittenHook,
   writeConfig,
 } from '../src/background/repository';
+import {
+  deepClonePlainData,
+  sanitizePlainBackupData,
+} from '../src/background/sync-hash';
 import { ERROR_LOCALES } from '../src/i18n/errors';
 import { UI_KEYS } from '../src/services/model';
 import { mockChrome } from './mock-chrome';
@@ -96,6 +101,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     config.sceneModes = {
       for_you: 'strip',
       following: 'bypass',
+      lists: 'inherit',
       reply: 'collapse',
       search: 'inherit',
     };
@@ -481,6 +487,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     expect(merged.sceneModes).toEqual({
       for_you: 'strip',
       following: 'bypass',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -1433,5 +1440,645 @@ describe('cross-device sync (chrome.storage.sync)', () => {
       syncSetSpy.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('BUG-M3-C1-1 regression: advances lastSyncedSha256 on clean v0.2.0 -> v0.3.0 upgrade (Flows 1 & 2 -> synced) while preserving genuine offline-edit conflicts', async () => {
+    const makeV020Standard = () => {
+      const base = createDefaultConfig('standard') as unknown as Record<
+        string,
+        unknown
+      >;
+      delete base.presetVersion;
+      delete base.exemptFollowers;
+      base.sceneModes = {
+        for_you: 'inherit',
+        following: 'inherit',
+        reply: 'inherit',
+        search: 'inherit',
+      };
+      const rules = structuredClone(
+        base.rules as FilterConfig['rules']
+      ) as unknown as Record<string, unknown>;
+      rules.highFrequency = {
+        enabled: true,
+        maxDailyTweets: 45,
+        slidingWindowEnabled: true,
+        slidingWindowHours: 1,
+        slidingWindowMaxTweets: 8,
+      };
+      base.rules = rules;
+      return base;
+    };
+
+    const makeV020SyncedPayload = (rawCfg: Record<string, unknown>) => ({
+      version: 1,
+      enabled: rawCfg.enabled,
+      preset: rawCfg.preset,
+      interceptionMode: rawCfg.interceptionMode,
+      sceneModes: structuredClone(rawCfg.sceneModes),
+      exemptFollowing: rawCfg.exemptFollowing,
+      profileSceneBadgeOnly: rawCfg.profileSceneBadgeOnly,
+      locale: rawCfg.locale,
+      theme: rawCfg.theme,
+      enableCloudKeywords: rawCfg.enableCloudKeywords,
+      disabledCloudKeywordIds: structuredClone(rawCfg.disabledCloudKeywordIds),
+      rules: structuredClone(rawCfg.rules),
+      installedPacks: structuredClone(rawCfg.installedPacks ?? []),
+    });
+
+    const buildLegacyRemote = async (
+      v020Payload: Record<string, unknown>,
+      deviceId: string,
+      updatedAt = 1_700_000_010_000
+    ) => {
+      const rawJson = canonicalJson(v020Payload);
+      const sha256 = await sha256Hex(rawJson);
+      const chunks = chunkSyncPayload(rawJson);
+      const meta: SyncStorageMeta = {
+        v: 1,
+        chunks: chunks.length,
+        sha256,
+        updatedAt,
+        deviceId,
+      };
+      const out: Record<string, unknown> = { [SYNC_META_KEY]: meta };
+      chunks.forEach((chunk, i) => {
+        out[`${SYNC_CHUNK_PREFIX}${i}`] = chunk;
+      });
+      return { records: out, sha256 };
+    };
+
+    // Flow 1: Device B was last pusher in v0.2.0 -> upgrades to v0.3.0 -> Device A pushes keyword -> synced (0 false conflict)
+    {
+      const devBV020 = makeV020Standard();
+      const v020PayloadB = makeV020SyncedPayload(devBV020);
+      const { records: initialRemote, sha256: hV020 } = await buildLegacyRemote(
+        v020PayloadB,
+        'device-B'
+      );
+
+      const env = mockChrome({
+        [STORAGE_KEYS.CONFIG]: devBV020,
+        [UI_KEYS.cloudSync]: {
+          enabled: true,
+          status: 'synced',
+          deviceId: 'device-B',
+          lastSyncedSha256: hV020,
+        },
+      });
+      await env.api.storage.sync.set(initialRemote);
+
+      await initializeStorage();
+      await pullCloudSyncIfEnabled();
+
+      // Device A (still on v0.2.0) adds a keyword and pushes to storage.sync
+      const devAV020 = makeV020Standard();
+      (devAV020.rules as FilterConfig['rules']).keywords.items.push({
+        id: 'kw-flow1-a',
+        pattern: 'flow1_spam',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      });
+      const { records: remoteFromA } = await buildLegacyRemote(
+        makeV020SyncedPayload(devAV020),
+        'device-A',
+        1_700_000_020_000
+      );
+      await env.api.storage.sync.set(remoteFromA);
+      await pullCloudSyncIfEnabled();
+
+      const metaAfter = await readCloudSyncMeta();
+      expect(metaAfter.status).toBe('synced');
+      expect(metaAfter.enabled).toBe(true);
+      const cfgAfter = await readConfig();
+      expect(cfgAfter.rules.highFrequency.maxDailyTweets).toBe(150);
+      expect(
+        cfgAfter.rules.keywords.items.map((k) => k.id)
+      ).toEqual(['kw-flow1-a']);
+    }
+
+    // Flow 2: Device A pushed while Device B was closed -> Device B boots on v0.3.0 -> initializeStorage() + pullCloudSyncIfEnabled() -> synced
+    {
+      const baseV020 = makeV020Standard();
+      const hV020 = await sha256Hex(
+        canonicalJson(makeV020SyncedPayload(baseV020))
+      );
+
+      const devAPushed = createDefaultConfig('standard');
+      devAPushed.rules.keywords.items.push({
+        id: 'kw-flow2-a',
+        pattern: 'flow2_spam',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      });
+      const remoteRecords = await buildRemoteSyncRecords(
+        devAPushed,
+        'device-A',
+        1_700_000_030_000
+      );
+
+      const env = mockChrome({
+        [STORAGE_KEYS.CONFIG]: baseV020,
+        [UI_KEYS.cloudSync]: {
+          enabled: true,
+          status: 'synced',
+          deviceId: 'device-B',
+          lastSyncedSha256: hV020,
+        },
+      });
+      await env.api.storage.sync.set(remoteRecords);
+
+      await initializeStorage();
+      await pullCloudSyncIfEnabled();
+
+      const metaAfter = await readCloudSyncMeta();
+      expect(metaAfter.status).toBe('synced');
+      expect(metaAfter.enabled).toBe(true);
+      const cfgAfter = await readConfig();
+      expect(cfgAfter.rules.highFrequency.maxDailyTweets).toBe(150);
+      expect(
+        cfgAfter.rules.keywords.items.map((k) => k.id)
+      ).toEqual(['kw-flow2-a']);
+    }
+
+    // Flow 3: Genuine offline edits on Device B in v0.2.0 MUST still enter conflict when Device A also diverged
+    {
+      const convergedV020 = makeV020Standard();
+      const hV020 = await sha256Hex(
+        canonicalJson(makeV020SyncedPayload(convergedV020))
+      );
+
+      const offlineEditedB = makeV020Standard();
+      (offlineEditedB.rules as FilterConfig['rules']).keywords.items.push({
+        id: 'kw-offline-b',
+        pattern: 'local_offline_edit',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      });
+
+      const devAPushed = createDefaultConfig('standard');
+      devAPushed.rules.keywords.items.push({
+        id: 'kw-remote-a',
+        pattern: 'remote_diverged_edit',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      });
+      const remoteRecords = await buildRemoteSyncRecords(
+        devAPushed,
+        'device-A',
+        1_700_000_040_000
+      );
+
+      const env = mockChrome({
+        [STORAGE_KEYS.CONFIG]: offlineEditedB,
+        [UI_KEYS.cloudSync]: {
+          enabled: true,
+          status: 'synced',
+          deviceId: 'device-B',
+          lastSyncedSha256: hV020,
+        },
+      });
+      await env.api.storage.sync.set(remoteRecords);
+
+      await initializeStorage();
+      await pullCloudSyncIfEnabled();
+
+      const metaAfter = await readCloudSyncMeta();
+      expect(metaAfter.status).toBe('conflict');
+      expect(metaAfter.enabled).toBe(false);
+      // Offline edit on Device B is preserved untouched
+      const cfgAfter = await readConfig();
+      expect(
+        cfgAfter.rules.keywords.items.map((k) => k.id)
+      ).toEqual(['kw-offline-b']);
+    }
+  });
+
+  it('BUG-M3-C2-1 regression: computePreMigrationSyncedHashes and initializeStorage invoke 0 getters and never throw on hostile or corrupt originalRaw inputs', async () => {
+    const migratedStandard = createDefaultConfig('standard');
+    const makeBaseV020 = (): Record<string, unknown> => {
+      const raw = structuredClone(migratedStandard) as unknown as Record<
+        string,
+        unknown
+      >;
+      delete raw.presetVersion;
+      delete raw.exemptFollowers;
+      const sm = raw.sceneModes as Record<string, unknown>;
+      delete sm.lists;
+      const hf = (raw.rules as Record<string, unknown>).highFrequency as Record<
+        string,
+        unknown
+      >;
+      hf.maxDailyTweets = 45;
+      delete hf.dailyAverageEnabled;
+      delete hf.dailyAverageExemptReplies;
+      delete hf.dailyAverageMaxFollowers;
+      delete hf.maxTopLevelRepliesPerAuthor;
+      return raw;
+    };
+
+    let getterCalls = 0;
+
+    const symTagTrap = makeBaseV020();
+    Object.defineProperty(symTagTrap, Symbol.toStringTag, {
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        return 'Object';
+      },
+    });
+
+    const sceneModesGetterTrap = makeBaseV020();
+    Object.defineProperty(sceneModesGetterTrap, 'sceneModes', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        throw new Error('hostile sceneModes getter');
+      },
+    });
+
+    const unknownEnumGetterTrap = makeBaseV020();
+    Object.defineProperty(unknownEnumGetterTrap, 'extraEnumerableTrap', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        throw new Error('hostile unknown enumerable getter');
+      },
+    });
+
+    const nestedLegacyGetterTrap = makeBaseV020();
+    const legacyObj: Record<string, unknown> = {};
+    Object.defineProperty(legacyObj, 'boom', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        throw new Error('hostile nested rules.legacyRule.boom getter');
+      },
+    });
+    (nestedLegacyGetterTrap.rules as Record<string, unknown>).legacyRule =
+      legacyObj;
+
+    const ownConstructorTrap = makeBaseV020();
+    Object.defineProperty(ownConstructorTrap, 'constructor', {
+      value: { polluted: true },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+
+    const ownPrototypeTrap = makeBaseV020();
+    Object.defineProperty(ownPrototypeTrap, 'prototype', {
+      value: { polluted: true },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+
+    const cyclicTrap: Record<string, unknown> = makeBaseV020();
+    cyclicTrap.self = cyclicTrap;
+
+    const hostileAndCorruptInputs: unknown[] = [
+      null,
+      undefined,
+      0,
+      42,
+      'corrupt',
+      true,
+      false,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Symbol('bad'),
+      12n,
+      () => 1,
+      [],
+      { version: 999 },
+      { version: 1, rules: { highFrequency: { maxDailyTweets: -5 } } },
+      { version: 1, rules: { fn: () => 1 } },
+      JSON.parse('{"version":1,"__proto__":{"polluted":true}}'),
+      ownConstructorTrap,
+      ownPrototypeTrap,
+      symTagTrap,
+      sceneModesGetterTrap,
+      unknownEnumGetterTrap,
+      nestedLegacyGetterTrap,
+      cyclicTrap,
+    ];
+
+    for (const badInput of hostileAndCorruptInputs) {
+      const hashes = await computePreMigrationSyncedHashes(
+        badInput,
+        migratedStandard
+      );
+      expect(hashes.size).toBe(0);
+    }
+    expect(getterCalls).toBe(0);
+
+    // Verify initializeStorage() with unknown nested rules.legacyRule throwing getter -> 0 getter calls & clean migration
+    {
+      let initGetterCalls = 0;
+      const rawWithNestedGetter = makeBaseV020();
+      const nestedTrap: Record<string, unknown> = { retainedPlain: 'ok' };
+      Object.defineProperty(nestedTrap, 'boom', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          initGetterCalls += 1;
+          throw new Error('nested legacyRule getter boom');
+        },
+      });
+      (rawWithNestedGetter.rules as Record<string, unknown>).legacyRule =
+        nestedTrap;
+
+      const env = mockChrome({});
+      const baseGet = env.api.storage.local.get;
+      let injectedFirstRead = false;
+      env.api.storage.local.get = vi.fn(async (keys?: unknown) => {
+        if (!injectedFirstRead && keys === null) {
+          injectedFirstRead = true;
+          return {
+            [STORAGE_KEYS.CONFIG]: rawWithNestedGetter,
+            [UI_KEYS.cloudSync]: {
+              enabled: true,
+              status: 'synced',
+              deviceId: 'device-B',
+              lastSyncedSha256: 'a'.repeat(64),
+            },
+          };
+        }
+        return baseGet(keys as Parameters<typeof baseGet>[0]);
+      }) as typeof env.api.storage.local.get;
+
+      await expect(initializeStorage()).resolves.toBeUndefined();
+      expect(initGetterCalls).toBe(0);
+      const migratedCfg = await readConfig();
+      expect(migratedCfg.presetVersion).toBe(3);
+      expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
+      expect(env.values[UI_KEYS.backup]).toBeDefined();
+      expect(env.values.kxc_config_backup_v1).toBeUndefined();
+    }
+
+    // Verify initializeStorage() with unknown nested rules.legacyRule non-cloneable function -> clean migration
+    {
+      const rawWithFn = makeBaseV020();
+      (rawWithFn.rules as Record<string, unknown>).legacyRule = {
+        fn: () => 1,
+      };
+      const env = mockChrome({});
+      const baseGet = env.api.storage.local.get;
+      let injectedFirstRead = false;
+      env.api.storage.local.get = vi.fn(async (keys?: unknown) => {
+        if (!injectedFirstRead && keys === null) {
+          injectedFirstRead = true;
+          return {
+            [STORAGE_KEYS.CONFIG]: rawWithFn,
+            [UI_KEYS.cloudSync]: {
+              enabled: true,
+              status: 'synced',
+              deviceId: 'device-B',
+              lastSyncedSha256: 'b'.repeat(64),
+            },
+          };
+        }
+        return baseGet(keys as Parameters<typeof baseGet>[0]);
+      }) as typeof env.api.storage.local.get;
+
+      await expect(initializeStorage()).resolves.toBeUndefined();
+      const migratedCfg = await readConfig();
+      expect(migratedCfg.presetVersion).toBe(3);
+      expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
+      expect(env.values[UI_KEYS.backup]).toBeDefined();
+      expect(env.values.kxc_config_backup_v1).toBeUndefined();
+    }
+  });
+
+  it('BUG-M3-R3-1: rejects cycles without self-copy unrolling and aborts 40x6 shared-reference DAGs within < 25ms', async () => {
+    // 1. 1-self-edge cycle omits self-edge while preserving sibling non-cyclic shared references
+    const sharedLeaf = { tag: 'shared-sibling', count: 3 };
+    const oneCycle: Record<string, unknown> = {
+      version: 1,
+      preset: 'standard',
+      left: sharedLeaf,
+      right: sharedLeaf,
+    };
+    oneCycle.self = oneCycle;
+
+    const sanitizedOne = sanitizePlainBackupData(oneCycle, 16) as Record<
+      string,
+      unknown
+    >;
+    expect(sanitizedOne).toBeDefined();
+    expect('self' in sanitizedOne).toBe(false);
+    expect(sanitizedOne.left).toEqual(sharedLeaf);
+    expect(sanitizedOne.right).toEqual(sharedLeaf);
+    expect(deepClonePlainData(oneCycle, 16)).toEqual({ ok: false });
+
+    const clonedShared = deepClonePlainData(
+      { left: sharedLeaf, right: sharedLeaf },
+      16
+    );
+    expect(clonedShared).toEqual({
+      ok: true,
+      value: { left: sharedLeaf, right: sharedLeaf },
+    });
+
+    // 2. 4-branch cyclic object finishes in < 25ms without exponential blowup
+    const cyc4: Record<string, unknown> = { version: 1, preset: 'standard' };
+    cyc4.a = cyc4;
+    cyc4.b = cyc4;
+    cyc4.c = cyc4;
+    cyc4.d = cyc4;
+
+    const t4Start = performance.now();
+    const sanitizedFour = sanitizePlainBackupData(cyc4, 16) as Record<
+      string,
+      unknown
+    >;
+    const t4Elapsed = performance.now() - t4Start;
+    expect(t4Elapsed).toBeLessThan(25);
+    expect(sanitizedFour).toEqual({ version: 1, preset: 'standard' });
+    expect('a' in sanitizedFour).toBe(false);
+    expect('b' in sanitizedFour).toBe(false);
+    expect('c' in sanitizedFour).toBe(false);
+    expect('d' in sanitizedFour).toBe(false);
+
+    // 3. 7-object 40x6 shared-reference DAG aborts cleanly at node budget in < 25ms
+    let dagRoot: unknown = 'leaf';
+    for (let d = 0; d < 6; d++) {
+      const next: Record<string, unknown> = {};
+      for (let k = 0; k < 40; k++) {
+        next[`k${k}`] = dagRoot;
+      }
+      dagRoot = next;
+    }
+
+    const tDagCloneStart = performance.now();
+    const clonedDag = deepClonePlainData(dagRoot, 16);
+    const tDagCloneElapsed = performance.now() - tDagCloneStart;
+    expect(clonedDag).toEqual({ ok: false });
+    expect(tDagCloneElapsed).toBeLessThan(25);
+
+    const tDagBackupStart = performance.now();
+    const sanitizedDag = sanitizePlainBackupData(dagRoot, 16);
+    const tDagBackupElapsed = performance.now() - tDagBackupStart;
+    expect(sanitizedDag).toBeUndefined();
+    expect(tDagBackupElapsed).toBeLessThan(25);
+
+    // 4. initializeStorage() with 1-cycle and 40x6 DAG originalRaw completes in < 25ms and preserves sole UI_KEYS.backup key
+    for (const rawInput of [oneCycle, cyc4, dagRoot]) {
+      const env = mockChrome({});
+      const baseGet = env.api.storage.local.get;
+      let firstRead = true;
+      env.api.storage.local.get = vi.fn(async (keys?: unknown) => {
+        if (firstRead && keys === null) {
+          firstRead = false;
+          return { [STORAGE_KEYS.CONFIG]: rawInput };
+        }
+        return baseGet(keys as Parameters<typeof baseGet>[0]);
+      }) as typeof env.api.storage.local.get;
+
+      const tInitStart = performance.now();
+      await expect(initializeStorage()).resolves.toBeUndefined();
+      const tInitElapsed = performance.now() - tInitStart;
+      expect(tInitElapsed).toBeLessThan(25);
+      expect(env.values[UI_KEYS.backup]).toBeDefined();
+      expect(env.values.kxc_config_backup_v1).toBeUndefined();
+    }
+  });
+
+  it('BUG-M3-I4-R2-2 & BUG-M3-I4-1: preserves 5,000-account imported blocklist backups & synced upgrade while aborting shared/unshared 50,000-length sparse-array bombs in < 50ms', async () => {
+    // 1. v0.2.0 standard config with 5,000 imported localBlocklistUids preserves UI_KEYS.backup.config and upgrades cleanly to synced
+    const v020With5kBlocks = structuredClone(
+      createDefaultConfig('standard')
+    ) as unknown as Record<string, unknown>;
+    delete v020With5kBlocks.presetVersion;
+    delete v020With5kBlocks.exemptFollowers;
+    v020With5kBlocks.sceneModes = {
+      for_you: 'inherit',
+      following: 'inherit',
+      reply: 'inherit',
+      search: 'inherit',
+    };
+    const rawRules = structuredClone(
+      v020With5kBlocks.rules as FilterConfig['rules']
+    ) as unknown as Record<string, unknown>;
+    rawRules.highFrequency = {
+      enabled: true,
+      maxDailyTweets: 45,
+      slidingWindowEnabled: true,
+      slidingWindowHours: 1,
+      slidingWindowMaxTweets: 8,
+    };
+    v020With5kBlocks.rules = rawRules;
+
+    const importedBlocks: FilterConfig['localBlocklistUids'] = {};
+    for (let i = 0; i < 5000; i++) {
+      const uid = String(1_000_000_000 + i);
+      importedBlocks[uid] = {
+        uid,
+        screenName: '',
+        reason: 'Imported from X blocklist',
+        addedAt: 1_700_000_000_000,
+      };
+    }
+    v020With5kBlocks.localBlocklistUids = importedBlocks;
+
+    const v020SyncedPayload = {
+      version: 1,
+      enabled: v020With5kBlocks.enabled,
+      preset: v020With5kBlocks.preset,
+      interceptionMode: v020With5kBlocks.interceptionMode,
+      sceneModes: structuredClone(v020With5kBlocks.sceneModes),
+      exemptFollowing: v020With5kBlocks.exemptFollowing,
+      profileSceneBadgeOnly: v020With5kBlocks.profileSceneBadgeOnly,
+      locale: v020With5kBlocks.locale,
+      theme: v020With5kBlocks.theme,
+      enableCloudKeywords: v020With5kBlocks.enableCloudKeywords,
+      disabledCloudKeywordIds: structuredClone(
+        v020With5kBlocks.disabledCloudKeywordIds
+      ),
+      rules: structuredClone(v020With5kBlocks.rules),
+      installedPacks: [],
+    };
+    const hV020 = await sha256Hex(canonicalJson(v020SyncedPayload));
+
+    const remoteFromDeviceA = createDefaultConfig('standard');
+    remoteFromDeviceA.rules.keywords.items.push({
+      id: 'kw-5k-remote',
+      pattern: 'synced_after_5k_import',
+      isRegex: false,
+      scopes: ['text'],
+      enabled: true,
+    });
+    const remoteRecords = await buildRemoteSyncRecords(
+      remoteFromDeviceA,
+      'device-A',
+      1_700_000_050_000
+    );
+
+    const env = mockChrome({
+      [STORAGE_KEYS.CONFIG]: v020With5kBlocks,
+      [UI_KEYS.cloudSync]: {
+        enabled: true,
+        status: 'synced',
+        deviceId: 'device-B',
+        lastSyncedSha256: hV020,
+      },
+    });
+    await env.api.storage.sync.set(remoteRecords);
+
+    await initializeStorage();
+    await pullCloudSyncIfEnabled();
+
+    const backupEntry = env.values[UI_KEYS.backup] as {
+      savedAt: number;
+      config: { localBlocklistUids?: Record<string, unknown> } | null;
+    };
+    expect(backupEntry).toBeDefined();
+    expect(backupEntry.config).not.toBeNull();
+    expect(Object.keys(backupEntry.config!.localBlocklistUids ?? {})).toHaveLength(
+      5000
+    );
+    expect(env.values.kxc_config_backup_v1).toBeUndefined();
+
+    const metaAfter = await readCloudSyncMeta();
+    expect(metaAfter.status).toBe('synced');
+    expect(metaAfter.enabled).toBe(true);
+    const cfgAfter = await readConfig();
+    expect(cfgAfter.presetVersion).toBe(3);
+    expect(cfgAfter.rules.highFrequency.maxDailyTweets).toBe(150);
+    expect(Object.keys(cfgAfter.localBlocklistUids)).toHaveLength(5000);
+    expect(cfgAfter.rules.keywords.items.map((k) => k.id)).toEqual([
+      'kw-5k-remote',
+    ]);
+
+    // 2. 2-object shared 50,000-length sparse array (1,000 sibling refs) and unshared sparse arrays finish in < 50ms
+    const sharedSparse: unknown[] = [];
+    sharedSparse.length = 50_000;
+    const sharedSparseHolder: Record<string, unknown> = {};
+    for (let i = 0; i < 1000; i++) {
+      sharedSparseHolder[`s${i}`] = sharedSparse;
+    }
+
+    const tSharedSparseStart = performance.now();
+    expect(sanitizePlainBackupData(sharedSparseHolder, 16)).toBeUndefined();
+    expect(deepClonePlainData(sharedSparseHolder, 16)).toEqual({ ok: false });
+    expect(performance.now() - tSharedSparseStart).toBeLessThan(50);
+
+    const distinctSparseBatch = Array.from(
+      { length: 20 },
+      () => new Array<unknown>(50_000)
+    );
+    const tDistinctSparseStart = performance.now();
+    expect(sanitizePlainBackupData(distinctSparseBatch, 16)).toBeUndefined();
+    expect(deepClonePlainData(distinctSparseBatch, 16)).toEqual({ ok: false });
+    expect(performance.now() - tDistinctSparseStart).toBeLessThan(50);
   });
 });

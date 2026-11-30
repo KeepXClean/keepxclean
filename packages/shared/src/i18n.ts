@@ -1,8 +1,10 @@
 import type {
   BlockReasonTag,
+  DryRunExemptionKey,
   KeywordMatchScope,
   KeywordRuleItem,
   SupportedLocale,
+  SuspectedFalsePositiveSignal,
   UILocaleSetting,
   UIThemeSetting,
 } from './types';
@@ -205,6 +207,314 @@ export function getBlockReasonLabels(
   return Object.prototype.hasOwnProperty.call(BLOCK_REASON_DICT, locale)
     ? BLOCK_REASON_DICT[locale]
     : BLOCK_REASON_DICT.en;
+}
+
+const SUSPECTED_SIGNAL_DICT: Record<
+  SupportedLocale,
+  Record<SuspectedFalsePositiveSignal, string>
+> = {
+  en: {
+    high_followers: '5k+ followers',
+    follower_reply: 'Follows you',
+    high_likes: 'High-like reply',
+    quote_comment: 'Quote commentary',
+    trusted_context: 'Active thread',
+  },
+  'zh-CN': {
+    high_followers: '高粉账号 (5k+)',
+    follower_reply: '关注你的粉丝',
+    high_likes: '高赞回复',
+    quote_comment: '带评引用贴',
+    trusted_context: '真实讨论上下文',
+  },
+  'zh-TW': {
+    high_followers: '高粉帳號 (5k+)',
+    follower_reply: '跟隨你的粉絲',
+    high_likes: '高讚回覆',
+    quote_comment: '帶評引用貼文',
+    trusted_context: '真實討論脈絡',
+  },
+  ja: {
+    high_followers: 'フォロワー5,000+',
+    follower_reply: 'フォロワーからの返信',
+    high_likes: '高評価リプ',
+    quote_comment: 'コメント付き引用',
+    trusted_context: '会話コンテキスト',
+  },
+  ko: {
+    high_followers: '팔로워 5,000+',
+    follower_reply: '나를 팔로우함',
+    high_likes: '고공감 답글',
+    quote_comment: '의견 있는 인용글',
+    trusted_context: '실제 대화 맥락',
+  },
+  es: {
+    high_followers: '5k+ seguidores',
+    follower_reply: 'Te sigue',
+    high_likes: 'Respuesta popular',
+    quote_comment: 'Cita comentada',
+    trusted_context: 'Hilo activo',
+  },
+  pt: {
+    high_followers: '5k+ seguidores',
+    follower_reply: 'Segue você',
+    high_likes: 'Resposta curtida',
+    quote_comment: 'Citação comentada',
+    trusted_context: 'Conversa ativa',
+  },
+  fr: {
+    high_followers: '5k+ abonnés',
+    follower_reply: 'Vous suit',
+    high_likes: 'Réponse populaire',
+    quote_comment: 'Citation commentée',
+    trusted_context: 'Discussion active',
+  },
+  de: {
+    high_followers: '5.000+ Follower',
+    follower_reply: 'Folgt dir',
+    high_likes: 'Beliebte Antwort',
+    quote_comment: 'Kommentiertes Zitat',
+    trusted_context: 'Aktive Diskussion',
+  },
+  ru: {
+    high_followers: '5k+ подписчиков',
+    follower_reply: 'Читает вас',
+    high_likes: 'Популярный ответ',
+    quote_comment: 'Цитата с мнением',
+    trusted_context: 'Живое обсуждение',
+  },
+};
+
+export function getSuspectedSignalLabels(
+  locale: SupportedLocale
+): Record<SuspectedFalsePositiveSignal, string> {
+  return Object.prototype.hasOwnProperty.call(SUSPECTED_SIGNAL_DICT, locale)
+    ? SUSPECTED_SIGNAL_DICT[locale]
+    : SUSPECTED_SIGNAL_DICT.en;
+}
+
+const DRY_RUN_EXEMPTION_DICT: Record<
+  SupportedLocale,
+  Record<DryRunExemptionKey, string>
+> = {
+  en: {
+    viewer_self: 'Exempted: your own post or reply (viewerUid)',
+    whitelist: 'Exempted: account is on your explicit allowlist',
+    bookmarks_scene: 'Exempted: Bookmarks scene only strips promoted ads',
+    scene_bypass: 'Exempted: scene mode is set to Bypass',
+    followed_author: 'Exempted: account you follow',
+    follower_reply: 'Exempted: link-free reply from a follower',
+    own_post_reply: 'Exempted: link-free reader reply on your own post',
+    conversation_trusted: 'Exempted: trusted conversation thread branch',
+    self_thread: 'Exempted: author self-reply thread',
+    nested_reply: 'Exempted: nested multi-turn reply',
+    high_like_reply: 'Exempted: high-like quality reply',
+    substantive_quote: 'Exempted: Quote Tweet with substantive commentary',
+    creator_bio_substantive: 'Exempted: creator multi-link bio with substantive reply',
+    institutional_verified: 'Exempted: verified Business / Government organization',
+    quoted_citation: 'Exempted: quoted/cited phrase desensitized in reply',
+    zh_ja_script_corrected: 'Exempted: Han-only post corrected from ja to zh',
+    keyword_exclude_word: 'Exempted: matched custom keyword exclude word',
+    daily_avg_reply_exempt: 'Exempted: lifetime daily average skipped in replies',
+    daily_avg_high_followers: 'Exempted: lifetime daily average skipped for 5k+ followers',
+  },
+  'zh-CN': {
+    viewer_self: '已豁免：本人发布的推文或回复',
+    whitelist: '已豁免：账号位于本地白名单',
+    bookmarks_scene: '已豁免：书签页默认免拦（仅去推广广告）',
+    scene_bypass: '已豁免：当前场景已设为免拦放行',
+    followed_author: '已豁免：你已关注的账号',
+    follower_reply: '已豁免：关注你的粉丝无外链互动',
+    own_post_reply: '已豁免：本人主贴下的读者无外链互动',
+    conversation_trusted: '已豁免：楼主/关注人参与的受信任对话串',
+    self_thread: '已豁免：作者自回复连载长推串（Self-Thread）',
+    nested_reply: '已豁免：楼中楼多轮上下文回复',
+    high_like_reply: '已豁免：高赞优质无外链评论',
+    substantive_quote: '已豁免：受保护账号带实质评论的引用贴',
+    creator_bio_substantive: '已豁免：创作者聚合主页外链但正文有实质评论',
+    institutional_verified: '已豁免：金标企业 / 灰标机构认证号',
+    quoted_citation: '已豁免：评论区引号/书名号举例语境降敏',
+    zh_ja_script_corrected: '已豁免：含汉字无假名推文自动按中文（zh）纠偏',
+    keyword_exclude_word: '已豁免：命中自定义关键词的排除词（例外词）',
+    daily_avg_reply_exempt: '已豁免：评论区默认跳过历史终身日均检查',
+    daily_avg_high_followers: '已豁免：粉丝数达标免除历史终身日均检查',
+  },
+  'zh-TW': {
+    viewer_self: '已豁免：本人發布的推文或回覆',
+    whitelist: '已豁免：帳號位於本地白名單',
+    bookmarks_scene: '已豁免：書籤頁預設免攔（僅去推廣廣告）',
+    scene_bypass: '已豁免：目前場景已設為免攔放行',
+    followed_author: '已豁免：你已跟隨的帳號',
+    follower_reply: '已豁免：跟隨你的粉絲無外鏈互動',
+    own_post_reply: '已豁免：本人主貼下的讀者無外鏈互動',
+    conversation_trusted: '已豁免：樓主/跟隨帳號參與的受信任對話串',
+    self_thread: '已豁免：作者自回覆連載長推串（Self-Thread）',
+    nested_reply: '已豁免：樓中樓多輪脈絡回覆',
+    high_like_reply: '已豁免：高讚優質無外鏈回覆',
+    substantive_quote: '已豁免：受保護帳號帶實質評論的引用貼文',
+    creator_bio_substantive: '已豁免：創作者聚合主頁外鏈但內文具實質評論',
+    institutional_verified: '已豁免：金標企業 / 灰標機構認證號',
+    quoted_citation: '已豁免：回覆區引號/書名號舉例語境降敏',
+    zh_ja_script_corrected: '已豁免：含漢字無假名推文自動按中文（zh）糾偏',
+    keyword_exclude_word: '已豁免：命中自訂關鍵字的排除詞（例外詞）',
+    daily_avg_reply_exempt: '已豁免：回覆區預設略過歷史終身日均檢查',
+    daily_avg_high_followers: '已豁免：粉絲數達標免除歷史終身日均檢查',
+  },
+  ja: {
+    viewer_self: '除外：自分のポスト・返信（viewerUid）',
+    whitelist: '除外：ホワイトリスト登録アカウント',
+    bookmarks_scene: '除外：ブックマーク画面はプロモ広告のみ除去',
+    scene_bypass: '除外：対象シーンがスルー設定',
+    followed_author: '除外：フォロー中のアカウント',
+    follower_reply: '除外：フォロワーからの外部リンクなし返信',
+    own_post_reply: '除外：自分のポストへの外部リンクなし返信',
+    conversation_trusted: '除外：投稿主やフォロー中が参加する会話スレッド',
+    self_thread: '除外：投稿者自身の連投スレッド（Self-Thread）',
+    nested_reply: '除外：2階層目以降の会話返信',
+    high_like_reply: '除外：高評価の良質返信',
+    substantive_quote: '除外：保護対象アカウントのコメント付き引用',
+    creator_bio_substantive: '除外：集約リンク持ちクリエイターの通常長文返信',
+    institutional_verified: '除外：金バッジ企業／グレーバッジ公的機関',
+    quoted_citation: '除外：返信内の引用符・括弧による例示表現',
+    zh_ja_script_corrected: '除外：かなを含まない漢字文を中国語（zh）に補正',
+    keyword_exclude_word: '除外：カスタムキーワードの除外語に一致',
+    daily_avg_reply_exempt: '除外：返信欄では通算日平均チェックをスキップ',
+    daily_avg_high_followers: '除外：フォロワー数基準により通算日平均を免除',
+  },
+  ko: {
+    viewer_self: '예외 적용: 내가 작성한 게시물/답글',
+    whitelist: '예외 적용: 허용 목록(화이트리스트) 계정',
+    bookmarks_scene: '예외 적용: 북마크 화면은 프로모션 광고만 숨김',
+    scene_bypass: '예외 적용: 현재 화면 모드가 통과(Bypass)로 설정됨',
+    followed_author: '예외 적용: 내가 팔로우하는 계정',
+    follower_reply: '예외 적용: 나를 팔로우하는 사용자의 링크 없는 답글',
+    own_post_reply: '예외 적용: 내 게시글에 달린 링크 없는 독자 답글',
+    conversation_trusted: '예외 적용: 작성자/팔로잉이 참여한 신뢰 대화 스레드',
+    self_thread: '예외 적용: 작성자 본인 연재 타래(Self-Thread)',
+    nested_reply: '예외 적용: 대댓글 다회차 대화 맥락',
+    high_like_reply: '예외 적용: 높은 공감을 받은 양질의 답글',
+    substantive_quote: '예외 적용: 보호 계정의 실질적 의견이 담긴 인용글',
+    creator_bio_substantive: '예외 적용: 멀티링크 크리에이터의 정상 의견 답글',
+    institutional_verified: '예외 적용: 골드(기업) / 그레이(기관) 공식 인증 계정',
+    quoted_citation: '예외 적용: 답글 내 따옴표 인용 예시 표현 감도 완화',
+    zh_ja_script_corrected: '예외 적용: 가나 없는 한자 게시물을 중국어(zh)로 보정',
+    keyword_exclude_word: '예외 적용: 사용자 키워드의 제외어(예외어) 일치',
+    daily_avg_reply_exempt: '예외 적용: 답글 영역에서 누적 일평균 검사 제외',
+    daily_avg_high_followers: '예외 적용: 팔로워 기준 충족으로 누적 일평균 면제',
+  },
+  es: {
+    viewer_self: 'Exento: tu propia publicación o respuesta',
+    whitelist: 'Exento: cuenta en tu lista blanca',
+    bookmarks_scene: 'Exento: Guardados solo oculta anuncios promocionados',
+    scene_bypass: 'Exento: escena configurada en modo omitir',
+    followed_author: 'Exento: cuenta que sigues',
+    follower_reply: 'Exento: respuesta sin enlaces de un seguidor',
+    own_post_reply: 'Exento: respuesta sin enlaces en tu propia publicación',
+    conversation_trusted: 'Exento: rama de conversación de confianza',
+    self_thread: 'Exento: hilo propio del autor (Self-Thread)',
+    nested_reply: 'Exento: subrespuesta anidada en conversación',
+    high_like_reply: 'Exento: respuesta destacada con muchos Me gusta',
+    substantive_quote: 'Exento: cita con comentario sustantivo',
+    creator_bio_substantive: 'Exento: creador con multienlace y respuesta sustantiva',
+    institutional_verified: 'Exento: organización verificada (Business / Government)',
+    quoted_citation: 'Exento: cita entre comillas desensibilizada en respuesta',
+    zh_ja_script_corrected: 'Exento: texto Han sin kana corregido de ja a zh',
+    keyword_exclude_word: 'Exento: coincide con palabra de exclusión',
+    daily_avg_reply_exempt: 'Exento: media histórica omitida en respuestas',
+    daily_avg_high_followers: 'Exento: media histórica omitida por seguidores',
+  },
+  pt: {
+    viewer_self: 'Isento: sua própria publicação ou resposta',
+    whitelist: 'Isento: conta na sua lista de permissões',
+    bookmarks_scene: 'Isento: Itens salvos remove apenas anúncios',
+    scene_bypass: 'Isento: cena configurada para ignorar filtros',
+    followed_author: 'Isento: conta que você segue',
+    follower_reply: 'Isento: resposta sem links de um seguidor',
+    own_post_reply: 'Isento: resposta sem links na sua própria publicação',
+    conversation_trusted: 'Isento: ramo de conversa confiável',
+    self_thread: 'Isento: sequência própria do autor (Self-Thread)',
+    nested_reply: 'Isento: resposta aninhada na conversa',
+    high_like_reply: 'Isento: resposta de qualidade muito curtida',
+    substantive_quote: 'Isento: post citado com comentário substantivo',
+    creator_bio_substantive: 'Isento: criador com multilink na bio e resposta substantiva',
+    institutional_verified: 'Isento: organização verificada (Business / Government)',
+    quoted_citation: 'Isento: trecho entre aspas suavizado na resposta',
+    zh_ja_script_corrected: 'Isento: texto Han sem kana corrigido de ja para zh',
+    keyword_exclude_word: 'Isento: corresponde a palavra de exclusão',
+    daily_avg_reply_exempt: 'Isento: média histórica ignorada nas respostas',
+    daily_avg_high_followers: 'Isento: média histórica dispensada por seguidores',
+  },
+  fr: {
+    viewer_self: 'Exempté : votre propre publication ou réponse',
+    whitelist: 'Exempté : compte dans votre liste blanche',
+    bookmarks_scene: 'Exempté : les Signets retirent uniquement les publicités',
+    scene_bypass: 'Exempté : scène configurée en contournement',
+    followed_author: 'Exempté : compte que vous suivez',
+    follower_reply: 'Exempté : réponse sans lien d’un abonné',
+    own_post_reply: 'Exempté : réponse sans lien sous votre propre post',
+    conversation_trusted: 'Exempté : branche de discussion de confiance',
+    self_thread: 'Exempté : fil continu de l’auteur (Self-Thread)',
+    nested_reply: 'Exempté : sous-réponse imbriquée',
+    high_like_reply: 'Exempté : réponse appréciée à fort taux de J’aime',
+    substantive_quote: 'Exempté : citation avec commentaire substantiel',
+    creator_bio_substantive: 'Exempté : créateur multi-lien avec réponse substantielle',
+    institutional_verified: 'Exempté : organisation certifiée (Business / Government)',
+    quoted_citation: 'Exempté : expression citée entre guillemets en réponse',
+    zh_ja_script_corrected: 'Exempté : texte Han sans kana corrigé de ja vers zh',
+    keyword_exclude_word: 'Exempté : mot d’exclusion détecté',
+    daily_avg_reply_exempt: 'Exempté : moyenne historique ignorée en réponse',
+    daily_avg_high_followers: 'Exempté : moyenne historique levée selon les abonnés',
+  },
+  de: {
+    viewer_self: 'Ausgenommen: eigener Beitrag oder eigene Antwort',
+    whitelist: 'Ausgenommen: Konto auf deiner Positivliste',
+    bookmarks_scene: 'Ausgenommen: Lesezeichen entfernen nur Werbeanzeigen',
+    scene_bypass: 'Ausgenommen: Szenenmodus auf Durchlassen gesetzt',
+    followed_author: 'Ausgenommen: Konto, dem du folgst',
+    follower_reply: 'Ausgenommen: linkfreie Antwort eines Followers',
+    own_post_reply: 'Ausgenommen: linkfreie Leserantwort unter eigenem Beitrag',
+    conversation_trusted: 'Ausgenommen: vertrauenswürdiger Gesprächszweig',
+    self_thread: 'Ausgenommen: eigener Thread des Autors (Self-Thread)',
+    nested_reply: 'Ausgenommen: verschachtelte Unterantwort',
+    high_like_reply: 'Ausgenommen: stark gelikte Qualitätsantwort',
+    substantive_quote: 'Ausgenommen: Zitat mit inhaltlichem Kommentar',
+    creator_bio_substantive: 'Ausgenommen: Creator-Sammellink mit inhaltlicher Antwort',
+    institutional_verified: 'Ausgenommen: verifizierte Organisation (Business / Government)',
+    quoted_citation: 'Ausgenommen: zitiertes Beispiel in Anführungszeichen',
+    zh_ja_script_corrected: 'Ausgenommen: Han-Text ohne Kana von ja auf zh korrigiert',
+    keyword_exclude_word: 'Ausgenommen: Ausschlusswort des Stichworts erkannt',
+    daily_avg_reply_exempt: 'Ausgenommen: Tagesschnitt in Antworten übersprungen',
+    daily_avg_high_followers: 'Ausgenommen: Tagesschnitt dank Followerzahl erlassen',
+  },
+  ru: {
+    viewer_self: 'Исключение: ваш собственный пост или ответ',
+    whitelist: 'Исключение: аккаунт в белом списке',
+    bookmarks_scene: 'Исключение: в Закладках скрывается только реклама',
+    scene_bypass: 'Исключение: для раздела включён пропуск фильтров',
+    followed_author: 'Исключение: вы читаете этот аккаунт',
+    follower_reply: 'Исключение: ответ подписчика без внешних ссылок',
+    own_post_reply: 'Исключение: ответ без ссылок под вашим постом',
+    conversation_trusted: 'Исключение: доверенная ветка обсуждения',
+    self_thread: 'Исключение: авторский тред (Self-Thread)',
+    nested_reply: 'Исключение: вложенный ответ в диалоге',
+    high_like_reply: 'Исключение: популярный ответ с высокой оценкой',
+    substantive_quote: 'Исключение: цитата с содержательным комментарием',
+    creator_bio_substantive: 'Исключение: автор с мультиссылкой и развёрнутым ответом',
+    institutional_verified: 'Исключение: подтверждённая организация (Business / Government)',
+    quoted_citation: 'Исключение: цитируемый пример в кавычках в ответе',
+    zh_ja_script_corrected: 'Исключение: текст с иероглифами без каны исправлен с ja на zh',
+    keyword_exclude_word: 'Исключение: сработало слово-исключение',
+    daily_avg_reply_exempt: 'Исключение: средний дневной порог отключён в ответах',
+    daily_avg_high_followers: 'Исключение: дневной порог снят по числу подписчиков',
+  },
+};
+
+export function getDryRunExemptionLabels(
+  locale: SupportedLocale
+): Record<DryRunExemptionKey, string> {
+  return Object.prototype.hasOwnProperty.call(DRY_RUN_EXEMPTION_DICT, locale)
+    ? DRY_RUN_EXEMPTION_DICT[locale]
+    : DRY_RUN_EXEMPTION_DICT.en;
 }
 
 const TWEET_LANGUAGE_NAMES: Record<SupportedLocale, Record<string, string>> = {
@@ -916,6 +1226,7 @@ export interface EngineMessages {
   highFreqDailyBadge: (rate: number) => string;
   highFreqDailyReason: (rate: number, max: number) => string;
   highFreqWindowReason: (hours: number, count: number) => string;
+  highFreqTopLevelReplyReason: (count: number, max: number) => string;
   youngAccountBadge: (days: number) => string;
   youngAccountReason: (days: number) => string;
   followRatioBadge: (following: number, followers: number) => string;
@@ -927,6 +1238,7 @@ export interface EngineMessages {
   engagementFollowReason: string;
   impersonationReason: (screenName: string) => string;
   replyBioLinkReason: string;
+  replyCreatorBioWaterReason: string;
   replyPureMediaReason: string;
   replyEmojiReason: string;
   replyShortReason: string;
@@ -964,6 +1276,8 @@ export interface EngineMessages {
     windowHours: string;
     windowSeen: string;
     windowMax: string;
+    topLevelReplies: string;
+    topLevelLimit: string;
     focalAuthor: string;
     authorFollowers: string;
     followers: string;
@@ -990,6 +1304,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `${r} posts/day avg`,
     highFreqDailyReason: (r, max) => `High frequency: ${r} posts/day (>${max})`,
     highFreqWindowReason: (h, c) => `Burst posting: ${c} posts in ${h}h`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Thread reply flooding: ${count} top-level replies (>${max})`,
     youngAccountBadge: (d) => `New account (${d}d)`,
     youngAccountReason: (d) => `New account: registered ${d}d ago`,
     followRatioBadge: (fg, fl) => `Skewed ratio (${fg} following / ${fl} followers)`,
@@ -1001,6 +1317,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Follow-for-follow engagement farming',
     impersonationReason: (sn) => `Suspected impersonator of @${sn}`,
     replyBioLinkReason: 'Low-follower bio-link funnel in replies',
+    replyCreatorBioWaterReason:
+      'Creator bio link paired with ultra-short filler reply',
     replyPureMediaReason: 'Textless media-only reply spam',
     replyEmojiReason: 'Emoji/symbol-only reply spam',
     replyShortReason: 'Ultra-short / boilerplate reply spam',
@@ -1030,6 +1348,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Window (hours)',
       windowSeen: 'Observed in browser',
       windowMax: 'Window limit',
+      topLevelReplies: 'Top-level replies in thread',
+      topLevelLimit: 'Top-level reply limit',
       focalAuthor: 'Original author',
       authorFollowers: 'Reply author followers',
       followers: 'Followers',
@@ -1054,6 +1374,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `历史日均 ${r} 条`,
     highFreqDailyReason: (r, max) => `高频账号: 历史日均 ${r} 条 (>${max})`,
     highFreqWindowReason: (h, c) => `短期刷屏: ${h}h 内刷到 ${c} 条`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `同贴连刷回复: 独立首层回复 ${count} 条 (>${max})`,
     youngAccountBadge: (d) => `新注册小号 (${d}天)`,
     youngAccountReason: (d) => `新注册小号: 注册仅 ${d} 天`,
     followRatioBadge: (fg, fl) => `关注比异常 (${fg}关注/${fl}粉)`,
@@ -1065,6 +1387,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: '互关互赞刷粉水贴',
     impersonationReason: (sn) => `疑似高仿原推主 (@${sn})`,
     replyBioLinkReason: '评论区低粉私域导流号',
+    replyCreatorBioWaterReason: '主页聚合外链叠加评论区极短水评',
     replyPureMediaReason: '评论区无文字纯配图刷楼',
     replyEmojiReason: '评论区纯表情/符号水评',
     replyShortReason: '评论区极短灌水回复',
@@ -1094,6 +1417,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: '窗口小时数',
       windowSeen: '本浏览器观察数量',
       windowMax: '窗口上限',
+      topLevelReplies: '同贴首层回复数',
+      topLevelLimit: '首层回复上限',
       focalAuthor: '原推作者',
       authorFollowers: '当前账号粉丝',
       followers: '粉丝数',
@@ -1118,6 +1443,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `歷史日均 ${r} 則`,
     highFreqDailyReason: (r, max) => `高頻帳號: 歷史日均 ${r} 則 (>${max})`,
     highFreqWindowReason: (h, c) => `短期洗版: ${h}h 內出現 ${c} 則`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `同貼連刷回覆: 獨立首層回覆 ${count} 則 (>${max})`,
     youngAccountBadge: (d) => `新註冊小號 (${d}天)`,
     youngAccountReason: (d) => `新註冊小號: 註冊僅 ${d} 天`,
     followRatioBadge: (fg, fl) => `跟隨比異常 (${fg}跟隨/${fl}粉)`,
@@ -1129,6 +1456,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: '互追互讚洗粉水貼',
     impersonationReason: (sn) => `疑似高仿原推主 (@${sn})`,
     replyBioLinkReason: '回覆區低粉私域導流號',
+    replyCreatorBioWaterReason: '主頁聚合外鏈疊加回覆區極短水評',
     replyPureMediaReason: '回覆區無文字純配圖洗版',
     replyEmojiReason: '回覆區純表情/符號灌水',
     replyShortReason: '回覆區極短灌水回覆',
@@ -1158,6 +1486,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: '視窗小時數',
       windowSeen: '本瀏覽器觀察數量',
       windowMax: '視窗上限',
+      topLevelReplies: '同貼首層回覆數',
+      topLevelLimit: '首層回覆上限',
       focalAuthor: '原推作者',
       authorFollowers: '目前帳號粉絲',
       followers: '粉絲數',
@@ -1182,6 +1512,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `日平均 ${r} 件`,
     highFreqDailyReason: (r, max) => `高頻度投稿: 日平均 ${r} 件 (>${max})`,
     highFreqWindowReason: (h, c) => `短時間連投: ${h}時間内に ${c} 件`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `同スレッド連投: 直リプ ${count} 件 (>${max})`,
     youngAccountBadge: (d) => `新規アカウント (${d}日)`,
     youngAccountReason: (d) => `新規アカウント: 作成から ${d} 日`,
     followRatioBadge: (fg, fl) => `フォロー比異常 (${fg}/${fl})`,
@@ -1193,6 +1525,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: '相互フォロー・インプレ稼ぎ投稿',
     impersonationReason: (sn) => `投稿主 (@${sn}) のなりすまし疑い`,
     replyBioLinkReason: '返信欄の外部リンク誘導アカウント',
+    replyCreatorBioWaterReason: 'プロフ集約リンク＋極短・定型リプ',
     replyPureMediaReason: '返信欄のテキストなし画像連投',
     replyEmojiReason: '返信欄の絵文字・記号のみスパム',
     replyShortReason: '返信欄の極短・定型スパム返信',
@@ -1222,6 +1555,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: '監視時間（時間）',
       windowSeen: '表示観測数',
       windowMax: '時間内上限',
+      topLevelReplies: '同スレッド直リプ数',
+      topLevelLimit: '直リプ上限',
       focalAuthor: '元ポスト作成者',
       authorFollowers: '返信者のフォロワー数',
       followers: 'フォロワー数',
@@ -1246,6 +1581,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `일평균 ${r}건`,
     highFreqDailyReason: (r, max) => `고빈도 계정: 일평균 ${r}건 (>${max})`,
     highFreqWindowReason: (h, c) => `단기 도배: ${h}시간 내 ${c}건`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `동일 게시글 도배: 1차 답글 ${count}건 (>${max})`,
     youngAccountBadge: (d) => `신규 계정 (${d}일)`,
     youngAccountReason: (d) => `신규 계정: 가입 ${d}일`,
     followRatioBadge: (fg, fl) => `팔로우 비율 이상 (${fg}/${fl})`,
@@ -1257,6 +1594,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: '맞팔·하트 품앗이 스팸',
     impersonationReason: (sn) => `원작성자(@${sn}) 사칭 의심`,
     replyBioLinkReason: '답글창 외부 링크 유도 계정',
+    replyCreatorBioWaterReason: '프로필 멀티링크 + 초단문 도배 답글',
     replyPureMediaReason: '텍스트 없는 이미지 도배 답글',
     replyEmojiReason: '이모지/기호만 있는 스팸 답글',
     replyShortReason: '초단문/상투적 도배 답글',
@@ -1286,6 +1624,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: '관찰 시간(h)',
       windowSeen: '관찰된 게시물 수',
       windowMax: '시간당 상한',
+      topLevelReplies: '동일 글 1차 답글 수',
+      topLevelLimit: '1차 답글 상한',
       focalAuthor: '원글 작성자',
       authorFollowers: '현재 계정 팔로워',
       followers: '팔로워 수',
@@ -1310,6 +1650,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `Media ${r}/día`,
     highFreqDailyReason: (r, max) => `Alta frecuencia: ${r} posts/día (>${max})`,
     highFreqWindowReason: (h, c) => `Ráfaga: ${c} posts en ${h}h`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Flood en el hilo: ${count} respuestas directas (>${max})`,
     youngAccountBadge: (d) => `Cuenta nueva (${d}d)`,
     youngAccountReason: (d) => `Cuenta recién creada: ${d} días`,
     followRatioBadge: (fg, fl) => `Ratio anómalo (${fg}/${fl})`,
@@ -1321,6 +1663,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Spam de sígueme y te sigo',
     impersonationReason: (sn) => `Posible suplantación de @${sn}`,
     replyBioLinkReason: 'Respuesta con enlace externo de captación',
+    replyCreatorBioWaterReason:
+      'Enlace múltiple en bio con respuesta ultracorta',
     replyPureMediaReason: 'Respuesta de solo imagen sin texto',
     replyEmojiReason: 'Respuesta de solo emojis/símbolos',
     replyShortReason: 'Respuesta ultracorta o genérica',
@@ -1350,6 +1694,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Ventana (horas)',
       windowSeen: 'Vistos en sesión',
       windowMax: 'Límite en ventana',
+      topLevelReplies: 'Respuestas directas en hilo',
+      topLevelLimit: 'Límite de respuestas directas',
       focalAuthor: 'Autor original',
       authorFollowers: 'Seguidores del autor',
       followers: 'Seguidores',
@@ -1374,6 +1720,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `Média ${r}/dia`,
     highFreqDailyReason: (r, max) => `Alta frequência: ${r} posts/dia (>${max})`,
     highFreqWindowReason: (h, c) => `Rajada: ${c} posts em ${h}h`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Flood no tópico: ${count} respostas diretas (>${max})`,
     youngAccountBadge: (d) => `Conta nova (${d}d)`,
     youngAccountReason: (d) => `Conta recém-criada: ${d} dias`,
     followRatioBadge: (fg, fl) => `Proporção anômala (${fg}/${fl})`,
@@ -1385,6 +1733,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Spam de troca de seguidores',
     impersonationReason: (sn) => `Suspeita de imitação de @${sn}`,
     replyBioLinkReason: 'Resposta de captação com link na bio',
+    replyCreatorBioWaterReason:
+      'Link agregador na bio com resposta ultracurta',
     replyPureMediaReason: 'Resposta apenas com mídia sem texto',
     replyEmojiReason: 'Resposta apenas com emojis/símbolos',
     replyShortReason: 'Resposta ultracurta ou repetitiva',
@@ -1414,6 +1764,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Janela (horas)',
       windowSeen: 'Vistos no navegador',
       windowMax: 'Limite na janela',
+      topLevelReplies: 'Respostas diretas no tópico',
+      topLevelLimit: 'Limite de respostas diretas',
       focalAuthor: 'Autor original',
       authorFollowers: 'Seguidores da conta',
       followers: 'Seguidores',
@@ -1438,6 +1790,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `Moy. ${r}/jour`,
     highFreqDailyReason: (r, max) => `Haute fréquence : ${r} posts/j (>${max})`,
     highFreqWindowReason: (h, c) => `Rafale : ${c} posts en ${h}h`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Flood dans le fil : ${count} réponses directes (>${max})`,
     youngAccountBadge: (d) => `Compte récent (${d}j)`,
     youngAccountReason: (d) => `Compte récent : créé il y a ${d} j`,
     followRatioBadge: (fg, fl) => `Ratio anormal (${fg}/${fl})`,
@@ -1449,6 +1803,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Spam d’échange d’abonnements',
     impersonationReason: (sn) => `Usurpation probable de @${sn}`,
     replyBioLinkReason: 'Réponse promotionnelle avec lien en bio',
+    replyCreatorBioWaterReason:
+      'Lien multi-profil en bio avec réponse ultra-courte',
     replyPureMediaReason: 'Réponse média sans texte',
     replyEmojiReason: 'Réponse composée uniquement d’émojis',
     replyShortReason: 'Réponse ultra-courte ou générique',
@@ -1478,6 +1834,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Fenêtre (heures)',
       windowSeen: 'Observés ici',
       windowMax: 'Limite fenêtre',
+      topLevelReplies: 'Réponses directes dans le fil',
+      topLevelLimit: 'Limite de réponses directes',
       focalAuthor: 'Auteur d’origine',
       authorFollowers: 'Abonnés du compte',
       followers: 'Abonnés',
@@ -1502,6 +1860,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `Ø ${r}/Tag`,
     highFreqDailyReason: (r, max) => `Hohe Frequenz: Ø ${r} Posts/Tag (>${max})`,
     highFreqWindowReason: (h, c) => `Kurzzeit-Flut: ${c} Posts in ${h}h`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Thread-Flut: ${count} direkte Antworten (>${max})`,
     youngAccountBadge: (d) => `Neues Konto (${d}T)`,
     youngAccountReason: (d) => `Neues Konto: erst ${d} Tage alt`,
     followRatioBadge: (fg, fl) => `Auffällige Quote (${fg}/${fl})`,
@@ -1513,6 +1873,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Follow-for-Follow-Spam',
     impersonationReason: (sn) => `Nachahmer-Verdacht (@${sn})`,
     replyBioLinkReason: 'Antwort-Konto mit Funnel-Link in der Bio',
+    replyCreatorBioWaterReason:
+      'Bio-Sammellink mit extrem kurzer Floskel-Antwort',
     replyPureMediaReason: 'Textlose Medien-Antwortflut',
     replyEmojiReason: 'Reine Emoji-/Symbol-Antwort',
     replyShortReason: 'Extrem kurze / Floskel-Antwort',
@@ -1542,6 +1904,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Zeitfenster (Std.)',
       windowSeen: 'Im Browser gesehen',
       windowMax: 'Fensterlimit',
+      topLevelReplies: 'Direkte Antworten im Thread',
+      topLevelLimit: 'Limit direkter Antworten',
       focalAuthor: 'Ursprungsautor',
       authorFollowers: 'Follower des Kontos',
       followers: 'Follower',
@@ -1566,6 +1930,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     highFreqDailyBadge: (r) => `${r} пост./день`,
     highFreqDailyReason: (r, max) => `Частый постинг: ${r} в день (>${max})`,
     highFreqWindowReason: (h, c) => `Всплеск: ${c} пост. за ${h}ч`,
+    highFreqTopLevelReplyReason: (count, max) =>
+      `Флуд в ветке: ${count} прямых ответов (>${max})`,
     youngAccountBadge: (d) => `Новый аккаунт (${d}д)`,
     youngAccountReason: (d) => `Новый аккаунт: создан ${d} дн. назад`,
     followRatioBadge: (fg, fl) => `Перекос подписок (${fg}/${fl})`,
@@ -1577,6 +1943,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     engagementFollowReason: 'Спам взаимными подписками',
     impersonationReason: (sn) => `Подозрение на клон автора (@${sn})`,
     replyBioLinkReason: 'Перегон трафика по ссылке в био в ответах',
+    replyCreatorBioWaterReason:
+      'Мультиссылка в био со сверхкоротким ответом',
     replyPureMediaReason: 'Спам картинками без текста в ответах',
     replyEmojiReason: 'Ответ только из эмодзи/символов',
     replyShortReason: 'Сверхкороткий / шаблонный ответ',
@@ -1606,6 +1974,8 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       windowHours: 'Окно (часов)',
       windowSeen: 'Замечено в ленте',
       windowMax: 'Лимит окна',
+      topLevelReplies: 'Прямых ответов в ветке',
+      topLevelLimit: 'Лимит прямых ответов',
       focalAuthor: 'Автор треда',
       authorFollowers: 'Подписчики аккаунта',
       followers: 'Подписчики',

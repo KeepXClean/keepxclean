@@ -91,15 +91,18 @@ export const zhCN: ExtensionMessages = {
     manageDomainsLink: '管理外链域名 →',
     sceneModes: {
       title: '分场景呈现策略',
-      desc: '可按「为你推荐」「正在关注」「评论区」「搜索」单独覆盖呈现方式。',
+      desc: '可按「为你推荐」「正在关注」「列表」「评论区」「搜索」单独覆盖呈现方式。',
       allInherit: '全部跟随全局',
       overrideCount: (count) => `${count} 项自定义`,
       resetAllBtn: '全部恢复跟随全局',
       bypassNote:
         '「跳过自动规则」会在对应场景放行启发式自动规则，但仍严格尊重你的手动本地黑名单与推广广告规则。',
+      bookmarksNote:
+        '书签页（/i/bookmarks）默认仅清理原生推广广告，绝不拦截或吞掉你自己收藏的推文。',
       scenes: {
         for_you: '为你推荐信息流',
         following: '正在关注信息流',
+        lists: '列表信息流',
         reply: '评论区回复',
         search: '搜索结果',
       },
@@ -110,11 +113,14 @@ export const zhCN: ExtensionMessages = {
         bypass: '跳过自动规则',
       },
     },
-    exemptionsTitle: '场景豁免',
-    exemptionsDesc: '让过滤符合你的主动选择。',
+    exemptionsTitle: '场景与智能豁免',
+    exemptionsDesc: '结合你的关注关系与对话语境，避免误伤真实交流。',
     exemptFollowingTitle: '豁免已关注的账号',
     exemptFollowingDesc:
-      '跳过账号与语种等启发式规则；自定义关键词、本地黑名单、推广广告及转推/引用的陌生风险号仍正常过滤。',
+      '跳过账号与语种等启发式规则，并保护关注人带实质评论的引用贴（QT）；纯转推垃圾源、自定义关键词、本地黑名单与推广广告仍正常过滤。',
+    exemptFollowersTitle: '保护关注你的粉丝回复',
+    exemptFollowersDesc:
+      '对关注你的粉丝（及你自己发帖下的读者回复）自动豁免简短支持语、纯表情与无外链反馈截图限制。',
     profileBadgeOnlyTitle: '个人主页仅显示提示',
     profileBadgeOnlyDesc:
       '主动访问存在风险记录的账号主页时保留推文并显示风险标签；普通干净主页不打扰。',
@@ -130,7 +136,7 @@ export const zhCN: ExtensionMessages = {
       replySpam: {
         title: '评论区水评与高仿',
         desc: '过滤纯表情/极短灌水、冒充原推主高仿号、同贴复读水军与私域导流小号',
-        note: '不再对低粉蓝标一刀切误伤，而是按行为特征精准识别：原推主本人续写的连载 Thread 自动豁免；中文/日韩字符按 2 倍信息量权重计算（如权重 6 约等于 3 个汉字或 6 个英文字母）；GitHub 或个人博客外链不受导流规则影响。',
+        note: '精准保护真实讨论：作者自回复连载 Thread、非首层楼中楼对话、OP/本人/已关注参与过的受信任讨论分支、高赞神回复（≥ 50 赞）、带引号/书名号举例讨论，以及挂 Linktree / lit.link / solo.to / beacons.ai 的创作者正常长评均自动放行。',
       },
       grokFilter: {
         title: 'Grok 互动控制',
@@ -144,18 +150,18 @@ export const zhCN: ExtensionMessages = {
       },
       highFrequency: {
         title: '高频发帖过滤',
-        desc: '减少机器号高频发布与短时间重复刷屏',
-        note: '历史日均以账号总推文数 / 注册天数计算，并要求至少发布过 30 条。短期窗口仅在主页与搜索流统计，不会在点进详情页阅读长连载 Thread 时误截断。',
+        desc: '双轨治理机器号高频发推与真实发布时间短期刷屏',
+        note: '短期滑动窗口采用推文真实发布时间（Snowflake ID / created_at）驱动，翻旧帖或搜索多天历史推文绝不误判突发刷屏；历史终身日均默认对评论区豁免，且仅针对低粉或极端关注比疑似机器号生效，金标企业与灰标机构自动豁免。',
       },
       crowdBlock: {
         title: '社区记录过滤',
-        desc: '参考社区快照，过滤达到门槛的高危账号',
-        note: '粉丝数达到 5 万或被快照标记为高粉的账号，门槛自动乘以 5；遇到关注的人转推/引用高危陌生账号时，也会穿透检测被转推源。',
+        desc: '基于客观垃圾标签社区快照，过滤达到门槛的高危账号',
+        note: '仅统计垃圾/诈骗/色情/广告/水军五类客观标签票数，自动排除纯主观「其他」票误伤；5 万粉以上账号按 5 倍门槛保护；关注人发表带实质评论的引用贴免连坐，纯转推仍穿透拦截。',
       },
       keywords: {
         title: '自定义关键词',
-        desc: '按正文、简介、昵称与展开链接匹配',
-        note: '这里控制自定义词条总开关。公共词库独立启停，可在关键词页面管理。',
+        desc: '按正文、简介、昵称与展开链接匹配，支持可选排除词',
+        note: '这里控制自定义词条总开关（单条关键词可配置排除词避免误伤）。公共词库独立启停，可在关键词页面管理。',
       },
       domainFilter: {
         title: '外链域名过滤',
@@ -170,12 +176,12 @@ export const zhCN: ExtensionMessages = {
       accountQuality: {
         title: '账号质量过滤',
         desc: '按注册时间、回复区默认头像与畸形关注比筛选',
-        note: '注册天数检测限粉丝 < 500 的账号；默认头像检测限回复区且粉丝 < 200 的账号；关注比例检测限粉丝 < 1,000 且达到最低关注数的账号。',
+        note: '注册天数检测限粉丝 < 500 的账号（金标企业与灰标机构自动豁免）；默认头像检测限回复区且粉丝 < 200 的账号；关注比例检测限粉丝 < 1,000 且达到最低关注数的账号。',
       },
       languageFilter: {
         title: '推文语种过滤',
         desc: '保留常读语种或排除特定外语刷屏',
-        note: '基于 X 原生语种识别过滤；纯图片、纯视频、纯表情或无法识别语种的短推文始终自动放行。切换上方预设强度不会覆盖你的语种偏好。',
+        note: '结合 X 原生语种与本地中日汉字纠偏（允许中文时，含汉字无假名却被 X 误标日语的推文自动按中文放行）；纯图片、纯视频、纯表情或短推文始终放行。',
       },
       hidePromotedAds: {
         title: '隐藏推广广告',
@@ -193,8 +199,16 @@ export const zhCN: ExtensionMessages = {
         unit: '粉丝',
       },
       maxDailyTweets: { title: '历史日均上限', unit: '条 / 天' },
+      dailyAverageMaxFollowers: {
+        title: '历史日均检测粉丝上限（0 = 不按粉丝豁免）',
+        unit: '粉丝',
+      },
       slidingWindowHours: { title: '观察时间窗口', unit: '小时' },
       slidingWindowMaxTweets: { title: '窗口内推文上限', unit: '条' },
+      maxTopLevelRepliesPerAuthor: {
+        title: '同贴单人独立首层回复上限（0 = 关闭）',
+        unit: '条',
+      },
       minBlockCount: { title: '社区记录门槛', unit: '次' },
       maxHashtags: { title: 'Hashtag 上限', unit: '个' },
       maxCashtags: { title: 'Cashtag 上限', unit: '个' },
@@ -220,7 +234,9 @@ export const zhCN: ExtensionMessages = {
       blockCommentGiveaway:
         '拦截「评论区扣口令私信发你」与转赞评抽奖引流贴',
       blockFollowBack: '拦截互关互赞、抱团刷粉水贴',
-      slidingWindowEnabled: '同时检测短期刷屏',
+      dailyAverageEnabled: '启用历史终身日均发推检测',
+      dailyAverageExemptReplies: '评论区豁免历史终身日均检测',
+      slidingWindowEnabled: '同时检测真实发推时间短期刷屏',
       blockDefaultAvatarInReplies: '检测回复区默认头像账号',
     },
     summary: {
@@ -248,6 +264,12 @@ export const zhCN: ExtensionMessages = {
             ? ` · ${hours} 小时内刷到 > ${maxWindow} 条`
             : ' · 短期刷屏检测已关'
         }`,
+      highFreqDaily: (daily) => `历史日均 > ${daily} 条`,
+      highFreqDailyFollowers: (followers) => `< ${followers} 粉生效`,
+      highFreqReplyExempt: '评论区免查历史日均',
+      highFreqWindow: (hours, maxWindow) =>
+        `${hours} 小时内 > ${maxWindow} 条`,
+      highFreqTopLevelReplies: (count) => `同贴首层回复 ≤ ${count} 条`,
       crowdBlock: (min) =>
         `社区记录 ≥ ${min} 次 · 5 万粉以上账号自动按 5 倍门槛保护`,
       keywordsLocalOn: (count) => `自定义词已启用 ${count} 条`,
@@ -268,6 +290,47 @@ export const zhCN: ExtensionMessages = {
         } · 纯图/表情自动放行`,
       hideAds: '始终直接移除信息流与评论区原生推广广告，不留折叠条、不刷屏记录',
     },
+    sandbox: {
+      title: '规则试运行回测沙盒',
+      desc: '粘贴推文或评论文本、勾选上下文条件，纯本地 < 1ms 实时预览当前规则命中结果或防误伤豁免（不联网、不写日志）。',
+      resetBtn: '重置样本',
+      sampleTextLabel: '测试推文 / 评论正文',
+      sampleTextPlaceholder: '粘贴一段推文、回复或链接，实时验证当前配置是否拦截…',
+      quotedTextLabel: '被引用推文正文',
+      quotedTextPlaceholder: '输入被引用原帖文本（如引流或黑灰产内容）…',
+      sceneLabel: '所在场景',
+      scenes: {
+        for_you: '为你推荐信息流',
+        following: '正在关注信息流',
+        lists: '列表信息流',
+        reply: '评论区回复',
+        search: '搜索结果',
+        profile: '个人主页',
+        bookmarks: '书签收藏页',
+      },
+      followersLabel: '作者粉丝数',
+      likesLabel: '推文点赞数',
+      dailyRateLabel: '历史日均发推',
+      bioLabel: '作者简介 / 外链（可选）',
+      bioPlaceholder: '例如：https://linktr.ee/creator 或 t.me/+abc',
+      togglesLabel: '上下文与关系信号',
+      toggleFollowing: '已关注作者',
+      toggleFollowedBy: '关注你的粉丝',
+      toggleNestedReply: '楼中楼回复',
+      toggleTrustedThread: '受信任讨论串',
+      toggleSelfThread: '作者自回复连载',
+      toggleOwnPost: '我的主贴下方',
+      toggleQuoteTweet: '带评引用贴 (QT)',
+      emptyPrompt: '在上方输入推文正文、简介外链或引用内容，即可即时预览判定结果。',
+      pausedHint: '当前净空总开关处于暂停状态。',
+      statusAllow: '放行 · 未触发拦截规则',
+      statusBadgeOnly: '放行 · 个人主页仅显示风险提示',
+      statusBlocked: (actionLabel) => `将会拦截（${actionLabel}）`,
+      matchedRuleLabel: '命中规则',
+      jumpToRuleBtn: '定位该规则',
+      exemptionsHeading: '生效的防误伤保护与豁免',
+      suspectedHeading: '复盘关注信号',
+    },
   },
   quick: {
     pausedBanner: '净空已暂停，新加载内容按原样显示。',
@@ -283,6 +346,7 @@ export const zhCN: ExtensionMessages = {
     crowdMinLabel: '社区记录门槛',
     crowdMinUnit: '次',
     exemptFollowing: '豁免已关注账号',
+    exemptFollowers: '保护关注你的粉丝回复',
     quickKeywordHeading: '快速屏蔽关键词',
     manageKeywords: '管理词库',
     quickKeywordAria: '快速关键词',
@@ -367,6 +431,8 @@ export const zhCN: ExtensionMessages = {
       url: '链接',
     },
     onlyRepliesPill: '仅回复区',
+    excludeWordsPill: (count) => `排除 ${count} 词`,
+    excludeWordsTooltip: (words) => `包含以下排除词时放行：${words}`,
     enableItemAria: (pattern) => `启用关键词 ${pattern}`,
     editItemAria: (pattern) => `编辑 ${pattern}`,
     deleteItemAria: (pattern) => `删除 ${pattern}`,
@@ -411,6 +477,13 @@ export const zhCN: ExtensionMessages = {
       exemptDesc: '粉丝数达到指定值时跳过这条关键词。',
       exemptThresholdLabel: '粉丝豁免门槛',
       exemptPositiveError: '请输入正整数粉丝豁免值',
+      excludeWordsLabel: '排除词 / 例外词（可选）',
+      excludeWordsHelp:
+        '可用逗号或换行分隔。命中范围内只要同时包含任意排除词，即跳过此规则。',
+      excludeWordsPlaceholder: '例如：防骗, 辟谣, 官方公告',
+      excludeWordsMaxCountError: (count) => `最多支持填写 ${count} 个排除词`,
+      excludeWordsMaxLenError: (count) =>
+        `单个排除词长度不能超过 ${count} 个字符`,
       noteLabel: '备注（可选）',
       notePlaceholder: '记录这条规则的用途',
       enableItemTitle: '启用这条关键词',
@@ -696,7 +769,16 @@ export const zhCN: ExtensionMessages = {
       reply: '回复区',
       search: '搜索',
       profile: '个人主页',
+      bookmarks: '书签页',
     },
+    suspectedFilterLabel: '疑似误伤',
+    suspectedFilterTooltip:
+      '筛选包含高粉博主、关注你的粉丝、高赞回复、带评引用或受信任讨论上下文的记录以便快速复盘加白',
+    suspectedSignalsHeading: '复盘提示信号（建议核对是否误拦）',
+    suspectedBadgeFallback: '建议复盘',
+    emptySuspectedTitle: '暂无疑似误伤记录',
+    emptySuspectedDesc:
+      '当前保留的记录中未发现高粉、粉丝互动、高赞或带评引用等疑似误拦特征。',
     blockedFromLogReason: (ruleLabel) => `从拦截记录拉黑（${ruleLabel}）`,
     addedWhiteNotice: (account) =>
       `已将 @${account} 加入本地白名单。此前已被直接隐藏的推文可刷新 X 恢复。`,
@@ -893,6 +975,7 @@ export const zhCN: ExtensionMessages = {
         enabled: '启用净空',
         interceptionMode: '呈现方式',
         exemptFollowing: '豁免已关注账号',
+        exemptFollowers: '保护粉丝回复',
         profileSceneBadgeOnly: '主页仅显示标签',
         syncNativeXBlock: '同步 X 原生拉黑',
         enableCrowdReport: '社区共享',

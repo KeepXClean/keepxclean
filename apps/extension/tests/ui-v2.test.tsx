@@ -379,9 +379,11 @@ function makeSyncedPayload(
     version: 1,
     enabled: base.enabled,
     preset: base.preset,
+    presetVersion: base.presetVersion,
     interceptionMode: base.interceptionMode,
     sceneModes: base.sceneModes,
     exemptFollowing: base.exemptFollowing,
+    exemptFollowers: base.exemptFollowers,
     profileSceneBadgeOnly: base.profileSceneBadgeOnly,
     locale: 'en',
     theme: 'light',
@@ -706,9 +708,10 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       // Happy-path clipboard copy
       await clickEl(findButtonByText(banner!, m.health.copyDiagnosticBtn) ?? null);
       await flushUi();
-      const expectedDiag = formatRedactedHealthDiagnostic(health, '0.2.0');
+      const manifestVer = chrome.runtime.getManifest().version;
+      const expectedDiag = formatRedactedHealthDiagnostic(health, manifestVer);
       expect(writeText).toHaveBeenCalledWith(expectedDiag);
-      expect(expectedDiag).toContain('Version: 0.2.0');
+      expect(expectedDiag).toContain(`Version: ${manifestVer}`);
       expect(expectedDiag).toContain('HomeTimeline');
       expect(expectedDiag).toContain('data.home');
       expect(expectedDiag).not.toContain('@');
@@ -1403,7 +1406,7 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       await clickEl(container.querySelector('.scene-modes-toggle'));
       await flushUi();
       const sceneRows = container.querySelectorAll('[data-scene-mode-row]');
-      expect(sceneRows).toHaveLength(4);
+      expect(sceneRows).toHaveLength(5);
 
       const forYouRow = container.querySelector(
         '[data-scene-mode-row="for_you"]'
@@ -1432,6 +1435,7 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       expect((await readConfig()).sceneModes).toEqual({
         for_you: 'inherit',
         following: 'inherit',
+        lists: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });

@@ -1350,6 +1350,7 @@ describe('Tier 2 (v0.2.0): Boundary, Corner & Negative Cases (M01 – M12)', () 
       const validSceneModes = {
         for_you: 'strip',
         following: 'bypass',
+        lists: 'inherit',
         reply: 'collapse',
         search: 'inherit',
       } as const;
@@ -2783,18 +2784,24 @@ describe('Tier 2 (v0.2.0): Boundary, Corner & Negative Cases (M01 – M12)', () 
       expect(wxtSrc).not.toMatch(/clipboardWrite|['"]tabs['"]|['"]scripting['"]/);
       expect(wxtSrc).toContain('keepxclean@keepxclean.com');
 
+      const rootPkg = JSON.parse(requireFile('package.json')) as {
+        version: string;
+      };
       const extPkg = JSON.parse(requireFile('apps/extension/package.json')) as {
         version?: string;
       };
-      expect(extPkg.version).toBe('0.2.0');
+      expect(extPkg.version).toBe(rootPkg.version);
     });
 
-    it('T2-V2-M12-03: AGENTS.md brand compliance across apps/web/src (no Lucide Shield*, no forbidden CSS tokens, 512x512 logo.svg, v0.2.0)', async () => {
+    it('T2-V2-M12-03: AGENTS.md brand compliance across apps/web/src (no Lucide Shield*, no forbidden CSS tokens, 512x512 logo.svg, aligned CURRENT_VERSION)', async () => {
+      const rootPkg = JSON.parse(requireFile('package.json')) as {
+        version: string;
+      };
       const webCfg = await requireModule<{ CURRENT_VERSION?: string }>(
         'apps/web/src/config.ts',
         'web config'
       );
-      expect(webCfg.CURRENT_VERSION).toBe('v0.2.0');
+      expect(webCfg.CURRENT_VERSION).toBe(`v${rootPkg.version}`);
 
       const webSrcDir = path.resolve(REPO_ROOT, 'apps/web/src');
       for (const tsFile of walkFiles(webSrcDir, ['.ts', '.tsx'])) {

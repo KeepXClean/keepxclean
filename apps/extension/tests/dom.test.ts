@@ -12,7 +12,10 @@ import {
 } from '@keepxclean/shared';
 import { applyConfigCommand } from '../src/background/config';
 import { DomController } from '../src/content/dom-controller';
-import { createMainBridge } from '../src/content/main-bridge';
+import {
+  cloneSafeMainPayload,
+  createMainBridge,
+} from '../src/content/main-bridge';
 import {
   detectXPageDark,
   nextThemeSetting,
@@ -188,13 +191,13 @@ describe('content lifecycle', () => {
       {},
       {
         home: {
-          author: { ...tweet.author, screenName: 'home', dailyTweetRate: 95 },
+          author: { ...tweet.author, screenName: 'home', dailyTweetRate: 180 },
         },
         clean_user: {
           author: { ...tweet.author, screenName: 'clean_user', dailyTweetRate: 1.5 },
         },
         flagged: {
-          author: { ...tweet.author, restId: '77', screenName: 'flagged', dailyTweetRate: 95 },
+          author: { ...tweet.author, restId: '77', screenName: 'flagged', dailyTweetRate: 180 },
         },
       }
     );
@@ -273,7 +276,7 @@ describe('content lifecycle', () => {
     config.interceptionMode = 'collapse';
     const highFreqTweet: ExtractedTweet = {
       ...tweet,
-      author: { ...tweet.author, dailyTweetRate: 95 },
+      author: { ...tweet.author, dailyTweetRate: 180 },
     };
     controller.ingest({ '111': { tweet: highFreqTweet } }, {});
     controller.update(config, createDefaultCrowdSnapshot());
@@ -480,7 +483,7 @@ describe('content lifecycle', () => {
     const followingHighFreq: ExtractedTweet = {
       ...tweet,
       timelineFeed: 'following',
-      author: { ...tweet.author, dailyTweetRate: 95 },
+      author: { ...tweet.author, dailyTweetRate: 180 },
     };
     const controller = new DomController('');
     const config = createDefaultConfig('standard');
@@ -488,6 +491,7 @@ describe('content lifecycle', () => {
     config.sceneModes = {
       for_you: 'inherit',
       following: 'bypass',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     };
@@ -2134,5 +2138,1263 @@ describe('content lifecycle', () => {
         .filter((i) => i.kind === 'collapse' && i.tweet?.tweetId === '222')
     ).toHaveLength(1);
     controller.dispose();
+  });
+
+  it('BUG-M3-C1-2 regression: DomController rejects own __proto__/constructor/prototype payloads, Symbol.toStringTag getters, and focalAuthor.restId = constructor', () => {
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/proto_author/status/33301"><time>now</time></a><div><button data-testid="caret">More</button></div></article></div>
+      <div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/focal_bad/status/33302"><time>now</time></a><div><button data-testid="caret">More</button></div></article></div>
+      <div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/clean_spam/status/33303"><time>now</time></a><div><button data-testid="caret">More</button></div></article></div>
+    `;
+    const cfg = createDefaultConfig('standard');
+    cfg.interceptionMode = 'collapse';
+    cfg.rules.keywords.enabled = true;
+    cfg.rules.keywords.items = [
+      {
+        id: 'kw-c1-2',
+        pattern: 'c1_2_spam_token',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      },
+    ];
+
+    const controller = new DomController('');
+    controller.update(cfg, createDefaultCrowdSnapshot());
+
+    let symbolTagGetterCalls = 0;
+    const ownProtoAuthor = JSON.parse(
+      JSON.stringify({
+        ...tweet.author,
+        restId: '990100',
+        screenName: 'proto_author',
+      })
+    ) as Record<string, unknown>;
+    Object.defineProperty(ownProtoAuthor, '__proto__', {
+      value: { polluted: true },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+
+    const ownProtoTweet = JSON.parse(
+      JSON.stringify({
+        ...tweet,
+        tweetId: '33301',
+        text: 'c1_2_spam_token proto',
+        author: { ...tweet.author, restId: '990101', screenName: 'proto_t' },
+      })
+    ) as Record<string, unknown>;
+    Object.defineProperty(ownProtoTweet, '__proto__', {
+      value: { polluted: true },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+
+    const tagGetterAuthor = {
+      ...tweet.author,
+      restId: '990102',
+      screenName: 'tag_getter',
+    };
+    Object.defineProperty(tagGetterAuthor, Symbol.toStringTag, {
+      configurable: true,
+      get() {
+        symbolTagGetterCalls += 1;
+        return 'Object';
+      },
+    });
+
+    const badFocalTweet: ExtractedTweet = {
+      ...tweet,
+      tweetId: '33302',
+      text: 'c1_2_spam_token focal constructor',
+      scene: 'reply',
+      isReply: true,
+      inReplyToTweetId: '33300',
+      focalTweetId: '33300',
+      focalAuthor: {
+        restId: 'constructor',
+        screenName: 'op_user',
+        name: 'OP',
+        followersCount: 500,
+      },
+      author: {
+        ...tweet.author,
+        restId: '990103',
+        screenName: 'focal_bad',
+      },
+    };
+
+    const validSpamTweet: ExtractedTweet = {
+      ...tweet,
+      tweetId: '33303',
+      text: 'c1_2_spam_token clean',
+      author: {
+        ...tweet.author,
+        restId: '990104',
+        screenName: 'clean_spam',
+      },
+    };
+
+    controller.ingest(
+      {
+        '33301': { tweet: ownProtoTweet as unknown as ExtractedTweet },
+        '33302': { tweet: badFocalTweet },
+        '33303': { tweet: validSpamTweet },
+      },
+      {
+        proto_author: {
+          author: ownProtoAuthor as unknown as ExtractedTweet['author'],
+        },
+        tag_getter: {
+          author: tagGetterAuthor,
+        },
+      }
+    );
+
+    expect(symbolTagGetterCalls).toBe(0);
+    expect(controller.findAuthor('990100')).toBeUndefined();
+    expect(controller.findAuthor('990101')).toBeUndefined();
+    expect(controller.findAuthor('990102')).toBeUndefined();
+    expect(controller.findAuthor('990103')).toBeUndefined();
+    expect(controller.findAuthor('990104')?.screenName).toBe('clean_spam');
+    expect(
+      controller
+        .getSnapshot()
+        .filter((x) => x.kind === 'collapse')
+        .map((x) => x.tweet?.tweetId)
+    ).toEqual(['33303']);
+    controller.dispose();
+  });
+
+  it('BUG-M3-C1-3 regression: page-interceptor survives malformed percent-encoding and SecurityError on document.cookie at 0ms and still hooks fetch/XHR', async () => {
+    vi.stubGlobal('defineContentScript', (def: unknown) => def);
+    const mod = await import('../entrypoints/page-interceptor.content');
+    const scriptDef = mod.default as { main: () => void };
+
+    const origFetch = window.fetch;
+    const origXhrOpen = XMLHttpRequest.prototype.open;
+    const cookieDesc =
+      Object.getOwnPropertyDescriptor(Document.prototype, 'cookie') ??
+      Object.getOwnPropertyDescriptor(HTMLDocument.prototype, 'cookie');
+
+    try {
+      // 1. Malformed percent-encoding in twid and ct0 cookies
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get() {
+          return 'twid=%E0%A4%A; ct0=%ZZ';
+        },
+      });
+      const baseFetch1 = vi.fn();
+      window.fetch = baseFetch1 as unknown as typeof window.fetch;
+      let readyCount = 0;
+      const onReady = () => {
+        readyCount += 1;
+      };
+      window.addEventListener('KXC_INTERCEPTOR_READY', onReady);
+      expect(() => scriptDef.main()).not.toThrow();
+      window.removeEventListener('KXC_INTERCEPTOR_READY', onReady);
+
+      expect(readyCount).toBe(1);
+      expect(window.fetch).not.toBe(baseFetch1);
+      expect(XMLHttpRequest.prototype.open).not.toBe(origXhrOpen);
+
+      // Sync state event also calls syncViewerFromCookie() -> must not throw
+      expect(() =>
+        window.dispatchEvent(
+          new CustomEvent('KXC_SYNC_STATE', {
+            detail: {
+              config: createDefaultConfig('standard'),
+              crowdSnapshot: createDefaultCrowdSnapshot(),
+            },
+          })
+        )
+      ).not.toThrow();
+
+      // 2. SecurityError thrown when reading document.cookie
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get() {
+          throw new DOMException('Cookies blocked', 'SecurityError');
+        },
+      });
+      const baseFetch2 = vi.fn();
+      window.fetch = baseFetch2 as unknown as typeof window.fetch;
+      expect(() => scriptDef.main()).not.toThrow();
+      expect(window.fetch).not.toBe(baseFetch2);
+    } finally {
+      window.fetch = origFetch;
+      XMLHttpRequest.prototype.open = origXhrOpen;
+      delete (document as unknown as Record<string, unknown>).cookie;
+      if (cookieDesc) {
+        Object.defineProperty(Document.prototype, 'cookie', cookieDesc);
+      }
+    }
+  });
+
+  it('BUG-M3-C1-4 regression: content.ts ignores hostile getter-poisoned MAIN-world events with 0 getter calls / 0 unhandled errors and preserves newer viewerUid across early buffer replay', async () => {
+    vi.stubGlobal('defineContentScript', (def: unknown) => def);
+    let resolveShadowUi!: () => void;
+    const shadowUiGate = new Promise<void>((resolve) => {
+      resolveShadowUi = resolve;
+    });
+    vi.stubGlobal(
+      'createShadowRootUi',
+      async (_ctx: unknown, opts: { onMount: (c: HTMLElement) => unknown }) => {
+        await shadowUiGate;
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        let mounted: unknown;
+        return {
+          mount() {
+            mounted = opts.onMount(host);
+          },
+          remove() {
+            (mounted as { unmount?: () => void })?.unmount?.();
+            host.remove();
+          },
+        };
+      }
+    );
+
+    const cfg = createDefaultConfig('standard');
+    cfg.interceptionMode = 'collapse';
+    const snapshot = createDefaultCrowdSnapshot();
+    const env = mockChrome({
+      kxc_filter_config_v1: cfg,
+      kxc_crowd_snapshot_v1: snapshot,
+    });
+    env.api.runtime.sendMessage.mockImplementation(
+      async (msg: { action?: { type?: string } }) => {
+        if (msg?.action?.type === 'state.get') {
+          return {
+            ok: true,
+            data: {
+              config: cfg,
+              snapshot,
+              logs: [],
+              stats: {
+                todayDate: '2026-11-28',
+                todayBlocked: 0,
+                totalBlocked: 0,
+                byRule: {},
+              },
+              sync: { status: 'idle', source: 'builtin' },
+              cloudSync: { enabled: false, status: 'idle' },
+              health: {
+                status: 'ok',
+                consecutiveZeroCount: 0,
+                endpoints: [],
+                topKeys: [],
+              },
+              operations: [],
+              imports: [],
+            },
+          };
+        }
+        return { ok: true, data: undefined };
+      }
+    );
+
+    // Mount a short emoji reply on focal post authored by '888999'
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv" id="c1-4-cell">
+        <article data-testid="tweet">
+          <a href="/reader_x/status/777001"><time>now</time></a>
+          <div><button data-testid="caret">More</button></div>
+        </article>
+      </div>
+    `;
+    const readerReply: ExtractedTweet = {
+      ...tweet,
+      tweetId: '777001',
+      text: '🔥🔥🔥',
+      scene: 'reply',
+      isReply: true,
+      inReplyToTweetId: '777000',
+      focalTweetId: '777000',
+      focalAuthor: {
+        restId: '888999',
+        screenName: 'viewer_self',
+        name: 'Viewer Self',
+        followersCount: 1000,
+      },
+      author: {
+        ...tweet.author,
+        restId: '777111',
+        screenName: 'reader_x',
+        followersCount: 20,
+      },
+    };
+
+    // Temporarily hide document.body so content.ts enters early-boot buffering before controller mounts
+    const realBody = document.body;
+    const bodyDesc = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      'body'
+    );
+    let hideBody = true;
+    Object.defineProperty(document, 'body', {
+      configurable: true,
+      get() {
+        return hideBody ? null : realBody;
+      },
+    });
+
+    const invalidationCbs: Array<() => void> = [];
+    const fakeCtx = {
+      isInvalid: false,
+      onInvalidated(cb: () => void) {
+        invalidationCbs.push(cb);
+      },
+      setInterval() {
+        return 0;
+      },
+    };
+
+    const unhandledErrors: unknown[] = [];
+    const onWinError = (e: ErrorEvent) => {
+      unhandledErrors.push(e.error ?? e.message);
+    };
+    window.addEventListener('error', onWinError);
+
+    try {
+      const contentMod = await import('../entrypoints/content');
+      const contentDef = contentMod.default as {
+        main: (ctx: typeof fakeCtx) => Promise<void>;
+      };
+      const mainPromise = contentDef.main(fakeCtx);
+
+      // 1. Early buffered KXC_GRAPHQL_PROCESSED carries stale viewerUid '111000', followed by newer KXC_VIEWER_DETECTED '888999'
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            viewerUid: '111000',
+            decisionsByTweetId: { '777001': { tweet: readerReply } },
+            authorsByScreenName: {},
+            interceptedLogs: [],
+          },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent('KXC_VIEWER_DETECTED', {
+          detail: {
+            restId: '888999',
+            screenName: 'viewer_self',
+            accountAgeDays: 500,
+            followersCount: 1000,
+            reporterHash: 'a'.repeat(64),
+          },
+        })
+      );
+
+      // 2. Dispatch hostile getter-poisoned MAIN-world events across all listeners
+      let hostileGetterCalls = 0;
+      const poisonViewerDetail: Record<string, unknown> = {};
+      Object.defineProperty(poisonViewerDetail, 'restId', {
+        enumerable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile viewer getter');
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_VIEWER_DETECTED', { detail: poisonViewerDetail })
+      );
+
+      const poisonBlockDetail: Record<string, unknown> = {};
+      Object.defineProperty(poisonBlockDetail, 'targetUid', {
+        enumerable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile nativeBlock getter');
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_NATIVE_BLOCK_DETECTED', {
+          detail: poisonBlockDetail,
+        })
+      );
+
+      const poisonHealthDetail: Record<string, unknown> = {};
+      Object.defineProperty(poisonHealthDetail, 'status', {
+        enumerable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile parseHealth getter');
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_PARSE_HEALTH', { detail: poisonHealthDetail })
+      );
+
+      const ownDetailGetterEvent = new Event('KXC_VIEWER_DETECTED');
+      Object.defineProperty(ownDetailGetterEvent, 'detail', {
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile event.detail getter');
+        },
+      });
+      window.dispatchEvent(ownDetailGetterEvent);
+
+      // Let DOMContentLoaded & createShadowRootUi finish so buffer replays
+      hideBody = false;
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      resolveShadowUi();
+      await mainPromise;
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(hostileGetterCalls).toBe(0);
+      expect(unhandledErrors).toHaveLength(0);
+      // Newer viewerUid '888999' MUST be preserved across buffer replay -> own-post reader reply is NOT collapsed!
+      const article = realBody.querySelector('article')!;
+      expect(article.hasAttribute('data-kxc-hidden')).toBe(false);
+    } finally {
+      window.removeEventListener('error', onWinError);
+      delete (document as unknown as Record<string, unknown>).body;
+      if (bodyDesc) {
+        Object.defineProperty(Document.prototype, 'body', bodyDesc);
+      }
+      fakeCtx.isInvalid = true;
+      invalidationCbs.forEach((cb) => cb());
+    }
+  });
+
+  it('BUG-M3-C2-2 regression: main-bridge.ts rejects hostile then/nested/symbol getters and forged KXC_MAIN_RESULT without dropping pending requestId', async () => {
+    mockChrome();
+    document.cookie = 'twid=u%3D987654';
+    const bridge = createMainBridge();
+    let hostileGetterCalls = 0;
+    let forgedDispatched = 0;
+    const unhandledRejections: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandledRejections.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+
+    const onCommand = (event: Event) => {
+      const { requestId } = (event as CustomEvent).detail as {
+        requestId: string;
+      };
+
+      // 1. Hostile then getter with matching requestId arriving BEFORE genuine response
+      const thenPoison: Record<string, unknown> = {
+        requestId,
+        ok: true,
+        viewerUid: '111',
+      };
+      Object.defineProperty(thenPoison, 'then', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile then getter');
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', { detail: thenPoison })
+      );
+
+      // 2. Hostile plain then function (thenable assimilation attempt)
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: {
+            requestId,
+            ok: true,
+            then() {
+              hostileGetterCalls += 1;
+            },
+          },
+        })
+      );
+
+      // 3. Nested user/viewer & error property getters
+      const nestedUserPoison: Record<string, unknown> = {
+        uid: '42',
+        screenName: 'alice',
+      };
+      Object.defineProperty(nestedUserPoison, 'name', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('hostile nested user.name getter');
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: true, user: nestedUserPoison },
+        })
+      );
+
+      const errorGetterPoison: Record<string, unknown> = {
+        requestId,
+        ok: false,
+      };
+      Object.defineProperty(errorGetterPoison, 'error', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          return 'boom';
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', { detail: errorGetterPoison })
+      );
+
+      // 4. [Symbol.toStringTag] getter trap
+      const symTagPoison: Record<string, unknown> = {
+        requestId,
+        ok: true,
+        viewerUid: '222',
+      };
+      Object.defineProperty(symTagPoison, Symbol.toStringTag, {
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          return 'Object';
+        },
+      });
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', { detail: symTagPoison })
+      );
+
+      // 5. Forged invalid plain KXC_MAIN_RESULT payloads with matching requestId
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: 'not-boolean' },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: true, viewerUid: 99999 },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: true, forgedExtra: 'spoof' },
+        })
+      );
+      forgedDispatched += 1;
+
+      // 6. Genuine plain KXC_MAIN_RESULT arrives afterwards -> must still resolve!
+      setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_RESULT', {
+            detail: { requestId, ok: true, viewerUid: '987654' },
+          })
+        );
+      }, 5);
+    };
+
+    window.addEventListener('KXC_MAIN_COMMAND', onCommand);
+    try {
+      const res = await bridge.request('GET_VIEWER');
+      expect(forgedDispatched).toBe(1);
+      expect(res).toEqual({
+        requestId: expect.any(String),
+        ok: true,
+        viewerUid: '987654',
+      });
+      expect(hostileGetterCalls).toBe(0);
+      expect(unhandledRejections).toHaveLength(0);
+    } finally {
+      document.cookie = 'twid=; Max-Age=0';
+      window.removeEventListener('KXC_MAIN_COMMAND', onCommand);
+      process.off('unhandledRejection', onUnhandled);
+      bridge.dispose();
+    }
+  });
+
+  it('BUG-M3-C2-2 regression: content.ts catches GET_VIEWER failures and sanitizes KXC_GRAPHQL_PROCESSED.interceptedLogs with 0 getter calls while forwarding clean entries', async () => {
+    vi.stubGlobal('defineContentScript', (def: unknown) => def);
+    vi.stubGlobal(
+      'createShadowRootUi',
+      async (_ctx: unknown, opts: { onMount: (c: HTMLElement) => unknown }) => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        let mounted: unknown;
+        return {
+          mount() {
+            mounted = opts.onMount(host);
+          },
+          remove() {
+            (mounted as { unmount?: () => void })?.unmount?.();
+            host.remove();
+          },
+        };
+      }
+    );
+
+    const cfg = createDefaultConfig('standard');
+    const snapshot = createDefaultCrowdSnapshot();
+    const env = mockChrome({
+      kxc_filter_config_v1: cfg,
+      kxc_crowd_snapshot_v1: snapshot,
+    });
+
+    const appendedBatches: unknown[][] = [];
+    env.api.runtime.sendMessage.mockImplementation(
+      async (msg: { action?: { type?: string; entries?: unknown[] } }) => {
+        // Simulate structuredClone serialization performed by real chrome.runtime.sendMessage
+        const clonedMsg = structuredClone(msg);
+        if (clonedMsg?.action?.type === 'state.get') {
+          return {
+            ok: true,
+            data: {
+              config: cfg,
+              snapshot,
+              logs: [],
+              stats: {
+                todayDate: '2026-11-30',
+                todayBlocked: 0,
+                totalBlocked: 0,
+                byRule: {},
+              },
+              sync: { status: 'idle', source: 'builtin' },
+              cloudSync: { enabled: false, status: 'idle' },
+              health: {
+                status: 'ok',
+                consecutiveZeroCount: 0,
+                endpoints: [],
+                topKeys: [],
+              },
+              operations: [],
+              imports: [],
+            },
+          };
+        }
+        if (
+          clonedMsg?.action?.type === 'logs.append' &&
+          Array.isArray(clonedMsg.action.entries)
+        ) {
+          appendedBatches.push(clonedMsg.action.entries);
+        }
+        return { ok: true, data: undefined };
+      }
+    );
+
+    let hostileGetterCalls = 0;
+    const unhandledRejections: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandledRejections.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+
+    // Reply to GET_VIEWER with hostile then getter followed by a failure response -> 0 unhandled rejections
+    const onMainCmd = (event: Event) => {
+      const { requestId, command: cmd } = (event as CustomEvent).detail as {
+        requestId: string;
+        command: string;
+      };
+      if (cmd === 'GET_VIEWER') {
+        const poison: Record<string, unknown> = { requestId, ok: true };
+        Object.defineProperty(poison, 'then', {
+          enumerable: true,
+          configurable: true,
+          get() {
+            hostileGetterCalls += 1;
+            throw new Error('GET_VIEWER then getter');
+          },
+        });
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_RESULT', { detail: poison })
+        );
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_RESULT', {
+            detail: { requestId, ok: false, error: 'Timed out', code: 'TIMEOUT' },
+          })
+        );
+      }
+    };
+    window.addEventListener('KXC_MAIN_COMMAND', onMainCmd);
+
+    const invalidationCbs: Array<() => void> = [];
+    const fakeCtx = {
+      isInvalid: false,
+      onInvalidated(cb: () => void) {
+        invalidationCbs.push(cb);
+      },
+      setInterval() {
+        return 0;
+      },
+    };
+
+    try {
+      const contentMod = await import('../entrypoints/content');
+      const contentDef = contentMod.default as {
+        main: (ctx: typeof fakeCtx) => Promise<void>;
+      };
+      await contentDef.main(fakeCtx);
+
+      const cleanEntry = {
+        id: 'log-clean-1',
+        tweetId: '880011',
+        authorUid: '440011',
+        authorScreenName: 'clean_author',
+        authorName: 'Clean Author',
+        tweetSnippet: 'Clean intercepted log snippet',
+        scene: 'reply',
+        ruleId: 'reply_spam',
+        reasonText: 'Short reply',
+        timestamp: 1_700_000_000_000,
+        evidence: [{ label: 'Rule', value: 'reply_spam' }],
+      };
+
+      const nestedGetterEntry: Record<string, unknown> = {
+        ...cleanEntry,
+        id: 'log-nested-getter',
+      };
+      const badEvidenceItem: Record<string, unknown> = { label: 'Trap' };
+      Object.defineProperty(badEvidenceItem, 'value', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('nested log evidence getter');
+        },
+      });
+      nestedGetterEntry.evidence = [badEvidenceItem];
+
+      const nestedThenEntry = {
+        ...cleanEntry,
+        id: 'log-nested-then',
+        evidence: [{ label: 'Trap', value: 'ok', then: 'forbidden' }],
+      };
+
+      const ownProtoEntry = JSON.parse(
+        '{"id":"log-proto","tweetId":"880012","__proto__":{"polluted":true}}'
+      ) as Record<string, unknown>;
+
+      const mixedLogs: unknown[] = [
+        cleanEntry,
+        null,
+        nestedGetterEntry,
+        nestedThenEntry,
+        ownProtoEntry,
+      ];
+      Object.defineProperty(mixedLogs, '1', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          hostileGetterCalls += 1;
+          throw new Error('interceptedLogs element getter');
+        },
+      });
+
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: mixedLogs,
+          },
+        })
+      );
+
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(hostileGetterCalls).toBe(0);
+      expect(unhandledRejections).toHaveLength(0);
+      expect(appendedBatches).toHaveLength(1);
+      expect(appendedBatches[0]).toEqual([cleanEntry]);
+    } finally {
+      window.removeEventListener('KXC_MAIN_COMMAND', onMainCmd);
+      process.off('unhandledRejection', onUnhandled);
+      fakeCtx.isInvalid = true;
+      invalidationCbs.forEach((cb) => cb());
+    }
+  });
+
+  it('BUG-M3-R3-1 & BUG-M3-R3-2: main-bridge rejects 40x6 shared-reference DAGs and custom-prototype forged Events without consuming pending requestId', async () => {
+    mockChrome({});
+
+    // Build 7-object 40x6 acyclic shared-reference DAG
+    let dagNode: unknown = 'leaf';
+    for (let d = 0; d < 6; d++) {
+      const next: Record<string, unknown> = {};
+      for (let k = 0; k < 40; k++) {
+        next[`k${k}`] = dagNode;
+      }
+      dagNode = next;
+    }
+
+    const tDirectStart = performance.now();
+    expect(cloneSafeMainPayload(dagNode, 6)).toEqual({ ok: false });
+    expect(performance.now() - tDirectStart).toBeLessThan(25);
+
+    // Legitimate 20,000-ID FETCH_EXISTING_BLOCKS payload still succeeds within 25,000 budget
+    const twentyThousandIds = Array.from({ length: 20_000 }, (_, i) =>
+      String(100_000 + i)
+    );
+    const largeValid = cloneSafeMainPayload(
+      {
+        requestId: 'req-20k',
+        ok: true,
+        ids: twentyThousandIds,
+        nextCursor: '0',
+        viewerUid: '777',
+      },
+      6
+    );
+    expect(largeValid.ok).toBe(true);
+
+    let protoGetterCalls = 0;
+    const bridge = createMainBridge();
+    const onCmd = (event: Event) => {
+      const { requestId, command: cmd } = (event as CustomEvent).detail as {
+        requestId: string;
+        command: string;
+      };
+      if (cmd !== 'GET_VIEWER') return;
+      event.stopImmediatePropagation();
+
+      // Attack 1: 40x6 shared-reference DAG inside KXC_MAIN_RESULT
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: true, extra: dagNode },
+        })
+      );
+
+      // Attack 2: Forged custom-prototype Event inheriting from CustomEvent.prototype with own data detail
+      const customProto = Object.create(CustomEvent.prototype) as object;
+      Object.defineProperty(customProto, 'sneaky', {
+        get() {
+          protoGetterCalls += 1;
+          return true;
+        },
+      });
+      const forgedEv = new Event('KXC_MAIN_RESULT');
+      Object.setPrototypeOf(forgedEv, customProto);
+      Object.defineProperty(forgedEv, 'detail', {
+        value: {
+          requestId,
+          ok: false,
+          error: 'FORGED_CUSTOM_PROTO_EVENT',
+          code: 'NO_SESSION',
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      window.dispatchEvent(forgedEv);
+
+      // Attack 3: Subclassed CustomEvent with own data detail
+      class ForgedSubCustomEvent extends CustomEvent<unknown> {}
+      const subEv = new ForgedSubCustomEvent('KXC_MAIN_RESULT', {
+        detail: {
+          requestId,
+          ok: false,
+          error: 'FORGED_SUBCLASS_EVENT',
+          code: 'NO_SESSION',
+        },
+      });
+      Object.defineProperty(subEv, 'detail', {
+        value: {
+          requestId,
+          ok: false,
+          error: 'FORGED_SUBCLASS_OWN_DETAIL',
+          code: 'NO_SESSION',
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      window.dispatchEvent(subEv);
+
+      // Genuine reply dispatched after all attacks must resolve cleanly!
+      window.dispatchEvent(
+        new CustomEvent('KXC_MAIN_RESULT', {
+          detail: { requestId, ok: true, viewerUid: '99887766' },
+        })
+      );
+    };
+
+    window.addEventListener('KXC_MAIN_COMMAND', onCmd, true);
+    try {
+      const tReqStart = performance.now();
+      const res = await bridge.request('GET_VIEWER');
+      const tReqElapsed = performance.now() - tReqStart;
+      expect(tReqElapsed).toBeLessThan(25);
+      expect(protoGetterCalls).toBe(0);
+      expect(res).toEqual({
+        requestId: expect.any(String),
+        ok: true,
+        viewerUid: '99887766',
+      });
+    } finally {
+      window.removeEventListener('KXC_MAIN_COMMAND', onCmd, true);
+      bridge.dispose();
+    }
+  });
+
+  it('BUG-M3-R3-1 & BUG-M3-R3-2: entrypoints/content.ts rejects custom-prototype events and bounds 2,000-item DAG log batches in < 25ms', async () => {
+    ;(globalThis as Record<string, unknown>).defineContentScript = (
+      cfg: unknown
+    ) => cfg;
+    ;(globalThis as Record<string, unknown>).createShadowRootUi = async (
+      _ctx: unknown,
+      opts: { onMount: (el: HTMLElement) => unknown; onRemove?: (m: unknown) => void }
+    ) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      let mountedVal: unknown;
+      return {
+        mount() {
+          mountedVal = opts.onMount(host);
+        },
+        remove() {
+          opts.onRemove?.(mountedVal);
+          host.remove();
+        },
+      };
+    };
+
+    const env = mockChrome({});
+    const viewerSets: unknown[] = [];
+    const appendedBatches: unknown[][] = [];
+    env.api.runtime.sendMessage.mockImplementation(
+      async (msg: {
+        type?: string;
+        action?: { type?: string; viewer?: unknown; entries?: unknown[] };
+      }) => {
+        if (msg?.action?.type === 'state.get') {
+          return {
+            ok: true,
+            data: {
+              config: createDefaultConfig('standard'),
+              snapshot: createDefaultCrowdSnapshot(),
+              logs: [],
+              stats: {
+                todayDate: '2026-11-30',
+                todayBlocked: 0,
+                totalBlocked: 0,
+                byRule: {},
+              },
+              sync: { status: 'idle', source: 'builtin' },
+              cloudSync: { enabled: false, status: 'idle' },
+              health: {
+                status: 'ok',
+                consecutiveZeroCount: 0,
+                endpoints: [],
+                topKeys: [],
+              },
+              operations: [],
+              imports: [],
+            },
+          };
+        }
+        if (msg?.action?.type === 'viewer.set') {
+          viewerSets.push(msg.action.viewer);
+        }
+        if (
+          msg?.action?.type === 'logs.append' &&
+          Array.isArray(msg.action.entries)
+        ) {
+          appendedBatches.push(msg.action.entries);
+        }
+        return { ok: true, data: undefined };
+      }
+    );
+
+    const onMainCmd = (event: Event) => {
+      const { requestId, command: cmd } = (event as CustomEvent).detail as {
+        requestId: string;
+        command: string;
+      };
+      if (cmd === 'GET_VIEWER') {
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_RESULT', {
+            detail: { requestId, ok: true, viewerUid: '12345' },
+          })
+        );
+      }
+    };
+    window.addEventListener('KXC_MAIN_COMMAND', onMainCmd);
+
+    const invalidationCbs: Array<() => void> = [];
+    const fakeCtx = {
+      isInvalid: false,
+      onInvalidated(cb: () => void) {
+        invalidationCbs.push(cb);
+      },
+      setInterval() {
+        return 0;
+      },
+    };
+
+    try {
+      const contentMod = await import('../entrypoints/content');
+      const contentDef = contentMod.default as {
+        main: (ctx: typeof fakeCtx) => Promise<void>;
+      };
+      await contentDef.main(fakeCtx);
+
+      // 1. Forged custom-prototype KXC_VIEWER_DETECTED event with own detail is ignored
+      const customProto = Object.create(CustomEvent.prototype) as object;
+      const forgedViewerEv = new Event('KXC_VIEWER_DETECTED');
+      Object.setPrototypeOf(forgedViewerEv, customProto);
+      Object.defineProperty(forgedViewerEv, 'detail', {
+        value: {
+          restId: '666777888',
+          screenName: 'forged',
+          accountAgeDays: 100,
+          followersCount: 100,
+          reporterHash: 'f'.repeat(64),
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      window.dispatchEvent(forgedViewerEv);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(viewerSets).toHaveLength(0);
+
+      // 2. 2,000-element batch of 40x6 DAGs in interceptedLogs terminates in < 25ms via shared batchBudget
+      let dagEntry: unknown = 'leaf';
+      for (let d = 0; d < 6; d++) {
+        const next: Record<string, unknown> = {};
+        for (let k = 0; k < 40; k++) {
+          next[`k${k}`] = dagEntry;
+        }
+        dagEntry = next;
+      }
+      const dagBatch = Array.from({ length: 2000 }, () => dagEntry);
+
+      const tBatchStart = performance.now();
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: dagBatch,
+          },
+        })
+      );
+      const tBatchElapsed = performance.now() - tBatchStart;
+      expect(tBatchElapsed).toBeLessThan(25);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(appendedBatches).toHaveLength(0);
+    } finally {
+      window.removeEventListener('KXC_MAIN_COMMAND', onMainCmd);
+      fakeCtx.isInvalid = true;
+      invalidationCbs.forEach((cb) => cb());
+    }
+  });
+
+  it('BUG-M3-I4-R2-1 & BUG-M3-I4-1: sanitizeInterceptedLogs isolates per-entry DAG failures, forwards all 2,000 valid entries with evidence, and bounds 1,500-ref wide objects in < 50ms', async () => {
+    ;(globalThis as Record<string, unknown>).defineContentScript = (
+      cfg: unknown
+    ) => cfg;
+    ;(globalThis as Record<string, unknown>).createShadowRootUi = async (
+      _ctx: unknown,
+      opts: {
+        onMount: (el: HTMLElement) => unknown;
+        onRemove?: (m: unknown) => void;
+      }
+    ) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      let mountedVal: unknown;
+      return {
+        mount() {
+          mountedVal = opts.onMount(host);
+        },
+        remove() {
+          opts.onRemove?.(mountedVal);
+          host.remove();
+        },
+      };
+    };
+
+    const env = mockChrome({});
+    const appendedBatches: unknown[][] = [];
+    env.api.runtime.sendMessage.mockImplementation(
+      async (msg: {
+        type?: string;
+        action?: { type?: string; entries?: unknown[] };
+      }) => {
+        if (msg?.action?.type === 'state.get') {
+          return {
+            ok: true,
+            data: {
+              config: createDefaultConfig('standard'),
+              snapshot: createDefaultCrowdSnapshot(),
+              logs: [],
+              stats: {
+                todayDate: '2026-11-30',
+                todayBlocked: 0,
+                totalBlocked: 0,
+                byRule: {},
+              },
+              sync: { status: 'idle', source: 'builtin' },
+              cloudSync: { enabled: false, status: 'idle' },
+              health: {
+                status: 'ok',
+                consecutiveZeroCount: 0,
+                endpoints: [],
+                topKeys: [],
+              },
+              operations: [],
+              imports: [],
+            },
+          };
+        }
+        if (
+          msg?.action?.type === 'logs.append' &&
+          Array.isArray(msg.action.entries)
+        ) {
+          appendedBatches.push(msg.action.entries);
+        }
+        return { ok: true, data: undefined };
+      }
+    );
+
+    const onMainCmd = (event: Event) => {
+      const { requestId, command: cmd } = (event as CustomEvent).detail as {
+        requestId: string;
+        command: string;
+      };
+      if (cmd === 'GET_VIEWER') {
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_RESULT', {
+            detail: { requestId, ok: true, viewerUid: '12345' },
+          })
+        );
+      }
+    };
+    window.addEventListener('KXC_MAIN_COMMAND', onMainCmd);
+
+    const invalidationCbs: Array<() => void> = [];
+    const fakeCtx = {
+      isInvalid: false,
+      onInvalidated(cb: () => void) {
+        invalidationCbs.push(cb);
+      },
+      setInterval() {
+        return 0;
+      },
+    };
+
+    try {
+      const contentMod = await import('../entrypoints/content');
+      const contentDef = contentMod.default as {
+        main: (ctx: typeof fakeCtx) => Promise<void>;
+      };
+      await contentDef.main(fakeCtx);
+
+      // 1. [dagEntry, cleanEntry] forwards [cleanEntry] (zero head-of-line poisoning even with shared valid leaf)
+      const sharedEvidence = { label: 'Matched Keyword', value: 'promo_link' };
+      let dagEntry: unknown = sharedEvidence;
+      for (let d = 0; d < 6; d++) {
+        const next: Record<string, unknown> = {};
+        for (let k = 0; k < 40; k++) {
+          next[`k${k}`] = dagEntry;
+        }
+        dagEntry = next;
+      }
+      const cleanEntry = {
+        id: 'clean-after-dag-1',
+        tweetId: '9911001',
+        authorUid: '8811001',
+        authorScreenName: 'real_spam',
+        authorName: 'Real Spam',
+        tweetSnippet: 'Buy now',
+        scene: 'timeline',
+        ruleId: 'keyword',
+        reasonText: 'Keyword hit',
+        timestamp: 1_700_000_000_000,
+        evidence: [sharedEvidence],
+        suspectedSignals: ['high_followers'],
+      };
+
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: [dagEntry, cleanEntry],
+          },
+        })
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(appendedBatches).toHaveLength(1);
+      expect(appendedBatches[0]).toEqual([cleanEntry]);
+
+      // 2. 2,000 valid InterceptionLogEntry items (each with 2 evidence objects + suspectedSignals) forward all 2,000 entries
+      const twoThousandValid = Array.from({ length: 2000 }, (_, i) => ({
+        id: `valid-2k-${i}`,
+        tweetId: String(7_000_000 + i),
+        authorUid: String(8_000_000 + i),
+        authorScreenName: `user_${i}`,
+        authorName: `User ${i}`,
+        tweetSnippet: `Snippet ${i}`,
+        scene: 'reply',
+        ruleId: 'reply_spam',
+        reasonText: 'Spam reply',
+        timestamp: 1_700_000_100_000 + i,
+        evidence: [
+          { key: 'len', label: 'Length', value: 2 },
+          { key: 'bio', label: 'Bio', value: 'link' },
+        ],
+        suspectedFalsePositive: true,
+        suspectedSignals: ['high_followers', 'trusted_context'],
+      }));
+
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: twoThousandValid,
+          },
+        })
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(appendedBatches).toHaveLength(2);
+      expect(appendedBatches[1]).toHaveLength(2000);
+
+      // 3. new Array(1500).fill(wideObj) and wrapped wideObj (50,000 keys) finish in < 50ms via sharedRejected WeakSet
+      const wideObj: Record<string, number> = {};
+      for (let k = 0; k < 50_000; k++) {
+        wideObj[`k${k}`] = 1;
+      }
+      const wideBatch = new Array<unknown>(1500).fill(wideObj);
+      const tWideStart = performance.now();
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: wideBatch,
+          },
+        })
+      );
+      const tWideElapsed = performance.now() - tWideStart;
+      expect(tWideElapsed).toBeLessThan(50);
+
+      const wrappedWideBatch = Array.from({ length: 1500 }, (_, i) => ({
+        id: `wrap-${i}`,
+        nested: wideObj,
+      }));
+      const tWrappedStart = performance.now();
+      window.dispatchEvent(
+        new CustomEvent('KXC_GRAPHQL_PROCESSED', {
+          detail: {
+            decisionsByTweetId: {},
+            authorsByScreenName: {},
+            interceptedLogs: wrappedWideBatch,
+          },
+        })
+      );
+      expect(performance.now() - tWrappedStart).toBeLessThan(50);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(appendedBatches).toHaveLength(2);
+    } finally {
+      window.removeEventListener('KXC_MAIN_COMMAND', onMainCmd);
+      fakeCtx.isInvalid = true;
+      invalidationCbs.forEach((cb) => cb());
+    }
   });
 });

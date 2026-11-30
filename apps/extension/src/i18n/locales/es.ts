@@ -92,15 +92,18 @@ export const es: ExtensionMessages = {
     manageDomainsLink: 'Gestionar dominios externos →',
     sceneModes: {
       title: 'Estrategia por contexto',
-      desc: 'Personaliza cómo se muestran las publicaciones filtradas en Para ti, Siguiendo, Respuestas o Búsqueda.',
+      desc: 'Personaliza cómo se muestran las publicaciones filtradas en Para ti, Siguiendo, Listas, Respuestas o Búsqueda.',
       allInherit: 'Todo hereda el ajuste global',
       overrideCount: (count) => `${count} personalizados`,
       resetAllBtn: 'Restablecer todo a global',
       bypassNote:
         'Omitir salta las reglas heurísticas automáticas en ese contexto, manteniendo tu lista negra local y la regla de anuncios.',
+      bookmarksNote:
+        'Guardados (/i/bookmarks) elimina solo anuncios promocionados por defecto; tus publicaciones guardadas nunca se ocultan por reglas automáticas.',
       scenes: {
         for_you: 'Cronología Para ti',
         following: 'Cronología Siguiendo',
+        lists: 'Cronología de Listas',
         reply: 'Respuestas',
         search: 'Búsqueda',
       },
@@ -111,11 +114,15 @@ export const es: ExtensionMessages = {
         bypass: 'Omitir',
       },
     },
-    exemptionsTitle: 'Exenciones de contexto',
-    exemptionsDesc: 'Respeta tus elecciones explícitas al navegar.',
+    exemptionsTitle: 'Exenciones de contexto e inteligentes',
+    exemptionsDesc:
+      'Respeta tu red social y el contexto real de conversación al navegar.',
     exemptFollowingTitle: 'Eximir cuentas que sigues',
     exemptFollowingDesc:
-      'Omite filtros heurísticos de cuenta e idioma; las palabras clave propias, lista negra local, anuncios y RTs/citas spam de desconocidos siguen aplicándose.',
+      'Omite filtros heurísticos de cuenta e idioma y protege citas con comentario sustancial (QT); RTs puros de spam, palabras propias, lista negra local y anuncios siguen aplicándose.',
+    exemptFollowersTitle: 'Proteger respuestas de tus seguidores',
+    exemptFollowersDesc:
+      'Exime a cuentas que te siguen (y lectores en tus propias publicaciones) de límites sobre elogios breves, emojis y capturas sin enlaces.',
     profileBadgeOnlyTitle: 'Solo insignias en páginas de perfil',
     profileBadgeOnlyDesc:
       'Mantiene visibles las publicaciones y muestra insignias de riesgo al visitar un perfil marcado; los perfiles limpios no cambian.',
@@ -132,7 +139,7 @@ export const es: ExtensionMessages = {
       replySpam: {
         title: 'Spam en respuestas y suplantación',
         desc: 'Filtra respuestas de puros emojis/ultracortas, imitadores del autor, respuestas duplicadas y enlaces embudo en bio',
-        note: 'Evalúa el comportamiento sin penalizar cuentas verificadas con pocos seguidores: las autorrespuestas del autor del hilo siempre están exentas; caracteres CJK cuentan con peso 2 (peso 6 ≈ 3 CJK o 6 letras); GitHub y blogs personales nunca se tratan como spam.',
+        note: 'Protege debates reales: hilos propios del autor, subrespuestas anidadas, ramas confiables (con OP/tú/seguidos), respuestas con muchos Me gusta (≥ 50), citas entrecomilladas y respuestas extensas de creadores (Linktree, lit.link, solo.to, beacons.ai) quedan exentas.',
       },
       grokFilter: {
         title: 'Control de interacción con Grok',
@@ -146,18 +153,18 @@ export const es: ExtensionMessages = {
       },
       highFrequency: {
         title: 'Publicación de alta frecuencia',
-        desc: 'Frena bots automatizados de gran volumen e inundaciones a corto plazo',
-        note: 'El promedio diario usa publicaciones totales ÷ antigüedad (mínimo 30 publicaciones). La ventana de ráfaga controla Inicio y Búsqueda sin cortar hilos largos en vista detalle.',
+        desc: 'Frena bots de gran volumen y ráfagas medidas con marcas de tiempo reales',
+        note: 'La ventana de ráfaga usa la fecha real del post (Snowflake ID / created_at) para que buscar o revisar posts antiguos nunca cause falsos positivos. El promedio diario histórico omite respuestas por defecto y excluye cuentas verificadas de Empresa/Gobierno.',
       },
       crowdBlock: {
         title: 'Bloqueo comunitario',
-        desc: 'Filtra cuentas de alto riesgo reportadas en la instantánea comunitaria',
-        note: 'Cuentas con 50k+ seguidores o de alto perfil requieren 5× el umbral; también detecta RTs y citas de desconocidos marcados hechos por cuentas que sigues.',
+        desc: 'Filtra cuentas de alto riesgo marcadas con etiquetas objetivas de spam',
+        note: 'Cuenta solo reportes objetivos (spam/estafa/NSFW/anuncio/bot), excluyendo votos subjetivos «otro». Escudo 5× desde 50k seguidores; citas con comentario sustancial de seguidos quedan protegidas mientras los RTs puros se inspeccionan.',
       },
       keywords: {
         title: 'Palabras clave personalizadas',
-        desc: 'Coincide en texto, biografía, nombre/@usuario y URLs expandidas',
-        note: 'Controla el interruptor principal de tus palabras clave propias. Los paquetes públicos se gestionan por separado en Palabras clave.',
+        desc: 'Coincide en texto, biografía, nombre/@usuario y URLs expandidas (con excepciones)',
+        note: 'Controla el interruptor principal de tus palabras propias (cada regla admite palabras excluidas opcionales). Los paquetes públicos se gestionan aparte en Palabras clave.',
       },
       domainFilter: {
         title: 'Filtro de dominios externos',
@@ -172,12 +179,12 @@ export const es: ExtensionMessages = {
       accountQuality: {
         title: 'Calidad de la cuenta',
         desc: 'Filtra cuentas desechables recién creadas, bots sin avatar en respuestas y ratios anómalos',
-        note: 'La antigüedad aplica bajo 500 seguidores; avatar por defecto en respuestas bajo 200 seguidores; el ratio seguidos/seguidores aplica bajo 1.000 seguidores.',
+        note: 'La antigüedad aplica bajo 500 seguidores (cuentas de Empresa/Gobierno exentas); avatar por defecto en respuestas bajo 200 seguidores; el ratio seguidos/seguidores aplica bajo 1.000 seguidores.',
       },
       languageFilter: {
         title: 'Filtro de idioma',
         desc: 'Conserva solo los idiomas que lees o bloquea spam en idiomas específicos',
-        note: 'Usa la etiqueta nativa de idioma de X; publicaciones de solo multimedia, emojis o textos cortos sin etiqueta siempre pasan. Cambiar la intensidad conserva tus idiomas.',
+        note: 'Usa la etiqueta nativa de X más corrección local de escritura CJK (textos en chino sin kana mal etiquetados como japonés pasan cuando el chino está permitido); multimedia y emojis pasan siempre.',
       },
       hidePromotedAds: {
         title: 'Ocultar anuncios promocionados',
@@ -194,9 +201,17 @@ export const es: ExtensionMessages = {
         title: 'Máx. seguidores para revisar bio',
         unit: 'seguidores',
       },
-      maxDailyTweets: { title: 'Máx. publicaciones diarias', unit: '/ día' },
+      maxDailyTweets: { title: 'Máx. media histórica diaria', unit: '/ día' },
+      dailyAverageMaxFollowers: {
+        title: 'Máx. seguidores para media diaria (0 = todos)',
+        unit: 'seguidores',
+      },
       slidingWindowHours: { title: 'Duración de ventana ráfaga', unit: 'horas' },
       slidingWindowMaxTweets: { title: 'Máx. publicaciones en ventana', unit: 'posts' },
+      maxTopLevelRepliesPerAuthor: {
+        title: 'Máx. respuestas directas por autor en hilo (0 = desact.)',
+        unit: 'respuestas',
+      },
       minBlockCount: { title: 'Umbral de reportes comunitarios', unit: 'reportes' },
       maxHashtags: { title: 'Máx. #Hashtags', unit: 'tags' },
       maxCashtags: { title: 'Máx. $Cashtags', unit: 'tags' },
@@ -228,7 +243,11 @@ export const es: ExtensionMessages = {
       blockCommentGiveaway:
         'Bloquear cebos de «Comenta para MD» y sorteos de RT+Seguir',
       blockFollowBack: 'Bloquear cadenas de «sígueme y te sigo» (F4F)',
-      slidingWindowEnabled: 'Detectar también inundaciones por ráfaga corta',
+      dailyAverageEnabled: 'Activar comprobación de media diaria histórica',
+      dailyAverageExemptReplies:
+        'Eximir respuestas de la comprobación de media diaria histórica',
+      slidingWindowEnabled:
+        'Detectar también ráfagas por marca de tiempo real',
       blockDefaultAvatarInReplies:
         'Filtrar cuentas con avatar predeterminado y pocos seguidores en respuestas',
     },
@@ -257,6 +276,13 @@ export const es: ExtensionMessages = {
             ? ` · > ${maxWindow} posts en ${hours}h`
             : ' · Ráfaga desactivada'
         }`,
+      highFreqDaily: (daily) => `Media diaria > ${daily}`,
+      highFreqDailyFollowers: (followers) => `< ${followers} seg.`,
+      highFreqReplyExempt: 'Respuestas exentas de media diaria',
+      highFreqWindow: (hours, maxWindow) =>
+        `> ${maxWindow} posts en ${hours}h`,
+      highFreqTopLevelReplies: (count) =>
+        `≤ ${count} resp. directas / hilo`,
       crowdBlock: (min) =>
         `Reportes ≥ ${min} · Escudo 5× para cuentas con 50k+ seguidores`,
       keywordsLocalOn: (count) => `Propias activas (${count})`,
@@ -277,6 +303,49 @@ export const es: ExtensionMessages = {
         } · Multimedia/emoji pasan`,
       hideAds: 'Oculta anuncios limpiamente sin huecos ni entradas en el registro',
     },
+    sandbox: {
+      title: 'Banco de pruebas de reglas (Dry-Run)',
+      desc: 'Pega un texto de muestra y activa señales de contexto para previsualizar coincidencias o exenciones localmente en < 1 ms (sin red ni registros).',
+      resetBtn: 'Restablecer muestra',
+      sampleTextLabel: 'Texto de publicación o respuesta de prueba',
+      sampleTextPlaceholder:
+        'Pega una publicación, respuesta o URL para probar tus reglas actuales…',
+      quotedTextLabel: 'Texto de la publicación citada',
+      quotedTextPlaceholder: 'Texto del post citado (p. ej. spam o promoción)…',
+      sceneLabel: 'Contexto',
+      scenes: {
+        for_you: 'Cronología Para ti',
+        following: 'Cronología Siguiendo',
+        lists: 'Cronología de Listas',
+        reply: 'Respuestas',
+        search: 'Búsqueda',
+        profile: 'Perfil',
+        bookmarks: 'Guardados',
+      },
+      followersLabel: 'Seguidores del autor',
+      likesLabel: 'Me gusta',
+      dailyRateLabel: 'Media histórica / día',
+      bioLabel: 'Bio / enlace del autor (opcional)',
+      bioPlaceholder: 'p. ej. https://linktr.ee/creator o t.me/+abc',
+      togglesLabel: 'Señales de relación y contexto',
+      toggleFollowing: 'Lo sigues',
+      toggleFollowedBy: 'Te sigue',
+      toggleNestedReply: 'Subrespuesta anidada',
+      toggleTrustedThread: 'Hilo confiable',
+      toggleSelfThread: 'Hilo propio del autor',
+      toggleOwnPost: 'En tu propio post',
+      toggleQuoteTweet: 'Post citado (QT)',
+      emptyPrompt:
+        'Introduce texto de prueba, enlace de bio o cita arriba para ver la decisión al instante.',
+      pausedHint: 'El interruptor general de filtrado está en pausa.',
+      statusAllow: 'Permitido · Pasa las reglas actuales',
+      statusBadgeOnly: 'Permitido · Solo insignia en perfil',
+      statusBlocked: (actionLabel) => `Se filtraría (${actionLabel})`,
+      matchedRuleLabel: 'Regla aplicada',
+      jumpToRuleBtn: 'Ir a la regla',
+      exemptionsHeading: 'Protecciones y exenciones activas',
+      suspectedHeading: 'Señales de revisión',
+    },
   },
   quick: {
     pausedBanner: 'Filtrado en pausa; las nuevas publicaciones aparecen sin filtrar.',
@@ -293,6 +362,7 @@ export const es: ExtensionMessages = {
     crowdMinLabel: 'Umbral comunitario',
     crowdMinUnit: 'reportes',
     exemptFollowing: 'Eximir cuentas que sigues',
+    exemptFollowers: 'Proteger respuestas de seguidores',
     quickKeywordHeading: 'Silenciar palabra rápida',
     manageKeywords: 'Gestionar',
     quickKeywordAria: 'Palabra clave rápida',
@@ -379,6 +449,8 @@ export const es: ExtensionMessages = {
       url: 'URL',
     },
     onlyRepliesPill: 'Solo respuestas',
+    excludeWordsPill: (count) => `${count} excluidas`,
+    excludeWordsTooltip: (words) => `Se omite si contiene: ${words}`,
     enableItemAria: (pattern) => `Alternar palabra ${pattern}`,
     editItemAria: (pattern) => `Editar ${pattern}`,
     deleteItemAria: (pattern) => `Eliminar ${pattern}`,
@@ -423,6 +495,14 @@ export const es: ExtensionMessages = {
       exemptDesc: 'Omite esta palabra si el autor alcanza la cifra de seguidores.',
       exemptThresholdLabel: 'Umbral de seguidores exentos',
       exemptPositiveError: 'Introduce un entero positivo para la exención',
+      excludeWordsLabel: 'Palabras excluidas / excepciones (opcional)',
+      excludeWordsHelp:
+        'Separa con comas o saltos de línea. Si el ámbito contiene alguna excepción, esta regla se omite.',
+      excludeWordsPlaceholder: 'p. ej. tutorial, desmentido, oficial',
+      excludeWordsMaxCountError: (count) =>
+        `Introduce como máximo ${count} palabras de excepción`,
+      excludeWordsMaxLenError: (count) =>
+        `Cada palabra de excepción puede tener hasta ${count} caracteres`,
       noteLabel: 'Nota (opcional)',
       notePlaceholder: 'Qué filtra esta regla',
       enableItemTitle: 'Activar esta palabra clave',
@@ -716,7 +796,16 @@ export const es: ExtensionMessages = {
       reply: 'Respuestas',
       search: 'Búsqueda',
       profile: 'Perfil',
+      bookmarks: 'Guardados',
     },
+    suspectedFilterLabel: 'Posibles falsos positivos',
+    suspectedFilterTooltip:
+      'Muestra entradas bloqueadas con señales de muchos seguidores, respuesta de seguidor, muchos Me gusta, cita comentada o hilo confiable',
+    suspectedSignalsHeading: 'Señales de revisión (conviene verificar)',
+    suspectedBadgeFallback: 'Conviene revisar',
+    emptySuspectedTitle: 'Sin posibles falsos positivos',
+    emptySuspectedDesc:
+      'Ninguna entrada guardada presenta señales de muchos seguidores, respuesta de seguidor, muchos Me gusta o cita comentada.',
     blockedFromLogReason: (ruleLabel) => `Bloqueado desde el registro (${ruleLabel})`,
     addedWhiteNotice: (account) =>
       `@${account} añadido a permitidos. Recarga X para restaurar publicaciones ocultas.`,
@@ -921,6 +1010,7 @@ export const es: ExtensionMessages = {
         enabled: 'Filtrado activo',
         interceptionMode: 'Modo de vista',
         exemptFollowing: 'Eximir seguidos',
+        exemptFollowers: 'Proteger respuestas de seguidores',
         profileSceneBadgeOnly: 'Solo insignias en perfil',
         syncNativeXBlock: 'Sincronizar bloqueo X',
         enableCrowdReport: 'Compartir con comunidad',

@@ -1,0 +1,546 @@
+import { useMemo, useState } from 'react';
+import { ArrowUpRight, FlaskConical, RotateCcw } from 'lucide-react';
+import {
+  createDefaultCrowdSnapshot,
+  evaluateDryRun,
+  getSuspectedSignalLabels,
+  type CrowdBlockSnapshot,
+  type DryRunInput,
+  type FilterConfig,
+  type FilterRulesConfig,
+  type TimelineFeed,
+  type TweetScene,
+} from '@keepxclean/shared';
+import { resolveAdjustRuleTarget } from '../../content/ContentApp';
+import { useI18n } from '../../i18n';
+import { Banner, Button, Field, Panel, Pill } from '../../ui/components';
+
+export type SandboxSceneOption =
+  | 'for_you'
+  | 'following'
+  | 'lists'
+  | 'reply'
+  | 'search'
+  | 'profile'
+  | 'bookmarks';
+
+const SANDBOX_SCENE_KEYS: readonly SandboxSceneOption[] = [
+  'for_you',
+  'following',
+  'lists',
+  'reply',
+  'search',
+  'profile',
+  'bookmarks',
+] as const;
+
+const DEFAULT_FOLLOWERS = '120';
+const DEFAULT_LIKES = '0';
+const DEFAULT_DAILY_RATE = '5';
+
+function mapSceneOption(option: SandboxSceneOption): {
+  scene: TweetScene;
+  timelineFeed?: TimelineFeed;
+} {
+  switch (option) {
+    case 'for_you':
+      return { scene: 'timeline', timelineFeed: 'for_you' };
+    case 'following':
+      return { scene: 'timeline', timelineFeed: 'following' };
+    case 'lists':
+      return { scene: 'timeline', timelineFeed: 'lists' };
+    case 'reply':
+      return { scene: 'reply' };
+    case 'search':
+      return { scene: 'search' };
+    case 'profile':
+      return { scene: 'profile' };
+    case 'bookmarks':
+      return { scene: 'bookmarks' };
+  }
+}
+
+function parseNonNegNumber(raw: string, fallback: number): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
+export function RulesDryRunSandbox({
+  config,
+  snapshot = createDefaultCrowdSnapshot(),
+  onJumpToRule,
+}: {
+  config: FilterConfig;
+  snapshot?: CrowdBlockSnapshot;
+  onJumpToRule: (ruleKey: keyof FilterRulesConfig) => void;
+}) {
+  const { m, locale } = useI18n();
+  const s = m.rules.sandbox;
+  const signalLabels = getSuspectedSignalLabels(locale);
+
+  const [sampleText, setSampleText] = useState('');
+  const [sceneOption, setSceneOption] = useState<SandboxSceneOption>('for_you');
+  const [followers, setFollowers] = useState(DEFAULT_FOLLOWERS);
+  const [likes, setLikes] = useState(DEFAULT_LIKES);
+  const [dailyRate, setDailyRate] = useState(DEFAULT_DAILY_RATE);
+  const [bio, setBio] = useState('');
+  const [quotedText, setQuotedText] = useState('');
+
+  const [following, setFollowing] = useState(false);
+  const [followedBy, setFollowedBy] = useState(false);
+  const [nestedReply, setNestedReply] = useState(false);
+  const [trustedThread, setTrustedThread] = useState(false);
+  const [selfThread, setSelfThread] = useState(false);
+  const [ownPost, setOwnPost] = useState(false);
+  const [quoteTweet, setQuoteTweet] = useState(false);
+
+  const isDirty =
+    sampleText !== '' ||
+    sceneOption !== 'for_you' ||
+    followers !== DEFAULT_FOLLOWERS ||
+    likes !== DEFAULT_LIKES ||
+    dailyRate !== DEFAULT_DAILY_RATE ||
+    bio !== '' ||
+    quotedText !== '' ||
+    following ||
+    followedBy ||
+    nestedReply ||
+    trustedThread ||
+    selfThread ||
+    ownPost ||
+    quoteTweet;
+
+  function resetAll() {
+    setSampleText('');
+    setSceneOption('for_you');
+    setFollowers(DEFAULT_FOLLOWERS);
+    setLikes(DEFAULT_LIKES);
+    setDailyRate(DEFAULT_DAILY_RATE);
+    setBio('');
+    setQuotedText('');
+    setFollowing(false);
+    setFollowedBy(false);
+    setNestedReply(false);
+    setTrustedThread(false);
+    setSelfThread(false);
+    setOwnPost(false);
+    setQuoteTweet(false);
+  }
+
+  const hasContent =
+    sampleText.trim().length > 0 ||
+    bio.trim().length > 0 ||
+    (quoteTweet && quotedText.trim().length > 0);
+
+  const dryRunResult = useMemo(() => {
+    if (!hasContent) return null;
+    const { scene, timelineFeed } = mapSceneOption(sceneOption);
+    const parsedFollowers = Math.floor(parseNonNegNumber(followers, 120));
+    const parsedLikes = Math.floor(parseNonNegNumber(likes, 0));
+    const parsedDailyRate = parseNonNegNumber(dailyRate, 5);
+    const input: DryRunInput = {
+      text: sampleText,
+      scene,
+      ...(timelineFeed ? { timelineFeed } : {}),
+      isReply:
+        scene === 'reply' ||
+        nestedReply ||
+        trustedThread ||
+        selfThread ||
+        ownPost,
+      followersCount: parsedFollowers,
+      favoriteCount: parsedLikes,
+      dailyTweetRate: parsedDailyRate,
+      statusesCount: Math.max(200, Math.ceil(parsedDailyRate * 60)),
+      authorBio: bio,
+      following,
+      followedBy,
+      isNestedReply: nestedReply,
+      conversationTrusted: trustedThread,
+      isSelfThread: selfThread,
+      isOwnFocalPost: ownPost,
+      ...(quoteTweet
+        ? {
+            quotedText,
+            quotedAuthor: {
+              restId: '999000111',
+              screenName: 'quoted_account',
+              name: 'Quoted Account',
+              followersCount: 80,
+            },
+          }
+        : {}),
+    };
+    return evaluateDryRun(input, config, snapshot);
+  }, [
+    hasContent,
+    sceneOption,
+    followers,
+    likes,
+    dailyRate,
+    sampleText,
+    bio,
+    following,
+    followedBy,
+    nestedReply,
+    trustedThread,
+    selfThread,
+    ownPost,
+    quoteTweet,
+    quotedText,
+    config,
+    snapshot,
+  ]);
+
+  const adjustDest = useMemo(
+    () =>
+      dryRunResult?.decision.blocked
+        ? resolveAdjustRuleTarget(dryRunResult.decision)
+        : null,
+    [dryRunResult]
+  );
+
+  const toggleItems = [
+    {
+      id: 'following',
+      label: s.toggleFollowing,
+      active: following,
+      onToggle: () => setFollowing((v) => !v),
+    },
+    {
+      id: 'followedBy',
+      label: s.toggleFollowedBy,
+      active: followedBy,
+      onToggle: () => {
+        setFollowedBy((prev) => {
+          const next = !prev;
+          if (next && sceneOption === 'for_you') setSceneOption('reply');
+          return next;
+        });
+      },
+    },
+    {
+      id: 'nestedReply',
+      label: s.toggleNestedReply,
+      active: nestedReply,
+      onToggle: () => {
+        setNestedReply((prev) => {
+          const next = !prev;
+          if (next && sceneOption !== 'reply') setSceneOption('reply');
+          return next;
+        });
+      },
+    },
+    {
+      id: 'trustedThread',
+      label: s.toggleTrustedThread,
+      active: trustedThread,
+      onToggle: () => {
+        setTrustedThread((prev) => {
+          const next = !prev;
+          if (next && sceneOption !== 'reply') setSceneOption('reply');
+          return next;
+        });
+      },
+    },
+    {
+      id: 'selfThread',
+      label: s.toggleSelfThread,
+      active: selfThread,
+      onToggle: () => {
+        setSelfThread((prev) => {
+          const next = !prev;
+          if (next && sceneOption !== 'reply') setSceneOption('reply');
+          return next;
+        });
+      },
+    },
+    {
+      id: 'ownPost',
+      label: s.toggleOwnPost,
+      active: ownPost,
+      onToggle: () => {
+        setOwnPost((prev) => {
+          const next = !prev;
+          if (next && sceneOption !== 'reply') setSceneOption('reply');
+          return next;
+        });
+      },
+    },
+    {
+      id: 'quoteTweet',
+      label: s.toggleQuoteTweet,
+      active: quoteTweet,
+      onToggle: () => setQuoteTweet((v) => !v),
+    },
+  ];
+
+  return (
+    <Panel
+      data-kxc-sandbox="true"
+      data-kxc-dry-run="true"
+      title={s.title}
+      description={s.desc}
+      action={
+        isDirty ? (
+          <Button variant="ghost sm" onClick={resetAll}>
+            <RotateCcw size={13} />
+            {s.resetBtn}
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="sandbox-stack">
+        <Field label={s.sampleTextLabel}>
+          <textarea
+            className="input sandbox-textarea"
+            rows={3}
+            data-kxc-sandbox-text="true"
+            aria-label={s.sampleTextLabel}
+            placeholder={s.sampleTextPlaceholder}
+            value={sampleText}
+            onChange={(e) => setSampleText(e.target.value)}
+          />
+        </Field>
+
+        {quoteTweet && (
+          <Field label={s.quotedTextLabel}>
+            <input
+              className="input"
+              data-kxc-sandbox-quoted="true"
+              aria-label={s.quotedTextLabel}
+              placeholder={s.quotedTextPlaceholder}
+              value={quotedText}
+              onChange={(e) => setQuotedText(e.target.value)}
+            />
+          </Field>
+        )}
+
+        <div className="sandbox-controls-grid">
+          <Field label={s.sceneLabel}>
+            <select
+              data-kxc-sandbox-scene="true"
+              aria-label={s.sceneLabel}
+              value={sceneOption}
+              onChange={(e) =>
+                setSceneOption(e.target.value as SandboxSceneOption)
+              }
+            >
+              {SANDBOX_SCENE_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {s.scenes[key]}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label={s.followersLabel}>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step={50}
+              aria-label={s.followersLabel}
+              value={followers}
+              onChange={(e) => setFollowers(e.target.value)}
+            />
+          </Field>
+
+          <Field label={s.likesLabel}>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step={5}
+              aria-label={s.likesLabel}
+              value={likes}
+              onChange={(e) => setLikes(e.target.value)}
+            />
+          </Field>
+
+          <Field label={s.dailyRateLabel}>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step={5}
+              aria-label={s.dailyRateLabel}
+              value={dailyRate}
+              onChange={(e) => setDailyRate(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <Field label={s.bioLabel}>
+          <input
+            className="input"
+            data-kxc-sandbox-bio="true"
+            aria-label={s.bioLabel}
+            placeholder={s.bioPlaceholder}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+          />
+        </Field>
+
+        <div className="stack-sm">
+          <span className="field-label" style={{ marginBottom: 0 }}>
+            {s.togglesLabel}
+          </span>
+          <div className="lang-grid" role="group" aria-label={s.togglesLabel}>
+            {toggleItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="lang-chip"
+                data-kxc-sandbox-toggle={item.id}
+                aria-pressed={item.active}
+                onClick={item.onToggle}
+              >
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          className="sandbox-result"
+          data-kxc-sandbox-result="true"
+          data-status={
+            !dryRunResult
+              ? 'empty'
+              : dryRunResult.decision.blocked
+                ? 'blocked'
+                : 'allow'
+          }
+        >
+          {!dryRunResult ? (
+            <div className="row muted small" style={{ gap: 8 }}>
+              <FlaskConical size={15} />
+              <span>{s.emptyPrompt}</span>
+            </div>
+          ) : (
+            <div className="stack-sm" style={{ gap: 10 }}>
+              {!config.enabled && (
+                <Banner kind="warning">{s.pausedHint}</Banner>
+              )}
+
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  {dryRunResult.decision.blocked ? (
+                    <Pill kind="danger">
+                      {s.statusBlocked(
+                        dryRunResult.decision.action === 'strip'
+                          ? m.presets.modeStrip
+                          : m.presets.modeCollapse
+                      )}
+                    </Pill>
+                  ) : dryRunResult.decision.action === 'badge_only' ? (
+                    <Pill kind="warning">{s.statusBadgeOnly}</Pill>
+                  ) : (
+                    <Pill>{s.statusAllow}</Pill>
+                  )}
+
+                  {dryRunResult.decision.ruleId && (
+                    <Pill kind="neutral">
+                      {Object.prototype.hasOwnProperty.call(
+                        m.history.ruleLabels,
+                        dryRunResult.decision.ruleId
+                      )
+                        ? m.history.ruleLabels[dryRunResult.decision.ruleId]
+                        : dryRunResult.decision.ruleId}
+                    </Pill>
+                  )}
+                </div>
+
+                {adjustDest && (
+                  <div>
+                    {adjustDest.page === 'rules' &&
+                    adjustDest.query?.focus ? (
+                      <Button
+                        variant="ghost sm"
+                        onClick={() =>
+                          onJumpToRule(
+                            adjustDest.query!.focus as keyof FilterRulesConfig
+                          )
+                        }
+                      >
+                        {s.jumpToRuleBtn}
+                      </Button>
+                    ) : (
+                      <a
+                        className="btn ghost sm"
+                        href={`#/${adjustDest.page}${
+                          adjustDest.query
+                            ? `?${new URLSearchParams(adjustDest.query).toString()}`
+                            : ''
+                        }`}
+                      >
+                        {s.jumpToRuleBtn} <ArrowUpRight size={13} />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {dryRunResult.decision.reasonText && (
+                <p className="small" style={{ margin: 0, fontWeight: 550 }}>
+                  {s.matchedRuleLabel}: {dryRunResult.decision.reasonText}
+                </p>
+              )}
+
+              {dryRunResult.decision.action === 'badge_only' &&
+                dryRunResult.decision.riskBadges.length > 0 && (
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {dryRunResult.decision.riskBadges.map((badge) => (
+                      <Pill kind="warning" key={badge}>
+                        {badge}
+                      </Pill>
+                    ))}
+                  </div>
+                )}
+
+              {dryRunResult.exemptionDescriptions.length > 0 && (
+                <div className="stack-sm" style={{ gap: 6 }}>
+                  <span className="small muted">{s.exemptionsHeading}</span>
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {dryRunResult.exemptionDescriptions.map((desc, idx) => (
+                      <Pill
+                        key={dryRunResult.activeExemptions[idx] ?? idx}
+                        data-kxc-sandbox-exemption={
+                          dryRunResult.activeExemptions[idx]
+                        }
+                      >
+                        {desc}
+                      </Pill>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {dryRunResult.decision.suspectedSignals &&
+                dryRunResult.decision.suspectedSignals.length > 0 && (
+                  <div className="stack-sm" style={{ gap: 6 }}>
+                    <span className="small muted">{s.suspectedHeading}</span>
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      {dryRunResult.decision.suspectedSignals.map((sig) => (
+                        <Pill kind="warning" key={sig}>
+                          {Object.prototype.hasOwnProperty.call(
+                            signalLabels,
+                            sig
+                          )
+                            ? signalLabels[sig]
+                            : sig}
+                        </Pill>
+                      ))}
+                    </div>
+                  </div>
+                )}
+            </div>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+}

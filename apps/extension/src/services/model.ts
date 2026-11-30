@@ -69,9 +69,11 @@ export type SyncedConfigFields = Pick<
   FilterConfig,
   | 'enabled'
   | 'preset'
+  | 'presetVersion'
   | 'interceptionMode'
   | 'sceneModes'
   | 'exemptFollowing'
+  | 'exemptFollowers'
   | 'profileSceneBadgeOnly'
   | 'locale'
   | 'theme'
@@ -171,9 +173,11 @@ export type ConfigPatch = Partial<
     | 'locale'
     | 'theme'
     | 'enabled'
+    | 'presetVersion'
     | 'interceptionMode'
     | 'sceneModes'
     | 'exemptFollowing'
+    | 'exemptFollowers'
     | 'profileSceneBadgeOnly'
     | 'syncNativeXBlock'
     | 'enableCrowdReport'
@@ -198,9 +202,9 @@ export type Command =
   | { type: 'config.reset'; expected: string }
   | { type: 'config.recover'; expected: string }
   | { type: 'keyword.save'; item: KeywordRuleItem; expected?: string }
-  | { type: 'keyword.delete'; id: string; expected: string }
+  | { type: 'keyword.delete'; id: string; expected?: string }
   | { type: 'domain.save'; item: DomainRuleItem; expected?: string }
-  | { type: 'domain.delete'; id: string; expected: string }
+  | { type: 'domain.delete'; id: string; expected?: string }
   | { type: 'cloudKeyword.toggle'; id: string; enabled: boolean }
   | {
       type: 'cloudKeyword.customize';

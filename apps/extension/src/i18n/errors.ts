@@ -24,6 +24,8 @@ export interface V2ErrorMessages {
   cloudSyncInvalidStrategy: string;
   cloudSyncUnavailable: string;
   cloudSyncFailed: (detail: string) => string;
+  tooManyExcludeWords: (count: number) => string;
+  invalidExcludeWord: string;
 }
 
 export type ErrorMessages = ExtensionMessages['errors'] & V2ErrorMessages;
@@ -167,6 +169,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncUnavailable:
       'Browser cross-device sync storage is unavailable in this environment',
     cloudSyncFailed: (detail) => `Cross-device sync failed: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `Exclude words cannot exceed ${count} items per keyword`,
+    invalidExcludeWord:
+      'Exclude word must be 1–200 characters without control characters',
   },
   'zh-CN': {
     contextInvalidated: '扩展刚刚已更新，请刷新当前 X 页面后继续使用',
@@ -271,6 +277,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncInvalidStrategy: '无效的同步冲突处理方式',
     cloudSyncUnavailable: '当前浏览器环境不支持跨设备同步存储',
     cloudSyncFailed: (detail) => `跨设备同步失败：${detail}`,
+    tooManyExcludeWords: (count) => `单条关键词的排除词最多支持 ${count} 个`,
+    invalidExcludeWord: '排除词长度须为 1–200 个字符且不能包含控制字符',
   },
   'zh-TW': {
     contextInvalidated: '擴充功能剛剛已更新，請重新整理目前 X 頁面後繼續使用',
@@ -375,6 +383,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncInvalidStrategy: '無效的同步衝突處理方式',
     cloudSyncUnavailable: '目前瀏覽器環境不支援跨裝置同步儲存',
     cloudSyncFailed: (detail) => `跨裝置同步失敗：${detail}`,
+    tooManyExcludeWords: (count) => `單條關鍵字的排除詞最多支援 ${count} 個`,
+    invalidExcludeWord: '排除詞長度須為 1–200 個字元且不能包含控制字元',
   },
   ja: {
     contextInvalidated:
@@ -511,6 +521,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncUnavailable:
       'このブラウザ環境ではデバイス間同期ストレージを利用できません',
     cloudSyncFailed: (detail) => `デバイス間同期に失敗しました：${detail}`,
+    tooManyExcludeWords: (count) =>
+      `除外語は 1 件あたり最大 ${count} 個まで設定できます`,
+    invalidExcludeWord:
+      '除外語は制御文字を含まない 1〜200 文字で入力してください',
   },
   ko: {
     contextInvalidated:
@@ -647,6 +661,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncUnavailable:
       '현재 브라우저 환경에서는 기기 간 동기화 저장소를 사용할 수 없습니다',
     cloudSyncFailed: (detail) => `기기 간 동기화 실패: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `제외어는 키워드당 최대 ${count}개까지 입력할 수 있습니다`,
+    invalidExcludeWord:
+      '제외어는 제어 문자를 제외한 1~200자 이내여야 합니다',
   },
   es: {
     contextInvalidated:
@@ -788,6 +806,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       'El almacenamiento de sincronización del navegador no está disponible en este entorno',
     cloudSyncFailed: (detail) =>
       `Error en la sincronización entre dispositivos: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `Las palabras excluidas no pueden superar ${count} elementos por regla`,
+    invalidExcludeWord:
+      'Cada palabra excluida debe tener entre 1 y 200 caracteres sin caracteres de control',
   },
   pt: {
     contextInvalidated:
@@ -929,6 +951,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       'O armazenamento de sincronização do navegador não está disponível neste ambiente',
     cloudSyncFailed: (detail) =>
       `Falha na sincronização entre dispositivos: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `As palavras de exceção não podem exceder ${count} itens por regra`,
+    invalidExcludeWord:
+      'Cada palavra de exceção deve ter de 1 a 200 caracteres sem caracteres de controle',
   },
   fr: {
     contextInvalidated:
@@ -1069,6 +1095,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       'Le stockage de synchronisation du navigateur est indisponible dans cet environnement',
     cloudSyncFailed: (detail) =>
       `Échec de la synchronisation entre appareils : ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `Les mots exclus ne peuvent pas dépasser ${count} éléments par règle`,
+    invalidExcludeWord:
+      'Chaque mot exclu doit contenir de 1 à 200 caractères sans caractères de contrôle',
   },
   de: {
     contextInvalidated:
@@ -1209,6 +1239,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       'Browser-Synchronisierungsspeicher ist in dieser Umgebung nicht verfügbar',
     cloudSyncFailed: (detail) =>
       `Geräte-Synchronisierung fehlgeschlagen: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `Maximal ${count} Ausnahmewörter pro Wortfilter erlaubt`,
+    invalidExcludeWord:
+      'Ausnahmewort muss 1–200 Zeichen lang sein und darf keine Steuerzeichen enthalten',
   },
   ru: {
     contextInvalidated:
@@ -1347,6 +1381,10 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       'Синхронизируемое хранилище браузера недоступно в этой среде',
     cloudSyncFailed: (detail) =>
       `Ошибка синхронизации между устройствами: ${detail}`,
+    tooManyExcludeWords: (count) =>
+      `Максимум ${count} слов-исключений на одно правило`,
+    invalidExcludeWord:
+      'Слово-исключение должно содержать от 1 до 200 символов без управляющих знаков',
   },
 };
 

@@ -2,14 +2,14 @@ A free, open-source browser extension for a cleaner X (Twitter) timeline, search
 
 FEATURES
 
-• Make room for better posts.
-Filter spam replies, same-thread copy-paste duplicates, impersonators and promoted ads. Protect official @grok replies by default, optionally filter short @grok summons, and configure For You vs. Following scene modes.
+• Make room for better posts — without collateral false positives.
+Filter spam replies, same-thread copy-paste duplicates, impersonators and promoted ads while protecting real multi-turn thread discussions, author self-threads, substantive Quote Tweets, saved Bookmarks, and official @grok / institutional accounts. Configure For You, Following, Lists, Replies and Search scene modes independently.
 
 • Your feed. Your rules.
-10-language public keyword packs (45 built-in rules), structured external-link domain filtering, custom keywords and regex, plus offline shareable .kxc-pack.json rule packs.
+10-language public keyword packs (45 built-in rules), structured external-link domain filtering, custom keywords with plain-text exclude words and regex, real-timestamp Snowflake sliding windows, plus offline shareable .kxc-pack.json rule packs.
 
 • Clean up without losing context.
-Collapse unwanted posts, inspect the reason, jump straight to adjust the matched rule or disable a specific item in one click, and view per-rule stats with local Battle Report PNG export.
+Collapse unwanted posts, inspect the reason, jump straight to adjust the matched rule or disable a specific item in one click, test rules locally in < 1 ms in the Dry-Run Sandbox, review suspected false positives in History, and export a local Battle Report PNG.
 
 • Keep the people you trust.
 Manage block and allow lists by permanent account ID. Import your existing X blocklist directly from the quick-start card or Accounts page.

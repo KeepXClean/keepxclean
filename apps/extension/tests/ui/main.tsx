@@ -124,13 +124,22 @@ const logs: InterceptionLogEntry[] =
           ] as const
         )[i % 4],
         reasonText: [
-          '历史日均 95 条，超过当前门槛',
+          '历史日均 180 条，超过当前门槛',
           '评论区极短灌水回复',
           '疑似高仿原推主 (@sample_author)',
           '口令引流 / 诱导转赞评',
         ][i % 4],
         timestamp: Date.now() - i * 600000,
         evidence: [{ label: '数据类型', value: '脱敏测试样本' }],
+        ...(i === 1
+          ? {
+              suspectedFalsePositive: true,
+              suspectedSignals: [
+                'high_followers' as const,
+                'follower_reply' as const,
+              ],
+            }
+          : {}),
       }));
 const recentDates = trailingLocalDates(7);
 const seededDailyHistory =
@@ -151,14 +160,17 @@ const cloudSyncSeed =
           version: 1 as const,
           enabled: true,
           preset: 'strict' as const,
+          presetVersion: 3,
           interceptionMode: 'strip' as const,
           sceneModes: {
             for_you: 'strip' as const,
             following: 'inherit' as const,
+            lists: 'inherit' as const,
             reply: 'collapse' as const,
             search: 'inherit' as const,
           },
           exemptFollowing: true,
+          exemptFollowers: true,
           profileSceneBadgeOnly: true,
           locale: 'en' as const,
           theme: 'light' as const,
@@ -321,7 +333,7 @@ Object.defineProperty(window, 'chrome', {
     runtime: {
       id: 'kxc-ui-test',
       getURL: (path: string) => `/${path}`,
-      getManifest: () => ({ version: '0.2.0' }),
+      getManifest: () => ({ version: '0.3.0' }),
       async sendMessage(message: { action: Command }) {
         try {
           const data = await dispatch(message.action);
@@ -513,7 +525,7 @@ if (surface === 'x') {
           createdAt: '',
           accountAgeDays: 365,
           statusesCount: 100,
-          dailyTweetRate: i === 2 ? 85 : 1,
+          dailyTweetRate: i === 2 ? 180 : 1,
           followersCount: 1000,
           friendsCount: 100,
           followRatio: 0.1,

@@ -18,11 +18,21 @@ export type UIThemeSetting = 'light' | 'dark' | 'system';
 
 export type InterceptionMode = 'strip' | 'collapse';
 
-export type TweetScene = 'timeline' | 'reply' | 'search' | 'profile';
+export type TweetScene =
+  | 'timeline'
+  | 'reply'
+  | 'search'
+  | 'profile'
+  | 'bookmarks';
 
-export type TimelineFeed = 'for_you' | 'following';
+export type TimelineFeed = 'for_you' | 'following' | 'lists';
 
-export type SceneModeKey = 'for_you' | 'following' | 'reply' | 'search';
+export type SceneModeKey =
+  | 'for_you'
+  | 'following'
+  | 'lists'
+  | 'reply'
+  | 'search';
 
 export type SceneModeOverride = 'inherit' | 'collapse' | 'strip' | 'bypass';
 
@@ -31,6 +41,13 @@ export type KeywordMatchScope = 'text' | 'bio' | 'name' | 'url';
 export type LanguageFilterMode = 'allow' | 'block';
 
 export type BlockReasonTag = 'spam' | 'nsfw' | 'scam' | 'ad' | 'bot' | 'other';
+
+export type SuspectedFalsePositiveSignal =
+  | 'high_followers'
+  | 'follower_reply'
+  | 'high_likes'
+  | 'quote_comment'
+  | 'trusted_context';
 
 export type CloudKeywordLangGroup =
   | 'universal'
@@ -89,6 +106,10 @@ export interface KeywordRuleItem {
    * (prevents accidentally blocking normal discussions by established creators)
    */
   maxFollowersExempt?: number;
+  /**
+   * Optional: Case-insensitive exception substrings that suppress a match in the same scope
+   */
+  excludeWords?: string[];
   langGroup?: CloudKeywordLangGroup;
   packCategory?: string;
   note?: string;
@@ -159,15 +180,9 @@ export interface FilterRulesConfig {
     blockFollowBack: boolean;
   };
   /**
-   * 3. 高频发内容账号拦截 (Historical daily avg + Short-term sliding window)
+   * 3. 高频发内容账号拦截 (Dual-track: configurable historical daily avg + real-timestamp sliding window + per-thread top-level reply cap)
    */
-  highFrequency: {
-    enabled: boolean;
-    maxDailyTweets: number;
-    slidingWindowEnabled: boolean;
-    slidingWindowHours: number;
-    slidingWindowMaxTweets: number;
-  };
+  highFrequency: HighFrequencyRuleConfig;
   /**
    * 4. 众包被拉黑人数超过 N 个的人 (Cloudflare Crowd-sourced Blocklist)
    */
@@ -233,21 +248,35 @@ export interface FilterRulesConfig {
   };
 }
 
+export interface HighFrequencyRuleConfig {
+  enabled: boolean;
+  dailyAverageEnabled: boolean;
+  dailyAverageExemptReplies: boolean;
+  maxDailyTweets: number;
+  dailyAverageMaxFollowers: number;
+  slidingWindowEnabled: boolean;
+  slidingWindowHours: number;
+  slidingWindowMaxTweets: number;
+  maxTopLevelRepliesPerAuthor: number;
+}
+
 export interface FilterConfig {
   version: number;
   enabled: boolean;
   locale: UILocaleSetting;
   theme: UIThemeSetting;
   preset: FilterPresetId;
+  presetVersion?: number;
   interceptionMode: InterceptionMode;
   /**
-   * Per-Scene Presentation Overrides (for_you, following, reply, search)
+   * Per-Scene Presentation Overrides (for_you, following, lists, reply, search)
    */
   sceneModes?: Partial<Record<SceneModeKey, SceneModeOverride>>;
   /**
    * Smart Scene Exemptions
    */
   exemptFollowing: boolean;
+  exemptFollowers: boolean;
   profileSceneBadgeOnly: boolean;
   /**
    * Action & Cloud Privacy Settings
@@ -291,6 +320,8 @@ export interface ExtractedAuthor {
   favouritesCount: number;
   isBlueVerified: boolean;
   following: boolean;
+  followedBy?: boolean;
+  verifiedType?: 'Business' | 'Government' | string;
   defaultProfileImage: boolean;
   avatarUrl?: string;
 }
@@ -304,6 +335,7 @@ export interface FocalTweetAuthor {
 
 export interface ExtractedTweet {
   tweetId: string;
+  createdAtMs?: number;
   text: string;
   retweetedText?: string;
   quotedText?: string;
@@ -317,7 +349,9 @@ export interface ExtractedTweet {
   isPromoted: boolean;
   isReply: boolean;
   inReplyToTweetId?: string;
+  inReplyToUserId?: string;
   focalTweetId?: string;
+  conversationTrusted?: boolean;
   replyCount: number;
   favoriteCount: number;
   viewCount: number;
@@ -368,6 +402,8 @@ export interface InterceptionDecision {
   riskBadges: string[];
   evidence?: RuleEvidence[];
   matchedTarget?: MatchedTarget;
+  suspectedFalsePositive?: boolean;
+  suspectedSignals?: SuspectedFalsePositiveSignal[];
 }
 
 /** Values captured at decision time, never reconstructed from today's settings. */
@@ -390,6 +426,8 @@ export interface InterceptionLogEntry {
   reasonText: string;
   timestamp: number;
   evidence?: RuleEvidence[];
+  suspectedFalsePositive?: boolean;
+  suspectedSignals?: SuspectedFalsePositiveSignal[];
 }
 
 export interface CrowdAccountEntry {
@@ -435,3 +473,87 @@ export interface BatchBlockImportPayload {
   reporterUidHash: string;
   reporterAccountAgeDays: number;
 }
+
+export interface EvaluateTweetOptions {
+  viewerUid?: string;
+}
+
+export type DryRunExemptionKey =
+  | 'viewer_self'
+  | 'whitelist'
+  | 'bookmarks_scene'
+  | 'scene_bypass'
+  | 'followed_author'
+  | 'follower_reply'
+  | 'own_post_reply'
+  | 'conversation_trusted'
+  | 'self_thread'
+  | 'nested_reply'
+  | 'high_like_reply'
+  | 'substantive_quote'
+  | 'creator_bio_substantive'
+  | 'institutional_verified'
+  | 'quoted_citation'
+  | 'zh_ja_script_corrected'
+  | 'keyword_exclude_word'
+  | 'daily_avg_reply_exempt'
+  | 'daily_avg_high_followers';
+
+export type DryRunExemptionId = DryRunExemptionKey;
+
+export interface DryRunInput {
+  text: string;
+  tweetId?: string;
+  createdAtMs?: number;
+  scene?: TweetScene;
+  timelineFeed?: TimelineFeed;
+  lang?: string;
+  hasMedia?: boolean;
+  urls?: string[];
+  hashtagCount?: number;
+  cashtagCount?: number;
+  favoriteCount?: number;
+  replyCount?: number;
+  viewCount?: number;
+  isPromoted?: boolean;
+  isReply?: boolean;
+  isSelfThread?: boolean;
+  isNestedReply?: boolean;
+  isOwnFocalPost?: boolean;
+  conversationTrusted?: boolean;
+  author?: Partial<ExtractedAuthor>;
+  authorUid?: string;
+  authorScreenName?: string;
+  authorName?: string;
+  authorBio?: string;
+  authorBioUrls?: string[];
+  followersCount?: number;
+  friendsCount?: number;
+  accountAgeDays?: number;
+  statusesCount?: number;
+  dailyTweetRate?: number;
+  following?: boolean;
+  followedBy?: boolean;
+  isBlueVerified?: boolean;
+  verifiedType?: 'Business' | 'Government' | string;
+  defaultProfileImage?: boolean;
+  inReplyToTweetId?: string;
+  inReplyToUserId?: string;
+  focalTweetId?: string;
+  focalAuthor?: Partial<FocalTweetAuthor>;
+  quotedText?: string;
+  quotedUrls?: string[];
+  quotedAuthor?: Partial<ExtractedAuthor>;
+  retweetedText?: string;
+  retweetedUrls?: string[];
+  retweetedAuthor?: Partial<ExtractedAuthor>;
+  viewerUid?: string;
+}
+
+export interface DryRunResult {
+  decision: InterceptionDecision;
+  extractedTweet: ExtractedTweet;
+  activeExemptions: DryRunExemptionKey[];
+  exemptionDescriptions: string[];
+}
+

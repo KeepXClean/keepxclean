@@ -40,6 +40,7 @@ export const ALLOWED_OPTIONS_QUERY_KEYS = new Set([
   'tab',
   'pack',
   'action',
+  'filter',
 ]);
 
 export const OPTIONS_QUERY_VALUE_RE = /^[a-zA-Z0-9_.:-]{1,200}$/;
@@ -140,8 +141,10 @@ export function applyConfigCommand(
         'locale',
         'theme',
         'enabled',
+        'presetVersion',
         'interceptionMode',
         'exemptFollowing',
+        'exemptFollowers',
         'profileSceneBadgeOnly',
         'syncNativeXBlock',
         'enableCrowdReport',
@@ -167,6 +170,7 @@ export function applyConfigCommand(
         const merged: Partial<Record<SceneModeKey, SceneModeOverride>> = {
           for_you: 'inherit',
           following: 'inherit',
+          lists: 'inherit',
           reply: 'inherit',
           search: 'inherit',
           ...next.sceneModes,
@@ -244,6 +248,7 @@ export function applyConfigCommand(
       next = applyPresetToConfig(next, 'standard');
       next.interceptionMode = defaults.interceptionMode;
       next.exemptFollowing = defaults.exemptFollowing;
+      next.exemptFollowers = defaults.exemptFollowers;
       next.profileSceneBadgeOnly = defaults.profileSceneBadgeOnly;
       next.sceneModes = structuredClone(defaults.sceneModes);
       next.rules.keywords.enabled = defaults.rules.keywords.enabled;
@@ -270,7 +275,8 @@ export function applyConfigCommand(
     case 'keyword.delete': {
       const item = next.rules.keywords.items.find((x) => x.id === command.id);
       assert(
-        item !== undefined && digest(item) === command.expected,
+        item !== undefined &&
+          (command.expected === undefined || digest(item) === command.expected),
         e.keywordChangedRefresh
       );
       next.rules.keywords.items = next.rules.keywords.items.filter(
@@ -299,7 +305,8 @@ export function applyConfigCommand(
         (x) => x.id === command.id
       );
       assert(
-        item !== undefined && digest(item) === command.expected,
+        item !== undefined &&
+          (command.expected === undefined || digest(item) === command.expected),
         e.domainChangedRefresh
       );
       next.rules.domainFilter.items = next.rules.domainFilter.items.filter(

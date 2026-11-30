@@ -35,6 +35,7 @@ function updateLocaleReleaseStrings(source: string, oldVer: string, newVer: stri
   // Replace v<oldVer> only on CTA, focalTweet, install, and footer release lines
   const lines = source.split('\n');
   let inFocalTweet = false;
+  let inInstall = false;
   let inStep1Desc = false;
 
   for (let i = 0; i < lines.length; i++) {
@@ -42,7 +43,10 @@ function updateLocaleReleaseStrings(source: string, oldVer: string, newVer: stri
     if (line.includes('focalTweet:')) inFocalTweet = true;
     if (inFocalTweet && line.includes('},')) inFocalTweet = false;
 
-    if (line.includes('step1Desc:')) inStep1Desc = true;
+    if (/^\s*install:\s*\{/.test(line)) inInstall = true;
+    if (inInstall && /^\s*\},/.test(line)) inInstall = false;
+
+    if (inInstall && line.includes('step1Desc:')) inStep1Desc = true;
     if (inStep1Desc && line.includes('step1Action:')) inStep1Desc = false;
 
     const isReleaseLine =

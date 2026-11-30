@@ -866,6 +866,19 @@ export function PacksTab({
                                     {m.keywords.regexPill}
                                   </Pill>
                                 )}
+                                {k.excludeWords && k.excludeWords.length > 0 && (
+                                  <Pill
+                                    kind="neutral"
+                                    data-kxc-exclude-pill="true"
+                                    title={m.keywords.excludeWordsTooltip(
+                                      k.excludeWords.join(', ')
+                                    )}
+                                  >
+                                    {m.keywords.excludeWordsPill(
+                                      k.excludeWords.length
+                                    )}
+                                  </Pill>
+                                )}
                                 {k.note && (
                                   <span className="small muted ellipsis">
                                     {k.note}

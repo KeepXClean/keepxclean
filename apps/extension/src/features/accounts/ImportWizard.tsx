@@ -21,7 +21,7 @@ export function ImportWizard({
     [move, setMove] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const job = data?.imports.find((x) => x.id === jobId);
+  const job = (data?.imports ?? []).find((x) => x.id === jobId);
   const config = data!.config;
   useEffect(() => {
     void command<{ id: number; title: string; current?: boolean }[]>({

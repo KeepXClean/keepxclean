@@ -2483,7 +2483,7 @@ describe('Tier 5: v0.2.0 White-Box Adversarial Hardening', () => {
     for (const fake of lookalikes) {
       expect(isOfficialGrokAuthor(fake)).toBe(false);
       const fakeDecision = evaluateTweet(
-        makeExtractedTweet({ tweetId: `fake-${fake.restId}`, text: 'Normal reply text', scene: 'reply', isReply: true, author: fake }),
+        makeExtractedTweet({ tweetId: `fake-${fake.restId}`, text: 'Normal timeline text', scene: 'timeline', isReply: false, author: fake }),
         createDefaultConfig('standard')
       );
       expect(fakeDecision.blocked).toBe(true);
@@ -3243,7 +3243,10 @@ describe('Tier 5: v0.2.0 White-Box Adversarial Hardening', () => {
       getCategoryForRule: (rule: unknown) => string;
     }>('apps/web/src/components/BentoGrid/CloudKeywordsCard.tsx', 'CloudKeywordsCard');
 
-    expect(webCfg.CURRENT_VERSION).toBe('v0.2.0');
+    const rootPkg = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')
+    ) as { version: string };
+    expect(webCfg.CURRENT_VERSION).toBe(`v${rootPkg.version}`);
 
     // 1. 10-locale web dictionary key parity & zero v0.1.2 leftovers
     const flattenKeys = (obj: Record<string, unknown>, prefix = ''): string[] => {
@@ -3377,7 +3380,7 @@ describe('Tier 5: v0.2.0 White-Box Adversarial Hardening', () => {
       if (names.length === 0) return [[]];
       const opts = names.map((name) => {
         if (
-          /^(open|integer|windowEnabled|truncated|usingBuiltin|isWhite|positive)$/.test(
+          /^(open|integer|windowEnabled|truncated|usingBuiltin|isWhite|positive|dailyAverageEnabled|exemptReplies|exemptFollowers|suspected|trusted|nested|selfThread|hasExclude|enabled|activeFlag)$/.test(
             name
           )
         ) {
@@ -3385,7 +3388,7 @@ describe('Tier 5: v0.2.0 White-Box Adversarial Hardening', () => {
         }
         if (name === 'mode') return ['allow', 'block'];
         if (
-          /^(active|total|weight|cjkApprox|daily|hours|maxWindow|min|count|hashtags|cashtags|days|ratio|added|changed|removed|skipped|notCounted|completed|failed|seconds|months|status|chunks|keywordsCount|domainsCount|accountsCount|pages|followers|d|mo)$/.test(
+          /^(active|total|weight|cjkApprox|daily|hours|maxWindow|min|count|hashtags|cashtags|days|ratio|added|changed|removed|skipped|notCounted|completed|failed|seconds|months|status|chunks|keywordsCount|domainsCount|accountsCount|pages|followers|d|mo|ordinal|limit|maxReplies|maxTopLevel|maxDaily|maxFollowers|likes|views|signalsCount|suspectedCount|exemptCount|excludeCount|n|max|threshold|votes)$/.test(
             name
           )
         ) {

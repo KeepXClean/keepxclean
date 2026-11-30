@@ -40,3 +40,15 @@ export const MAX_RULE_PACK_KEYWORDS = 200;
 export const MAX_RULE_PACK_DOMAINS = 200;
 export const MAX_RULE_PACK_BLOCKED_UIDS = 2000;
 export const MAX_RULE_PACK_REGEX_LENGTH = 500;
+
+/**
+ * Preset Upgrade Migration & Engine v3 Anti-False-Positive Constants
+ */
+export const CURRENT_PRESET_VERSION = 3;
+export const DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT = 20_000;
+export const HIGH_LIKE_REPLY_MIN_FAVORITES = 50;
+export const HIGH_LIKE_REPLY_MIN_RATIO = 0.002;
+export const SUSPECTED_FP_MIN_FOLLOWERS = 5_000;
+export const MAX_KEYWORD_EXCLUDE_WORDS = 50;
+export const MAX_KEYWORD_EXCLUDE_WORD_LENGTH = 200;
+

@@ -36,6 +36,14 @@ const VALID_TAGS: BlockReasonTag[] = [
   'other',
 ];
 
+const OBJECTIVE_TAGS: readonly Exclude<BlockReasonTag, 'other'>[] = [
+  'ad',
+  'bot',
+  'nsfw',
+  'scam',
+  'spam',
+];
+
 const SNAPSHOT_R2_KEY = 'v1/snapshot.json';
 const SNAPSHOT_CHUNK_PREFIX = 'v1/snapshot.json:part:';
 const DEFAULT_D1_SNAPSHOT_CHUNK_SIZE = 512_000;
@@ -260,6 +268,78 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : fallback;
 }
 
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeScalarUid(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+    return String(value);
+  }
+  return '';
+}
+
+function parseFiniteNumber(value: unknown): number {
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return Number(value);
+  }
+  return Number.NaN;
+}
+
+function sanitizeNonNegativeInt(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    return fallback;
+  }
+  if (typeof value === 'string' && value.trim().length === 0) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(parsed)));
+}
+
+function resolveObjectiveDominantTag(row: {
+  dominant_tag: unknown;
+  ad_count: unknown;
+  bot_count: unknown;
+  nsfw_count: unknown;
+  scam_count: unknown;
+  spam_count: unknown;
+}): Exclude<BlockReasonTag, 'other'> {
+  if (
+    typeof row.dominant_tag === 'string' &&
+    OBJECTIVE_TAGS.includes(
+      row.dominant_tag as Exclude<BlockReasonTag, 'other'>
+    )
+  ) {
+    return row.dominant_tag as Exclude<BlockReasonTag, 'other'>;
+  }
+  const candidates: Array<[Exclude<BlockReasonTag, 'other'>, number]> = [
+    ['ad', sanitizeNonNegativeInt(row.ad_count)],
+    ['bot', sanitizeNonNegativeInt(row.bot_count)],
+    ['nsfw', sanitizeNonNegativeInt(row.nsfw_count)],
+    ['scam', sanitizeNonNegativeInt(row.scam_count)],
+    ['spam', sanitizeNonNegativeInt(row.spam_count)],
+  ];
+  let bestTag: Exclude<BlockReasonTag, 'other'> = 'spam';
+  let bestCount = -1;
+  for (const [tag, count] of candidates) {
+    if (count > bestCount) {
+      bestTag = tag;
+      bestCount = count;
+    }
+  }
+  return bestTag;
+}
+
 export function splitIntoSurrogateSafeChunks(
   text: string,
   chunkSize: number
@@ -356,17 +436,31 @@ export async function buildAndSaveSnapshot(
       : defaultMinCount;
 
   const rows = await env.DB.prepare(
-    `SELECT target_uid, followers_count, block_count, dominant_tag
+    `SELECT
+       target_uid,
+       followers_count,
+       spam_count,
+       nsfw_count,
+       scam_count,
+       ad_count,
+       bot_count,
+       (spam_count + nsfw_count + scam_count + ad_count + bot_count) AS objective_count,
+       dominant_tag
      FROM account_reputation
-     WHERE block_count >= ?
-     ORDER BY block_count DESC
+     WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= ?
+     ORDER BY objective_count DESC, target_uid ASC
      LIMIT 100000`
   )
     .bind(minCount)
     .all<{
       target_uid: string;
       followers_count: number;
-      block_count: number;
+      spam_count: number;
+      nsfw_count: number;
+      scam_count: number;
+      ad_count: number;
+      bot_count: number;
+      objective_count: number;
       dominant_tag: string;
     }>();
 
@@ -376,17 +470,35 @@ export async function buildAndSaveSnapshot(
 
   const counts: Record<string, CrowdAccountEntry> = {};
   for (const row of rows.results ?? []) {
+    if (
+      typeof row.target_uid !== 'string' ||
+      !/^\d{1,25}$/.test(row.target_uid)
+    ) {
+      continue;
+    }
+    const sanitizedObjectiveSum =
+      sanitizeNonNegativeInt(row.spam_count) +
+      sanitizeNonNegativeInt(row.nsfw_count) +
+      sanitizeNonNegativeInt(row.scam_count) +
+      sanitizeNonNegativeInt(row.ad_count) +
+      sanitizeNonNegativeInt(row.bot_count);
+    const objectiveCount = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      sanitizedObjectiveSum > 0
+        ? sanitizedObjectiveSum
+        : sanitizeNonNegativeInt(row.objective_count)
+    );
+    if (objectiveCount < minCount) {
+      continue;
+    }
     const entry: CrowdAccountEntry = {
-      c: row.block_count,
+      c: objectiveCount,
+      t: resolveObjectiveDominantTag(row),
     };
     if (
-      row.dominant_tag &&
-      row.dominant_tag !== 'other' &&
-      VALID_TAGS.includes(row.dominant_tag as BlockReasonTag)
+      sanitizeNonNegativeInt(row.followers_count) >=
+      HIGH_FOLLOWER_PROTECT_THRESHOLD
     ) {
-      entry.t = row.dominant_tag as BlockReasonTag;
-    }
-    if (row.followers_count >= HIGH_FOLLOWER_PROTECT_THRESHOLD) {
       entry.p = true;
     }
     counts[row.target_uid] = entry;
@@ -482,8 +594,8 @@ export async function buildAndSaveSnapshot(
     version: 1,
     updatedAt: new Date().toISOString(),
     domain: env.SITE_DOMAIN ?? SITE_DOMAIN,
-    totalAccounts: Number(statsRow?.total_accounts ?? 0),
-    totalReports: Number(statsRow?.total_reports ?? 0),
+    totalAccounts: sanitizeNonNegativeInt(statsRow?.total_accounts),
+    totalReports: sanitizeNonNegativeInt(statsRow?.total_reports),
     counts,
     cloudKeywords,
   };
@@ -642,22 +754,31 @@ app.get('/v1/snapshot.json', handleGetSnapshot);
 app.post('/v1/blocks/report', async (c) => {
   await ensureSchema(c.env.DB);
 
-  let body: BlockReportPayload;
+  let rawBody: unknown;
   try {
-    body = await c.req.json<BlockReportPayload>();
+    rawBody = await c.req.json();
   } catch {
     return c.json({ ok: false, error: 'invalid_json' }, 400);
   }
+  if (!isPlainJsonObject(rawBody)) {
+    return c.json({ ok: false, error: 'invalid_json' }, 400);
+  }
+  const body = rawBody as Partial<Record<keyof BlockReportPayload, unknown>>;
 
-  const targetUid = String(body.targetUid ?? '').trim();
-  const reporterHash = String(body.reporterUidHash ?? '').trim();
+  const targetUid = normalizeScalarUid(body.targetUid);
+  const reporterHash =
+    typeof body.reporterUidHash === 'string'
+      ? body.reporterUidHash.trim()
+      : '';
   if (!/^\d{1,25}$/.test(targetUid) || reporterHash.length < 8) {
     return c.json({ ok: false, error: 'invalid_uid_or_reporter' }, 400);
   }
 
-  const tag: BlockReasonTag = VALID_TAGS.includes(body.tag as BlockReasonTag)
-    ? (body.tag as BlockReasonTag)
-    : 'other';
+  const tag: BlockReasonTag =
+    typeof body.tag === 'string' &&
+    VALID_TAGS.includes(body.tag as BlockReasonTag)
+      ? (body.tag as BlockReasonTag)
+      : 'other';
 
   const ip = getActorIp(c);
   const ipLimit = parsePositiveInt(c.env.IP_REPORT_LIMIT_PER_HOUR, 250);
@@ -673,7 +794,7 @@ app.post('/v1/blocks/report', async (c) => {
   }
 
   // Zero-Login Anti-Sybil Check: Only count public votes from X accounts >= 30 days old
-  const reporterAgeDays = Number(body.reporterAccountAgeDays ?? 0);
+  const reporterAgeDays = parseFiniteNumber(body.reporterAccountAgeDays);
   if (
     !Number.isFinite(reporterAgeDays) ||
     reporterAgeDays < MIN_REPORTER_ACCOUNT_AGE_DAYS
@@ -686,21 +807,22 @@ app.post('/v1/blocks/report', async (c) => {
   }
 
   const now = Date.now();
-  const targetFollowers = Number.isFinite(Number(body.targetFollowersCount))
-    ? Math.max(0, Number(body.targetFollowersCount))
-    : 0;
-  const screenName = body.targetScreenName
-    ? String(body.targetScreenName).slice(0, 40)
-    : null;
-  const displayName = body.targetName
-    ? String(body.targetName).slice(0, 80)
-    : null;
+  const targetFollowers = sanitizeNonNegativeInt(body.targetFollowersCount, 0);
+  const screenName =
+    typeof body.targetScreenName === 'string' &&
+    body.targetScreenName.trim().length > 0
+      ? body.targetScreenName.slice(0, 40)
+      : null;
+  const displayName =
+    typeof body.targetName === 'string' && body.targetName.trim().length > 0
+      ? body.targetName.slice(0, 80)
+      : null;
   const statements = [
     c.env.DB.prepare(
       `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at) VALUES (?, ?, ?, 1, ?)`
     ).bind(targetUid, reporterHash, tag, now),
   ];
-  if (body.tag && body.tag !== 'other')
+  if (tag !== 'other')
     statements.push(
       c.env.DB.prepare(
         'UPDATE block_reports SET tag = ? WHERE target_uid = ? AND reporter_hash = ?'
@@ -720,25 +842,44 @@ app.post('/v1/blocks/report', async (c) => {
   const isNewVote = (results[0].meta?.changes ?? 0) > 0;
 
   const updated = await c.env.DB.prepare(
-    'SELECT block_count, dominant_tag, followers_count FROM account_reputation WHERE target_uid = ?'
+    `SELECT
+       (spam_count + nsfw_count + scam_count + ad_count + bot_count) AS objective_count,
+       dominant_tag,
+       followers_count
+     FROM account_reputation
+     WHERE target_uid = ?`
   )
     .bind(targetUid)
     .first<{
-      block_count: number;
+      objective_count: number;
       dominant_tag: string;
       followers_count: number;
     }>();
+
+  const fallbackCount = tag === 'other' ? 0 : 1;
+  const objectiveBlockCount =
+    updated !== null && updated !== undefined
+      ? sanitizeNonNegativeInt(updated.objective_count, fallbackCount)
+      : fallbackCount;
+  const dominantTag: BlockReasonTag =
+    updated?.dominant_tag &&
+    VALID_TAGS.includes(updated.dominant_tag as BlockReasonTag)
+      ? (updated.dominant_tag as BlockReasonTag)
+      : tag;
+  const effectiveFollowers =
+    updated !== null && updated !== undefined
+      ? sanitizeNonNegativeInt(updated.followers_count, targetFollowers)
+      : targetFollowers;
 
   return c.json({
     ok: true,
     countedPublicly: true,
     isNewVote,
     targetUid,
-    blockCount: updated?.block_count ?? 1,
-    dominantTag: (updated?.dominant_tag ?? tag) as BlockReasonTag,
+    blockCount: objectiveBlockCount,
+    dominantTag,
     highFollowerProtected:
-      (updated?.followers_count ?? targetFollowers) >=
-      HIGH_FOLLOWER_PROTECT_THRESHOLD,
+      effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
   });
 });
 
@@ -747,15 +888,21 @@ app.post('/v1/blocks/report', async (c) => {
  */
 app.post('/v1/blocks/unreport', async (c) => {
   await ensureSchema(c.env.DB);
-  let body: { targetUid: string; reporterUidHash: string };
+  let rawBody: unknown;
   try {
-    body = await c.req.json();
+    rawBody = await c.req.json();
   } catch {
     return c.json({ ok: false, error: 'invalid_json' }, 400);
   }
+  if (!isPlainJsonObject(rawBody)) {
+    return c.json({ ok: false, error: 'invalid_json' }, 400);
+  }
 
-  const targetUid = String(body.targetUid ?? '').trim();
-  const reporterHash = String(body.reporterUidHash ?? '').trim();
+  const targetUid = normalizeScalarUid(rawBody.targetUid);
+  const reporterHash =
+    typeof rawBody.reporterUidHash === 'string'
+      ? rawBody.reporterUidHash.trim()
+      : '';
   if (!/^\d{1,25}$/.test(targetUid) || reporterHash.length < 8) {
     return c.json({ ok: false, error: 'missing_params' }, 400);
   }
@@ -788,15 +935,24 @@ app.post('/v1/blocks/unreport', async (c) => {
  */
 app.post('/v1/blocks/batch-import', async (c) => {
   await ensureSchema(c.env.DB);
-  let body: BatchBlockImportPayload;
+  let rawBody: unknown;
   try {
-    body = await c.req.json<BatchBlockImportPayload>();
+    rawBody = await c.req.json();
   } catch {
     return c.json({ ok: false, error: 'invalid_json' }, 400);
   }
+  if (!isPlainJsonObject(rawBody)) {
+    return c.json({ ok: false, error: 'invalid_json' }, 400);
+  }
+  const body = rawBody as Partial<
+    Record<keyof BatchBlockImportPayload, unknown>
+  >;
 
-  const reporterHash = String(body.reporterUidHash ?? '').trim();
-  const reporterAgeDays = Number(body.reporterAccountAgeDays ?? 0);
+  const reporterHash =
+    typeof body.reporterUidHash === 'string'
+      ? body.reporterUidHash.trim()
+      : '';
+  const reporterAgeDays = parseFiniteNumber(body.reporterAccountAgeDays);
   if (reporterHash.length < 8 || !Array.isArray(body.targetUids)) {
     return c.json({ ok: false, error: 'invalid_payload' }, 400);
   }
@@ -829,7 +985,7 @@ app.post('/v1/blocks/batch-import', async (c) => {
   const validUids = Array.from(
     new Set(
       body.targetUids
-        .map((id) => String(id).trim())
+        .map((id) => normalizeScalarUid(id))
         .filter((id) => /^\d{1,25}$/.test(id))
     )
   ).slice(0, 500);
@@ -868,25 +1024,28 @@ app.post('/v1/blocks/batch-import', async (c) => {
 
 app.get('/v1/stats', async (c) => {
   await ensureSchema(c.env.DB);
+  const minCount = parsePositiveInt(c.env.MIN_SNAPSHOT_BLOCK_COUNT, 2);
   const stats = await c.env.DB.prepare(
     `SELECT
       COUNT(*) as total_flagged_accounts,
-      COALESCE(SUM(CASE WHEN block_count >= 2 THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
+      COALESCE(SUM(CASE WHEN (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= ? THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
       COALESCE(SUM(block_count), 0) as total_votes
      FROM account_reputation
      WHERE block_count >= 1`
-  ).first<{
-    total_flagged_accounts: number;
-    active_crowd_blocked: number;
-    total_votes: number;
-  }>();
+  )
+    .bind(minCount)
+    .first<{
+      total_flagged_accounts: number;
+      active_crowd_blocked: number;
+      total_votes: number;
+    }>();
 
   return c.json({
     ok: true,
     domain: c.env.SITE_DOMAIN ?? SITE_DOMAIN,
-    totalFlaggedAccounts: Number(stats?.total_flagged_accounts ?? 0),
-    activeCrowdBlocked: Number(stats?.active_crowd_blocked ?? 0),
-    totalVotes: Number(stats?.total_votes ?? 0),
+    totalFlaggedAccounts: sanitizeNonNegativeInt(stats?.total_flagged_accounts),
+    activeCrowdBlocked: sanitizeNonNegativeInt(stats?.active_crowd_blocked),
+    totalVotes: sanitizeNonNegativeInt(stats?.total_votes),
   });
 });
 

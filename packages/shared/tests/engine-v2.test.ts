@@ -132,6 +132,7 @@ describe('Engine v2 — F01–F03 Grok Interaction Controls', () => {
     }
 
     const config = createDefaultConfig('strict');
+    config.rules.highFrequency.dailyAverageMaxFollowers = 0;
     const windowTracker = new SlidingWindowTracker();
     const dupTracker = new ThreadDuplicateTracker();
 
@@ -1065,7 +1066,9 @@ describe('Engine v2 — F06 10-Language Cloud Keyword Packs', () => {
     for (const kw of DEFAULT_CLOUD_KEYWORDS) {
       expect(isCloudKeywordLangGroup(kw.langGroup)).toBe(true);
       expect(kw.packCategory).toBeTruthy();
-      expect(kw.maxFollowersExempt).toBeUndefined();
+      expect(kw.maxFollowersExempt).toBe(
+        kw.packCategory === 'cliche' ? 20_000 : undefined
+      );
       expect(() => new RegExp(kw.pattern, 'i')).not.toThrow();
       byGroup.set(kw.langGroup!, (byGroup.get(kw.langGroup!) ?? 0) + 1);
       for (const loc of SUPPORTED_LOCALES) {
@@ -1273,21 +1276,21 @@ describe('Engine v2 — F08 For You / Following Detection & sceneModes', () => {
 
     const highFreqForYou = makeTweet(
       { scene: 'timeline', timelineFeed: 'for_you' },
-      { statusesCount: 9000, dailyTweetRate: 90 }
+      { statusesCount: 18000, dailyTweetRate: 180 }
     );
     expect(evaluateTweet(highFreqForYou, config).action).toBe('strip');
 
     // timelineFeed === undefined inherits global interceptionMode ('collapse')
     const untypedTimeline = makeTweet(
       { scene: 'timeline' },
-      { statusesCount: 9000, dailyTweetRate: 90 }
+      { statusesCount: 18000, dailyTweetRate: 180 }
     );
     expect(evaluateTweet(untypedTimeline, config).action).toBe('collapse');
 
     // Following bypass skips automatic rules
     const highFreqFollowing = makeTweet(
       { scene: 'timeline', timelineFeed: 'following' },
-      { statusesCount: 9000, dailyTweetRate: 90 }
+      { statusesCount: 18000, dailyTweetRate: 180 }
     );
     expect(evaluateTweet(highFreqFollowing, config).blocked).toBe(false);
 
@@ -1315,7 +1318,7 @@ describe('Engine v2 — F08 For You / Following Detection & sceneModes', () => {
     // Search override -> strip
     const searchSpam = makeTweet(
       { scene: 'search' },
-      { statusesCount: 9000, dailyTweetRate: 90 }
+      { statusesCount: 18000, dailyTweetRate: 180 }
     );
     expect(evaluateTweet(searchSpam, config).action).toBe('strip');
   });
@@ -1335,6 +1338,7 @@ describe('Engine v2 — F09 matchedTarget Completeness, F10–F11 Privacy Defaul
       expect(cfg.sceneModes).toEqual({
         for_you: 'inherit',
         following: 'inherit',
+        lists: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });
@@ -3787,7 +3791,7 @@ describe('Engine v2 — Round 4 Prototype-Chain Safety, @__proto__, RT Legacy/Em
       const hfRes = evaluateTweet(
         makeTweet(
           { text: 'Normal text' },
-          { restId: badUid, statusesCount: 5000, dailyTweetRate: 150 }
+          { restId: badUid, statusesCount: 18000, dailyTweetRate: 180 }
         ),
         cfg,
         emptySnap
@@ -3799,7 +3803,7 @@ describe('Engine v2 — Round 4 Prototype-Chain Safety, @__proto__, RT Legacy/Em
       expect(hfRes.ruleId).toBe('high_frequency_daily');
 
       const profRes = evaluateAuthorProfile(
-        makeAuthor({ restId: badUid, statusesCount: 5000, dailyTweetRate: 150 }),
+        makeAuthor({ restId: badUid, statusesCount: 18000, dailyTweetRate: 180 }),
         cfg,
         emptySnap
       );

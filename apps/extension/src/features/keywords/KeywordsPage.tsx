@@ -10,7 +10,10 @@ import {
 } from 'lucide-react';
 import {
   CLOUD_KEYWORD_LANG_GROUPS,
+  createDefaultCrowdSnapshot,
   getCloudKeywordNote,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   resolveEnabledCloudLangGroups,
   type CloudKeywordLangGroup,
   type KeywordMatchScope,
@@ -49,6 +52,22 @@ import {
 } from '../../ui/useHashQuery';
 import { DomainsTab } from './DomainsTab';
 import { PacksTab } from './PacksTab';
+
+export function parseExcludeWordsInput(raw: string): string[] {
+  const parts = raw.split(/[,，\n\r]+/);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 export function KeywordEditor({
   item,
@@ -90,12 +109,18 @@ export function KeywordEditor({
     [followers, setFollowers] = useState(
       String(seed?.maxFollowersExempt || 20000)
     ),
+    [excludeInput, setExcludeInput] = useState(() =>
+      (seed?.excludeWords ?? []).join(', ')
+    ),
     [error, setError] = useState(''),
     [pending, setPending] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const [initial] = useState(digest({ draft, exempt, followers }));
+  const [initial] = useState(
+    digest({ draft, exempt, followers, excludeInput })
+  );
   const close = () => {
-    if (digest({ draft, exempt, followers }) !== initial) setDiscard(true);
+    if (digest({ draft, exempt, followers, excludeInput }) !== initial)
+      setDiscard(true);
     else onClose();
   };
   async function save() {
@@ -104,10 +129,30 @@ export function KeywordEditor({
     try {
       if (exempt && (!followers.trim() || Number(followers) <= 0))
         throw new Error(m.keywords.editor.exemptPositiveError);
-      const { maxFollowersExempt: _unused, ...restDraft } = draft;
+      const parsedExclude = parseExcludeWordsInput(excludeInput);
+      if (parsedExclude.length > MAX_KEYWORD_EXCLUDE_WORDS) {
+        throw new Error(
+          m.keywords.editor.excludeWordsMaxCountError(MAX_KEYWORD_EXCLUDE_WORDS)
+        );
+      }
+      if (
+        parsedExclude.some((w) => w.length > MAX_KEYWORD_EXCLUDE_WORD_LENGTH)
+      ) {
+        throw new Error(
+          m.keywords.editor.excludeWordsMaxLenError(
+            MAX_KEYWORD_EXCLUDE_WORD_LENGTH
+          )
+        );
+      }
+      const {
+        maxFollowersExempt: _unused,
+        excludeWords: _unusedExclude,
+        ...restDraft
+      } = draft;
       const validated = validateKeyword({
         ...restDraft,
         ...(exempt ? { maxFollowersExempt: Number(followers) } : {}),
+        ...(parsedExclude.length > 0 ? { excludeWords: parsedExclude } : {}),
       });
       if (customizeSource) {
         await mutate({
@@ -271,6 +316,21 @@ export function KeywordEditor({
               />
             </Field>
           )}
+          <Field
+            label={m.keywords.editor.excludeWordsLabel}
+            help={m.keywords.editor.excludeWordsHelp}
+          >
+            <input
+              className="input"
+              name="excludeWords"
+              data-kxc-exclude-words="true"
+              data-kxc-exclude-words-input="true"
+              aria-label={m.keywords.editor.excludeWordsLabel}
+              value={excludeInput}
+              placeholder={m.keywords.editor.excludeWordsPlaceholder}
+              onChange={(e) => setExcludeInput(e.target.value)}
+            />
+          </Field>
           <Field label={m.keywords.editor.noteLabel}>
             <input
               className="input"
@@ -372,7 +432,7 @@ function parseTabParam(raw: string | null): KeywordsTabId | null {
 export function KeywordsPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { config, snapshot } = data!;
+  const { config, snapshot = createDefaultCrowdSnapshot() } = data!;
 
   const hash = useHash();
   const hashQuery = useMemo(() => parseHashQuery(hash), [hash]);
@@ -480,7 +540,9 @@ export function KeywordsPage() {
   }
 
   const customFiltered = config.rules.keywords.items.filter((k) =>
-    `${k.pattern} ${k.note ?? ''}`.toLowerCase().includes(query.toLowerCase())
+    `${k.pattern} ${k.note ?? ''} ${(k.excludeWords ?? []).join(' ')}`
+      .toLowerCase()
+      .includes(query.toLowerCase())
   );
   const customPage = usePagination(customFiltered, `custom:${query}`);
   const { setPage: setCustomPage, pageSize: customPageSize } = customPage;
@@ -727,6 +789,19 @@ export function KeywordsPage() {
                                 ))}
                                 {k.onlyInReplies && (
                                   <Pill>{m.keywords.onlyRepliesPill}</Pill>
+                                )}
+                                {k.excludeWords && k.excludeWords.length > 0 && (
+                                  <Pill
+                                    kind="neutral"
+                                    data-kxc-exclude-pill="true"
+                                    title={m.keywords.excludeWordsTooltip(
+                                      k.excludeWords.join(', ')
+                                    )}
+                                  >
+                                    {m.keywords.excludeWordsPill(
+                                      k.excludeWords.length
+                                    )}
+                                  </Pill>
                                 )}
                               </div>
                             </td>

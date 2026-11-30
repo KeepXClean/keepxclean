@@ -1032,6 +1032,7 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
       cfg.sceneModes = {
         for_you: 'inherit',
         following: 'inherit',
+        lists: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       };
@@ -1052,6 +1053,7 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
       const customSceneModes = {
         for_you: 'strip',
         following: 'bypass',
+        lists: 'inherit',
         reply: 'collapse',
         search: 'inherit',
       } as const;
@@ -1288,8 +1290,8 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
           text: 'High frequency spammer posting nonstop updates.',
           author: makeExtractedAuthor({
             restId: '66005',
-            dailyTweetRate: 120,
-            statusesCount: 12000,
+            dailyTweetRate: 180,
+            statusesCount: 18000,
             accountAgeDays: 100,
             followersCount: 50,
           }),
@@ -2623,7 +2625,8 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
   // M12: Website v0.2.0 Sync, 10-Locale Parity, Brand & Versions — 7 Tests
   // =========================================================================
   describe('M12: Website v0.2.0 Sync, 10-Locale Parity & Release Versions', () => {
-    it('T1-V2-M12-01: All 5 workspace package.json files declare 0.2.0 and apps/web/src/config.ts exports CURRENT_VERSION v0.2.0', async () => {
+    it('T1-V2-M12-01: All 5 workspace package.json files declare aligned version and apps/web/src/config.ts exports matching CURRENT_VERSION', async () => {
+      const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
       const pkgPaths = [
         'package.json',
         'packages/shared/package.json',
@@ -2633,17 +2636,18 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
       ];
       for (const rel of pkgPaths) {
         const pkg = JSON.parse(requireFile(rel)) as { version?: string };
-        expect(pkg.version).toBe('0.2.0');
+        expect(pkg.version).toBe(rootPkg.version);
       }
 
       const webCfg = await requireModule<{ CURRENT_VERSION?: string }>(
         'apps/web/src/config.ts',
         'web config'
       );
-      expect(webCfg.CURRENT_VERSION).toBe('v0.2.0');
+      expect(webCfg.CURRENT_VERSION).toBe(`v${rootPkg.version}`);
     });
 
-    it('T1-V2-M12-02: All 10 web locale dictionaries have 100% key parity and show v0.2.0 in release fields', async () => {
+    it('T1-V2-M12-02: All 10 web locale dictionaries have 100% key parity and show current release version in release fields', async () => {
+      const rootPkg = JSON.parse(requireFile('package.json')) as { version: string };
       const localesMod = await requireModule<{
         getDictionary: (lang: string) => Record<string, any>;
       }>('apps/web/src/locales/index.ts', 'web locales');
@@ -2658,9 +2662,9 @@ describe('Tier 1 (v0.2.0): Feature Coverage (M01 – M12)', () => {
         for (const [k, t] of enKeys) {
           expect(keys.get(k)).toBe(t);
         }
-        expect(String(dict.nav?.downloadCta ?? '')).toContain('0.2.0');
-        expect(String(dict.install?.readyStatus ?? '')).toContain('0.2.0');
-        expect(String(dict.footer?.releaseZip ?? '')).toContain('0.2.0');
+        expect(String(dict.nav?.downloadCta ?? '')).toContain(rootPkg.version);
+        expect(String(dict.install?.readyStatus ?? '')).toContain(rootPkg.version);
+        expect(String(dict.footer?.releaseZip ?? '')).toContain(rootPkg.version);
       }
     });
 

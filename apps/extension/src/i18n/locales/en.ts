@@ -92,15 +92,18 @@ export const en: ExtensionMessages = {
     manageDomainsLink: 'Manage external domains →',
     sceneModes: {
       title: 'Per-Scene Display Overrides',
-      desc: 'Customize how For You, Following, Replies, or Search handle filtered posts.',
+      desc: 'Customize how For You, Following, Lists, Replies, or Search handle filtered posts.',
       allInherit: 'All inherit default',
       overrideCount: (count) => `${count} custom`,
       resetAllBtn: 'Reset all to default',
       bypassNote:
         'Bypass skips automated heuristic rules in that scene while still honoring your manual local blocklist and promoted-ad rule.',
+      bookmarksNote:
+        'Bookmarks (/i/bookmarks) always default to promoted-ad removal only—your saved posts are never hidden by automated rules.',
       scenes: {
         for_you: 'For You timeline',
         following: 'Following timeline',
+        lists: 'Lists timeline',
         reply: 'Replies',
         search: 'Search',
       },
@@ -111,11 +114,15 @@ export const en: ExtensionMessages = {
         bypass: 'Bypass',
       },
     },
-    exemptionsTitle: 'Scene Exemptions',
-    exemptionsDesc: 'Respect your explicit choices while browsing.',
+    exemptionsTitle: 'Scene & Smart Exemptions',
+    exemptionsDesc:
+      'Respect your explicit social graph and reading context while browsing.',
     exemptFollowingTitle: 'Exempt accounts you follow',
     exemptFollowingDesc:
-      'Skips heuristic account and language filters; custom keywords, local blocklist, ads, and unfollowed RT/quoted spam still apply.',
+      'Skips heuristic account and language filters and protects substantive Quote Tweets; pure retweets of spam, custom keywords, local blocklist, and ads still apply.',
+    exemptFollowersTitle: 'Protect follower replies',
+    exemptFollowersDesc:
+      'Exempts accounts that follow you (and readers on your own posts) from short-praise, emoji, and link-free screenshot reply limits.',
     profileBadgeOnlyTitle: 'Badges only on profile pages',
     profileBadgeOnlyDesc:
       'Keep posts visible and show risk badges when visiting a flagged user’s profile; clean profiles stay untouched.',
@@ -132,7 +139,7 @@ export const en: ExtensionMessages = {
       replySpam: {
         title: 'Reply Spam & Impersonators',
         desc: 'Filter emoji/ultra-short water replies, OP lookalikes, duplicate reply spam, and bio-link funnels',
-        note: 'Evaluates behavior instead of penalizing low-follower Blue checks: self-replies by the original thread author are always exempt; CJK/Kana/Hangul characters count as weight 2 (weight 6 ≈ 3 CJK chars or 6 Latin letters); GitHub and personal blogs are never treated as funnel links.',
+        note: 'Protects genuine conversation: author self-threads, nested sub-replies, trusted discussion branches, high-like replies (≥ 50 likes), quoted citations, and substantive creator replies (Linktree / lit.link / solo.to / beacons.ai) are automatically exempted.',
       },
       grokFilter: {
         title: 'Grok Interaction Control',
@@ -146,18 +153,18 @@ export const en: ExtensionMessages = {
       },
       highFrequency: {
         title: 'High-Frequency Posting',
-        desc: 'Curb automated high-volume accounts and short-term timeline flooding',
-        note: 'Historical daily rate uses total posts ÷ account age (minimum 30 total posts). Short-term burst window tracks Home and Search streams without cutting off long threads in detail view.',
+        desc: 'Curb automated high-volume accounts and real-timestamp timeline flooding',
+        note: 'Burst window uses real post timestamps (Snowflake ID / created_at) so scrolling or searching old multi-day posts never triggers false bursts. Historical daily rate skips replies by default and checks low-follower or skewed-ratio bots; verified Business/Government accounts are exempt.',
       },
       crowdBlock: {
         title: 'Community Blocklist',
-        desc: 'Filter high-risk accounts flagged across the community snapshot',
-        note: 'Accounts with 50k+ followers or marked high-profile require 5× the threshold; also penetrates retweets and quotes of flagged strangers by accounts you follow.',
+        desc: 'Filter high-risk accounts flagged with objective spam tags in the community snapshot',
+        note: 'Counts only objective spam/scam/NSFW/ad/bot reports (excluding subjective "other" votes). Accounts with 50k+ followers require 5× the threshold; substantive Quote Tweets by people you follow are protected while pure RTs still penetrate.',
       },
       keywords: {
         title: 'Custom Keywords',
         desc: 'Match across post text, bio, display name/handle, and expanded URLs',
-        note: 'Controls the master switch for your custom keywords. Public keyword packs are toggled independently on the Keywords page.',
+        note: 'Controls the master switch for your custom keywords (with optional exclude words per rule). Public keyword packs are toggled independently on the Keywords page.',
       },
       domainFilter: {
         title: 'External Domain Filter',
@@ -172,12 +179,12 @@ export const en: ExtensionMessages = {
       accountQuality: {
         title: 'Account Quality',
         desc: 'Filter brand-new throwaways, default-avatar reply bots, and skewed follow ratios',
-        note: 'Account age applies under 500 followers; default avatar applies in replies under 200 followers; follow ratio applies under 1,000 followers once minimum following is met.',
+        note: 'Account age applies under 500 followers (verified Business/Government accounts exempt); default avatar applies in replies under 200 followers; follow ratio applies under 1,000 followers once minimum following is met.',
       },
       languageFilter: {
         title: 'Post Language Filter',
         desc: 'Keep only languages you read or block specific foreign-language spam',
-        note: 'Uses X’s native language tag; media-only, emoji-only, or untagged short posts always pass through. Changing filter strength presets preserves your language settings.',
+        note: 'Uses X’s native language tag plus local CJK script correction (Han-only posts mislabeled as Japanese pass when Chinese is allowed); media-only, emoji-only, or untagged short posts always pass.',
       },
       hidePromotedAds: {
         title: 'Hide Promoted Ads',
@@ -195,8 +202,16 @@ export const en: ExtensionMessages = {
         unit: 'followers',
       },
       maxDailyTweets: { title: 'Max historical daily posts', unit: '/ day' },
+      dailyAverageMaxFollowers: {
+        title: 'Historical daily check max followers (0 = all)',
+        unit: 'followers',
+      },
       slidingWindowHours: { title: 'Burst window duration', unit: 'hours' },
       slidingWindowMaxTweets: { title: 'Max posts in window', unit: 'posts' },
+      maxTopLevelRepliesPerAuthor: {
+        title: 'Max top-level replies per author in thread (0 = off)',
+        unit: 'replies',
+      },
       minBlockCount: { title: 'Community report threshold', unit: 'reports' },
       maxHashtags: { title: 'Max #Hashtags', unit: 'tags' },
       maxCashtags: { title: 'Max $Cashtags', unit: 'tags' },
@@ -228,7 +243,10 @@ export const en: ExtensionMessages = {
       blockCommentGiveaway:
         'Block "Comment keyword for DM" and RT+Follow giveaway bait',
       blockFollowBack: 'Block follow-for-follow and mutual boost pods',
-      slidingWindowEnabled: 'Also detect short-term burst flooding',
+      dailyAverageEnabled: 'Enable historical daily post rate check',
+      dailyAverageExemptReplies:
+        'Exempt replies from historical daily post rate check',
+      slidingWindowEnabled: 'Also detect real-timestamp burst flooding',
       blockDefaultAvatarInReplies:
         'Filter low-follower default-avatar accounts in replies',
     },
@@ -258,6 +276,13 @@ export const en: ExtensionMessages = {
             ? ` · > ${maxWindow} posts in ${hours}h`
             : ' · Burst window off'
         }`,
+      highFreqDaily: (daily) => `Daily avg > ${daily}`,
+      highFreqDailyFollowers: (followers) => `< ${followers} followers`,
+      highFreqReplyExempt: 'Replies exempt from daily avg',
+      highFreqWindow: (hours, maxWindow) =>
+        `> ${maxWindow} posts in ${hours}h`,
+      highFreqTopLevelReplies: (count) =>
+        `≤ ${count} top-level replies / thread`,
       crowdBlock: (min) =>
         `Community reports ≥ ${min} · 5× shield for 50k+ follower accounts`,
       keywordsLocalOn: (count) => `Custom keywords on (${count})`,
@@ -279,6 +304,49 @@ export const en: ExtensionMessages = {
       hideAds:
         'Always strips promoted ads cleanly without placeholders or log noise',
     },
+    sandbox: {
+      title: 'Rules Dry-Run Backtest Sandbox',
+      desc: 'Paste sample text and toggle context to preview hits or anti-false-positive exemptions locally in < 1 ms (zero network or log writes).',
+      resetBtn: 'Reset sample',
+      sampleTextLabel: 'Sample post / reply text',
+      sampleTextPlaceholder:
+        'Paste a post, reply, or URL to test against your current rules…',
+      quotedTextLabel: 'Quoted post text',
+      quotedTextPlaceholder: 'Text of the quoted post (e.g. spam or promo)…',
+      sceneLabel: 'Scene',
+      scenes: {
+        for_you: 'For You timeline',
+        following: 'Following timeline',
+        lists: 'Lists timeline',
+        reply: 'Replies',
+        search: 'Search',
+        profile: 'Profile',
+        bookmarks: 'Bookmarks',
+      },
+      followersLabel: 'Author followers',
+      likesLabel: 'Post likes',
+      dailyRateLabel: 'Historical / day',
+      bioLabel: 'Author bio / link (optional)',
+      bioPlaceholder: 'e.g. https://linktr.ee/creator or t.me/+abc',
+      togglesLabel: 'Context & relationship signals',
+      toggleFollowing: 'You follow',
+      toggleFollowedBy: 'Follows you',
+      toggleNestedReply: 'Nested sub-reply',
+      toggleTrustedThread: 'Trusted thread',
+      toggleSelfThread: 'Author self-thread',
+      toggleOwnPost: 'On your own post',
+      toggleQuoteTweet: 'Quote Tweet',
+      emptyPrompt:
+        'Enter sample text, bio link, or quoted text above to preview the live decision.',
+      pausedHint: 'Master filter switch is currently paused.',
+      statusAllow: 'Allowed · Passes current rules',
+      statusBadgeOnly: 'Allowed · Profile risk badge only',
+      statusBlocked: (actionLabel) => `Would intercept (${actionLabel})`,
+      matchedRuleLabel: 'Matched rule',
+      jumpToRuleBtn: 'Jump to rule',
+      exemptionsHeading: 'Active protections & exemptions',
+      suspectedHeading: 'Review signals',
+    },
   },
   quick: {
     pausedBanner: 'Filtering is paused; new posts appear unfiltered.',
@@ -295,6 +363,7 @@ export const en: ExtensionMessages = {
     crowdMinLabel: 'Community threshold',
     crowdMinUnit: 'reports',
     exemptFollowing: 'Exempt accounts you follow',
+    exemptFollowers: 'Protect follower replies',
     quickKeywordHeading: 'Quick Mute Keyword',
     manageKeywords: 'Manage',
     quickKeywordAria: 'Quick keyword',
@@ -382,6 +451,8 @@ export const en: ExtensionMessages = {
       url: 'URL',
     },
     onlyRepliesPill: 'Replies only',
+    excludeWordsPill: (count) => `${count} excluded`,
+    excludeWordsTooltip: (words) => `Except when containing: ${words}`,
     enableItemAria: (pattern) => `Toggle keyword ${pattern}`,
     editItemAria: (pattern) => `Edit ${pattern}`,
     deleteItemAria: (pattern) => `Delete ${pattern}`,
@@ -426,6 +497,14 @@ export const en: ExtensionMessages = {
       exemptDesc: 'Skip this keyword when the author reaches the follower count.',
       exemptThresholdLabel: 'Follower exemption threshold',
       exemptPositiveError: 'Enter a positive integer for follower exemption',
+      excludeWordsLabel: 'Exclude / exception words (optional)',
+      excludeWordsHelp:
+        'Separate with commas or newlines. If a scope contains any exception word, this rule is skipped.',
+      excludeWordsPlaceholder: 'e.g. tutorial, debunk, official',
+      excludeWordsMaxCountError: (count) =>
+        `Enter at most ${count} exception words`,
+      excludeWordsMaxLenError: (count) =>
+        `Each exception word must be at most ${count} characters`,
       noteLabel: 'Note (optional)',
       notePlaceholder: 'What this rule catches',
       enableItemTitle: 'Enable this keyword',
@@ -730,7 +809,16 @@ export const en: ExtensionMessages = {
       reply: 'Replies',
       search: 'Search',
       profile: 'Profile',
+      bookmarks: 'Bookmarks',
     },
+    suspectedFilterLabel: 'Suspected false positives',
+    suspectedFilterTooltip:
+      'Show blocked entries with high-follower, follower-reply, high-like, substantive-quote, or trusted-thread signals',
+    suspectedSignalsHeading: 'Review signals (worth double-checking)',
+    suspectedBadgeFallback: 'Worth reviewing',
+    emptySuspectedTitle: 'No suspected false positives',
+    emptySuspectedDesc:
+      'None of the retained entries carry high-follower, follower-reply, high-like, or quote-comment signals.',
     blockedFromLogReason: (ruleLabel) => `Blocked from log (${ruleLabel})`,
     addedWhiteNotice: (account) =>
       `Added @${account} to local allowlist. Reload X to restore previously stripped posts.`,
@@ -938,6 +1026,7 @@ export const en: ExtensionMessages = {
         enabled: 'Filtering enabled',
         interceptionMode: 'Display mode',
         exemptFollowing: 'Exempt following',
+        exemptFollowers: 'Protect follower replies',
         profileSceneBadgeOnly: 'Profile badges only',
         syncNativeXBlock: 'Sync native X block',
         enableCrowdReport: 'Community sharing',

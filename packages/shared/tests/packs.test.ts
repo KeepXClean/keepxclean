@@ -180,11 +180,13 @@ describe('Offline Rule Packs (kxc-pack-v1) — Validation & Serialization Securi
       'enabledCloudLangGroups',
       'rules',
       'preset',
+      'presetVersion',
       'interceptionMode',
       'sceneModes',
       'installedPacks',
       'onboardingDismissed',
       'exemptFollowing',
+      'exemptFollowers',
       'profileSceneBadgeOnly',
       'theme',
       'enabled',
@@ -672,10 +674,11 @@ describe('Offline Rule Packs — Engine Evaluation, Penetration, Exemptions & 10
       value: '1234567890',
     });
 
-    // 2. Pack domain via quotedUrls with secondary hit_uid
+    // 2. Pack domain via quotedUrls: non-substantive quote blocks with secondary hit_uid, while substantive warning QT by followed friend is exempted
     const qtDomHit = evaluateTweet(
       makeTweet(
         {
+          text: '.',
           quotedUrls: ['https://app.scam-drop.example/go'],
           quotedAuthor: makeAuthor({
             restId: 'u-qt-bad',
@@ -699,6 +702,23 @@ describe('Offline Rule Packs — Engine Evaluation, Penetration, Exemptions & 10
       label: 'Matched UID',
       value: 'u-qt-bad',
     });
+
+    const qtSubstantiveExempt = evaluateTweet(
+      makeTweet(
+        {
+          text: 'Debunking scam-drop.example phishing links — stay away!',
+          quotedUrls: ['https://app.scam-drop.example/go'],
+          quotedAuthor: makeAuthor({
+            restId: 'u-qt-bad',
+            screenName: 'qt_bad',
+            following: false,
+          }),
+        },
+        { restId: 'u-friend', following: true }
+      ),
+      config
+    );
+    expect(qtSubstantiveExempt.blocked).toBe(false);
 
     // 3. Pack keyword
     const kwHit = evaluateTweet(

@@ -92,15 +92,18 @@ export const de: ExtensionMessages = {
     manageDomainsLink: 'Externe Domains verwalten →',
     sceneModes: {
       title: 'Darstellung pro Bereich',
-      desc: 'Lege für Für dich, Folge ich, Antworten oder Suche abweichende Darstellungsmodi fest.',
+      desc: 'Lege für Für dich, Folge ich, Listen, Antworten oder Suche abweichende Darstellungsmodi fest.',
       allInherit: 'Alle nutzen Standard',
       overrideCount: (count) => `${count} angepasst`,
       resetAllBtn: 'Alle zurücksetzen',
       bypassNote:
         'Überspringen pausiert automatische Heuristikregeln in diesem Bereich, respektiert aber weiterhin deine manuelle lokale Sperrliste und Werberegel.',
+      bookmarksNote:
+        'Lesezeichen (/i/bookmarks) entfernen standardmäßig nur gesponserte Werbung – deine gespeicherten Beiträge werden nie durch automatische Regeln ausgeblendet.',
       scenes: {
         for_you: 'Für-dich-Timeline',
         following: 'Folge-ich-Timeline',
+        lists: 'Listen-Timeline',
         reply: 'Antworten',
         search: 'Suche',
       },
@@ -111,11 +114,15 @@ export const de: ExtensionMessages = {
         bypass: 'Überspringen',
       },
     },
-    exemptionsTitle: 'Kontext-Ausnahmen',
-    exemptionsDesc: 'Respektiert deine bewussten Entscheidungen beim Lesen.',
+    exemptionsTitle: 'Kontext- & Smart-Ausnahmen',
+    exemptionsDesc:
+      'Respektiert dein soziales Netzwerk und den echten Gesprächskontext beim Lesen.',
     exemptFollowingTitle: 'Gefolgte Konten ausnehmen',
     exemptFollowingDesc:
-      'Überspringt Konto- und Sprachfilter für Konten, denen du folgst; eigene Wortfilter, lokale Sperrliste, Werbung und fremde Spam-RTs/Zitate greifen weiterhin.',
+      'Überspringt Konto- und Sprachfilter und schützt kommentierte Zitate (QT); reine Spam-RTs, eigene Wortfilter, lokale Sperrliste und Werbung greifen weiterhin.',
+    exemptFollowersTitle: 'Antworten deiner Follower schützen',
+    exemptFollowersDesc:
+      'Nimmt Konten, die dir folgen (sowie Leser unter deinen eigenen Beiträgen), von Grenzen für kurzes Lob, Emojis und linkfreie Screenshots aus.',
     profileBadgeOnlyTitle: 'Auf Profilseiten nur Hinweise zeigen',
     profileBadgeOnlyDesc:
       'Lässt Beiträge auf Profilseiten sichtbar und zeigt nur Risiko-Badges; unauffällige Profile bleiben unverändert.',
@@ -132,7 +139,7 @@ export const de: ExtensionMessages = {
       replySpam: {
         title: 'Antwort-Spam & Nachahmer',
         desc: 'Filtert reine Emoji-/Ultrakurz-Antworten, Autor-Imitatoren, doppelte Copy-Paste-Antworten und Bio-Link-Funnel',
-        note: 'Bewertet Verhalten statt verifizierte Konten mit wenigen Followern pauschal abzustrafen: Selbstantworten des Thread-Autors sind immer frei; CJK-Zeichen zählen doppelt (Gewicht 6 ≈ 3 CJK oder 6 Buchstaben); GitHub und persönliche Blogs gelten nie als Funnel.',
+        note: 'Schützt echte Diskussionen: Selbst-Threads des Autors, verschachtelte Unterantworten, vertrauenswürdige Diskussionszweige (mit OP/dir/Gefolgten), beliebte Antworten (≥ 50 Likes), Zitate in Anführungszeichen und ausführliche Creator-Antworten (Linktree, lit.link, solo.to, beacons.ai) sind automatisch ausgenommen.',
       },
       grokFilter: {
         title: 'Grok-Interaktionssteuerung',
@@ -146,18 +153,18 @@ export const de: ExtensionMessages = {
       },
       highFrequency: {
         title: 'Hochfrequenz-Posting',
-        desc: 'Bremst automatisierte Massenkonten und kurzzeitiges Timeline-Fluten',
-        note: 'Tagesschnitt = Gesamtbeiträge ÷ Kontoalter (ab 30 Beiträgen). Das Kurzzeitfenster überwacht Startseite und Suche, ohne lange Threads in der Detailansicht abzuschneiden.',
+        desc: 'Bremst automatisierte Massenkonten und Fluten anhand echter Beitrags-Zeitstempel',
+        note: 'Das Burst-Fenster nutzt echte Beitragszeitpunkte (Snowflake-ID / created_at), sodass das Durchsuchen älterer Posts nie Fehlalarme auslöst. Der historische Tagesschnitt verschont standardmäßig Antworten und nimmt verifizierte Unternehmens-/Behördenkonten aus.',
       },
       crowdBlock: {
         title: 'Community-Sperrliste',
-        desc: 'Filtert im Community-Snapshot vielfach gemeldete Risikokonten',
-        note: 'Konten ab 50.000 Followern erfordern den 5-fachen Schwellenwert; erkennt auch RTs und Zitate gemeldeter Fremder durch gefolgte Konten.',
+        desc: 'Filtert Risikokonten mit objektiven Spam-Meldungen im Community-Snapshot',
+        note: 'Zählt nur objektive Kategorien (Spam/Betrug/NSFW/Werbung/Bot) ohne subjektive „Sonstige“-Stimmen. 5× Schutz ab 50.000 Followern; kommentierte Zitate von Gefolgten bleiben geschützt, während reine RTs geprüft werden.',
       },
       keywords: {
         title: 'Eigene Wortfilter',
-        desc: 'Prüft Beitragstext, Bio, Anzeigename/@Handle und entfaltete URLs',
-        note: 'Hauptschalter für deine eigenen Wortfilter. Öffentliche Wortpakete lassen sich separat unter Wortfilter schalten.',
+        desc: 'Prüft Beitragstext, Bio, Anzeigename/@Handle und entfaltete URLs (mit Ausnahmen)',
+        note: 'Hauptschalter für deine eigenen Wortfilter (optional mit Ausnahmewörtern je Regel). Öffentliche Wortpakete lassen sich separat unter Wortfilter schalten.',
       },
       domainFilter: {
         title: 'Externer Domain-Filter',
@@ -172,12 +179,12 @@ export const de: ExtensionMessages = {
       accountQuality: {
         title: 'Kontoqualität',
         desc: 'Filtert frische Wegwerfkonten, Standard-Avatar-Antwortbots und schiefe Follow-Raten',
-        note: 'Kontoalter gilt unter 500 Followern; Standard-Avatar in Antworten unter 200 Followern; Follow-Verhältnis unter 1.000 Followern ab Mindest-Following.',
+        note: 'Kontoalter gilt unter 500 Followern (Unternehmens-/Behördenkonten ausgenommen); Standard-Avatar in Antworten unter 200 Followern; Follow-Verhältnis unter 1.000 Followern ab Mindest-Following.',
       },
       languageFilter: {
         title: 'Sprachfilter',
         desc: 'Behalte nur Sprachen, die du liest, oder blockiere gezielt fremdsprachigen Spam',
-        note: 'Nutzt das native Sprachtag von X; reine Medien-, Emoji- oder nicht klassifizierte Kurzposts passieren immer. Ein Preset-Wechsel behält deine Sprachauswahl.',
+        note: 'Nutzt das native Sprachtag von X samt lokaler CJK-Schriftkorrektur (chinesische Han-Posts ohne Kana passieren bei erlaubtem Chinesisch auch bei fälschlichem Japanisch-Tag); Medien/Emojis passieren immer.',
       },
       hidePromotedAds: {
         title: 'Gesponserte Werbung ausblenden',
@@ -195,8 +202,16 @@ export const de: ExtensionMessages = {
         unit: 'Follower',
       },
       maxDailyTweets: { title: 'Max. historische Beiträge/Tag', unit: '/ Tag' },
+      dailyAverageMaxFollowers: {
+        title: 'Max. Follower für Tagesschnitt-Prüfung (0 = alle)',
+        unit: 'Follower',
+      },
       slidingWindowHours: { title: 'Kurzzeitfenster-Dauer', unit: 'Std.' },
       slidingWindowMaxTweets: { title: 'Max. Beiträge im Fenster', unit: 'Posts' },
+      maxTopLevelRepliesPerAuthor: {
+        title: 'Max. direkte Antworten pro Autor im Thread (0 = aus)',
+        unit: 'Antworten',
+      },
       minBlockCount: { title: 'Community-Meldeschwelle', unit: 'Meldungen' },
       maxHashtags: { title: 'Max. #Hashtags', unit: 'Tags' },
       maxCashtags: { title: 'Max. $Cashtags', unit: 'Tags' },
@@ -228,7 +243,11 @@ export const de: ExtensionMessages = {
       blockCommentGiveaway:
         '„Kommentiere für DM“-Köder und RT+Follow-Gewinnspiele blockieren',
       blockFollowBack: 'Follow-for-Follow- und Gegenseitig-Folgen-Aufrufe blockieren',
-      slidingWindowEnabled: 'Auch kurzzeitiges Burst-Fluten erkennen',
+      dailyAverageEnabled: 'Prüfung des historischen Tagesschnitts aktivieren',
+      dailyAverageExemptReplies:
+        'Antworten von der historischen Tagesschnitt-Prüfung ausnehmen',
+      slidingWindowEnabled:
+        'Auch Burst-Fluten anhand echter Zeitstempel erkennen',
       blockDefaultAvatarInReplies:
         'Konten mit Standard-Avatar und wenigen Followern in Antworten filtern',
     },
@@ -257,6 +276,13 @@ export const de: ExtensionMessages = {
             ? ` · > ${maxWindow} Posts in ${hours} Std.`
             : ' · Burst-Fenster aus'
         }`,
+      highFreqDaily: (daily) => `Tagesschnitt > ${daily}`,
+      highFreqDailyFollowers: (followers) => `< ${followers} Follower`,
+      highFreqReplyExempt: 'Antworten vom Tagesschnitt frei',
+      highFreqWindow: (hours, maxWindow) =>
+        `> ${maxWindow} Posts in ${hours} Std.`,
+      highFreqTopLevelReplies: (count) =>
+        `≤ ${count} Direktantworten / Thread`,
       crowdBlock: (min) =>
         `Meldungen ≥ ${min} · 5× Schutz ab 50k Followern`,
       keywordsLocalOn: (count) => `Eigene aktiv (${count})`,
@@ -277,6 +303,49 @@ export const de: ExtensionMessages = {
         } · Medien/Emojis frei`,
       hideAds: 'Entfernt Werbung sauber ohne Platzhalter oder Protokolleinträge',
     },
+    sandbox: {
+      title: 'Regel-Testlabor (Dry-Run-Sandbox)',
+      desc: 'Füge Beispieltext ein und wähle Kontextsignale, um Treffer oder Ausnahmen lokal in < 1 ms zu testen (ohne Netzwerk oder Protokoll).',
+      resetBtn: 'Beispiel zurücksetzen',
+      sampleTextLabel: 'Beispiel-Post / Antworttext',
+      sampleTextPlaceholder:
+        'Beitrag, Antwort oder URL einfügen, um deine aktuellen Regeln zu testen…',
+      quotedTextLabel: 'Zitierter Beitragstext',
+      quotedTextPlaceholder: 'Text des zitierten Posts (z. B. Spam oder Werbung)…',
+      sceneLabel: 'Bereich',
+      scenes: {
+        for_you: 'Für-dich-Timeline',
+        following: 'Folge-ich-Timeline',
+        lists: 'Listen-Timeline',
+        reply: 'Antworten',
+        search: 'Suche',
+        profile: 'Profil',
+        bookmarks: 'Lesezeichen',
+      },
+      followersLabel: 'Follower des Autors',
+      likesLabel: 'Likes',
+      dailyRateLabel: 'Historisch / Tag',
+      bioLabel: 'Bio / Link des Autors (optional)',
+      bioPlaceholder: 'z. B. https://linktr.ee/creator oder t.me/+abc',
+      togglesLabel: 'Kontext- & Beziehungssignale',
+      toggleFollowing: 'Folgst du',
+      toggleFollowedBy: 'Folgt dir',
+      toggleNestedReply: 'Verschachtelte Antwort',
+      toggleTrustedThread: 'Vertrauter Thread',
+      toggleSelfThread: 'Autor-Selbst-Thread',
+      toggleOwnPost: 'Unter eigenem Post',
+      toggleQuoteTweet: 'Zitat-Post (QT)',
+      emptyPrompt:
+        'Gib oben Beispieltext, Bio-Link oder Zitat ein, um die Live-Entscheidung zu sehen.',
+      pausedHint: 'Der Hauptschalter des Filters ist derzeit pausiert.',
+      statusAllow: 'Erlaubt · Passiert aktuelle Regeln',
+      statusBadgeOnly: 'Erlaubt · Nur Risiko-Badge im Profil',
+      statusBlocked: (actionLabel) => `Würde gefiltert (${actionLabel})`,
+      matchedRuleLabel: 'Ausgelöste Regel',
+      jumpToRuleBtn: 'Zur Regel springen',
+      exemptionsHeading: 'Aktive Schutzregeln & Ausnahmen',
+      suspectedHeading: 'Prüfsignale',
+    },
   },
   quick: {
     pausedBanner: 'Filter pausiert; neue Beiträge erscheinen ungefiltert.',
@@ -293,6 +362,7 @@ export const de: ExtensionMessages = {
     crowdMinLabel: 'Community-Schwelle',
     crowdMinUnit: 'Meldungen',
     exemptFollowing: 'Gefolgte Konten ausnehmen',
+    exemptFollowers: 'Follower-Antworten schützen',
     quickKeywordHeading: 'Schneller Wortfilter',
     manageKeywords: 'Verwalten',
     quickKeywordAria: 'Schnelles Stichwort',
@@ -379,6 +449,8 @@ export const de: ExtensionMessages = {
       url: 'URL',
     },
     onlyRepliesPill: 'Nur Antworten',
+    excludeWordsPill: (count) => `${count} Ausnahmen`,
+    excludeWordsTooltip: (words) => `Ausgenommen bei: ${words}`,
     enableItemAria: (pattern) => `Wortfilter ${pattern} umschalten`,
     editItemAria: (pattern) => `${pattern} bearbeiten`,
     deleteItemAria: (pattern) => `${pattern} löschen`,
@@ -423,6 +495,14 @@ export const de: ExtensionMessages = {
       exemptDesc: 'Überspringt diesen Wortfilter ab der angegebenen Followerzahl.',
       exemptThresholdLabel: 'Follower-Freigrenze',
       exemptPositiveError: 'Bitte eine positive Ganzzahl für die Freigrenze eingeben',
+      excludeWordsLabel: 'Ausnahmewörter / Ausschlüsse (optional)',
+      excludeWordsHelp:
+        'Mit Kommas oder Zeilenumbrüchen trennen. Enthält der Bereich ein Ausnahmewort, wird diese Regel übersprungen.',
+      excludeWordsPlaceholder: 'z. B. Warnung, Faktencheck, offiziell',
+      excludeWordsMaxCountError: (count) =>
+        `Maximal ${count} Ausnahmewörter erlaubt`,
+      excludeWordsMaxLenError: (count) =>
+        `Jedes Ausnahmewort darf höchstens ${count} Zeichen lang sein`,
       noteLabel: 'Notiz (optional)',
       notePlaceholder: 'Wofür diese Regel gedacht ist',
       enableItemTitle: 'Diesen Wortfilter aktivieren',
@@ -716,7 +796,16 @@ export const de: ExtensionMessages = {
       reply: 'Antworten',
       search: 'Suche',
       profile: 'Profil',
+      bookmarks: 'Lesezeichen',
     },
+    suspectedFilterLabel: 'Mögliche Fehlalarme',
+    suspectedFilterTooltip:
+      'Zeigt gefilterte Einträge mit vielen Followern, Follower-Antwort, vielen Likes, kommentiertem Zitat oder vertrautem Thread',
+    suspectedSignalsHeading: 'Prüfsignale (Nachprüfung empfohlen)',
+    suspectedBadgeFallback: 'Prüfenswert',
+    emptySuspectedTitle: 'Keine möglichen Fehlalarme',
+    emptySuspectedDesc:
+      'Keiner der gespeicherten Einträge weist Signale für viele Follower, Follower-Antwort, viele Likes oder kommentierte Zitate auf.',
     blockedFromLogReason: (ruleLabel) => `Aus Protokoll gesperrt (${ruleLabel})`,
     addedWhiteNotice: (account) =>
       `@${account} zur Positivliste hinzugefügt. Lade X neu, um entfernte Posts wiederherzustellen.`,
@@ -921,6 +1010,7 @@ export const de: ExtensionMessages = {
         enabled: 'Filter aktiv',
         interceptionMode: 'Darstellungsmodus',
         exemptFollowing: 'Gefolgte ausnehmen',
+        exemptFollowers: 'Follower-Antworten schützen',
         profileSceneBadgeOnly: 'Nur Profil-Badges',
         syncNativeXBlock: 'X-Block synchronisieren',
         enableCrowdReport: 'Community-Teilen',

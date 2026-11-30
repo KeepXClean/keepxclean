@@ -91,15 +91,18 @@ export const zhTW: ExtensionMessages = {
     manageDomainsLink: '管理外連網域 →',
     sceneModes: {
       title: '分場景呈現策略',
-      desc: '可依「為你推薦」「跟隨中」「留言區」「搜尋」個別覆寫呈現方式。',
+      desc: '可依「為你推薦」「跟隨中」「列表」「留言區」「搜尋」個別覆寫呈現方式。',
       allInherit: '全部跟隨全域',
       overrideCount: (count) => `${count} 項自訂`,
       resetAllBtn: '全部恢復跟隨全域',
       bypassNote:
         '「略過自動規則」會在對應場景放行啟發式自動規則，但仍嚴格尊重你的手動本地黑名單與推廣廣告規則。',
+      bookmarksNote:
+        '書籤頁（/i/bookmarks）預設僅清理原生推廣廣告，絕不攔截或隱藏你自己收藏的推文。',
       scenes: {
         for_you: '為你推薦動態牆',
         following: '跟隨中動態牆',
+        lists: '列表動態牆',
         reply: '留言區回覆',
         search: '搜尋結果',
       },
@@ -110,11 +113,14 @@ export const zhTW: ExtensionMessages = {
         bypass: '略過自動規則',
       },
     },
-    exemptionsTitle: '場景豁免',
-    exemptionsDesc: '讓過濾符合你的主動選擇。',
+    exemptionsTitle: '場景與智慧豁免',
+    exemptionsDesc: '結合你的跟隨關係與對話語境，避免誤傷真實交流。',
     exemptFollowingTitle: '豁免已跟隨的帳號',
     exemptFollowingDesc:
-      '跳過帳號與語種等啟發式規則；自訂關鍵字、本地黑名單、推廣廣告及轉推/引用的陌生風險號仍正常過濾。',
+      '跳過帳號與語種等啟發式規則，並保護跟隨對象帶實質評論的引用貼文（QT）；純轉推垃圾源、自訂關鍵字、本地黑名單與推廣廣告仍正常過濾。',
+    exemptFollowersTitle: '保護跟隨你的粉絲回覆',
+    exemptFollowersDesc:
+      '對跟隨你的粉絲（及你自己發貼下的讀者回覆）自動豁免簡短支持語、純表情與無外鏈回饋截圖限制。',
     profileBadgeOnlyTitle: '個人主頁僅顯示提示',
     profileBadgeOnlyDesc:
       '主動造訪存在風險記錄的帳號主頁時保留推文並顯示風險標籤；一般乾淨主頁不打擾。',
@@ -130,7 +136,7 @@ export const zhTW: ExtensionMessages = {
       replySpam: {
         title: '留言區灌水與高仿',
         desc: '過濾純表情/極短灌水、冒充原推主高仿號、同貼重複複製洗版與私域導流小號',
-        note: '不再對低粉藍標一刀切誤傷，而是依行為特徵精準識別：原推主本人續寫的連載 Thread 自動豁免；中/日/韓字元按 2 倍資訊量權重計算（如權重 6 約等於 3 個漢字或 6 個英文字母）；GitHub 或個人部落格外鏈不受導流規則影響。',
+        note: '精準保護真實討論：作者自回覆連載 Thread、非首層樓中樓對話、OP/本人/已跟隨參與過的受信任討論分支、高讚神回覆（≥ 50 讚）、帶引號/書名號舉例討論，以及掛 Linktree / lit.link / solo.to / beacons.ai 的創作者正常長評均自動放行。',
       },
       grokFilter: {
         title: 'Grok 互動控制',
@@ -144,18 +150,18 @@ export const zhTW: ExtensionMessages = {
       },
       highFrequency: {
         title: '高頻發貼過濾',
-        desc: '減少機器號高頻發布與短時間重複洗版',
-        note: '歷史日均以帳號總推文數 / 註冊天數計算，並要求至少發布過 30 則。短期視窗僅在首頁與搜尋流統計，不會在點進詳情頁閱讀長連載 Thread 時誤截斷。',
+        desc: '雙軌治理機器號高頻發推與真實發布時間短期洗版',
+        note: '短期滑動視窗採用推文真實發布時間（Snowflake ID / created_at）驅動，翻舊帖或搜尋多天歷史推文絕不誤判突發洗版；歷史終身日均預設對留言區豁免，且僅針對低粉或極端跟隨比疑似機器號生效，金標企業與灰標機構自動豁免。',
       },
       crowdBlock: {
         title: '社群記錄過濾',
-        desc: '參考社群快照，過濾達到門檻的高危帳號',
-        note: '粉絲數達到 5 萬或被快照標記為高粉的帳號，門檻自動乘以 5；遇到跟隨的人轉推/引用高危陌生帳號時，也會穿透檢測被轉推源。',
+        desc: '基於客觀垃圾標籤社群快照，過濾達到門檻的高危帳號',
+        note: '僅統計垃圾/詐騙/色情/廣告/水軍五類客觀標籤票數，自動排除純主觀「其他」票誤傷；5 萬粉以上帳號按 5 倍門檻保護；跟隨對象發表帶實質評論的引用貼文免連坐，純轉推仍穿透攔截。',
       },
       keywords: {
         title: '自訂關鍵字',
-        desc: '依內文、簡介、暱稱與展開連結比對',
-        note: '這裡控制自訂詞條總開關。公共詞庫獨立啟停，可在關鍵字頁面管理。',
+        desc: '依內文、簡介、暱稱與展開連結比對，支援選填排除詞',
+        note: '這裡控制自訂詞條總開關（單條關鍵字可設定排除詞避免誤傷）。公共詞庫獨立啟停，可在關鍵字頁面管理。',
       },
       domainFilter: {
         title: '外連網域過濾',
@@ -170,12 +176,12 @@ export const zhTW: ExtensionMessages = {
       accountQuality: {
         title: '帳號品質過濾',
         desc: '依註冊時間、回覆區預設頭像與異常跟隨比篩選',
-        note: '註冊天數檢測限粉絲 < 500 的帳號；預設頭像檢測限回覆區且粉絲 < 200 的帳號；跟隨比例檢測限粉絲 < 1,000 且達到最低跟隨數的帳號。',
+        note: '註冊天數檢測限粉絲 < 500 的帳號（金標企業與灰標機構自動豁免）；預設頭像檢測限回覆區且粉絲 < 200 的帳號；跟隨比例檢測限粉絲 < 1,000 且達到最低跟隨數的帳號。',
       },
       languageFilter: {
         title: '推文語種過濾',
         desc: '保留常讀語種或排除特定外語洗版',
-        note: '基於 X 原生語種識別過濾；純圖片、純影片、純表情或無法識別語種的短推文始終自動放行。切換上方預設強度不會覆蓋你的語種偏好。',
+        note: '結合 X 原生語種與本機中日漢字糾偏（允許中文時，含漢字無假名卻被 X 誤標日語的推文自動按中文放行）；純圖片、純影片、純表情或短推文始終放行。',
       },
       hidePromotedAds: {
         title: '隱藏推廣廣告',
@@ -193,8 +199,16 @@ export const zhTW: ExtensionMessages = {
         unit: '粉絲',
       },
       maxDailyTweets: { title: '歷史日均上限', unit: '則 / 天' },
+      dailyAverageMaxFollowers: {
+        title: '歷史日均檢測粉絲上限（0 = 不依粉絲豁免）',
+        unit: '粉絲',
+      },
       slidingWindowHours: { title: '觀察時間視窗', unit: '小時' },
       slidingWindowMaxTweets: { title: '視窗內推文上限', unit: '則' },
+      maxTopLevelRepliesPerAuthor: {
+        title: '同貼單人獨立首層回覆上限（0 = 關閉）',
+        unit: '則',
+      },
       minBlockCount: { title: '社群記錄門檻', unit: '次' },
       maxHashtags: { title: 'Hashtag 上限', unit: '個' },
       maxCashtags: { title: 'Cashtag 上限', unit: '個' },
@@ -220,7 +234,9 @@ export const zhTW: ExtensionMessages = {
       blockCommentGiveaway:
         '攔截「留言區扣口令私訊發你」與轉讚評抽獎引流貼',
       blockFollowBack: '攔截互追互讚、抱團洗粉水貼',
-      slidingWindowEnabled: '同時檢測短期洗版',
+      dailyAverageEnabled: '啟用歷史終身日均發推檢測',
+      dailyAverageExemptReplies: '留言區豁免歷史終身日均檢測',
+      slidingWindowEnabled: '同時檢測真實發推時間短期洗版',
       blockDefaultAvatarInReplies: '檢測回覆區預設頭像帳號',
     },
     summary: {
@@ -248,6 +264,12 @@ export const zhTW: ExtensionMessages = {
             ? ` · ${hours} 小時內出現 > ${maxWindow} 則`
             : ' · 短期洗版檢測已關'
         }`,
+      highFreqDaily: (daily) => `歷史日均 > ${daily} 則`,
+      highFreqDailyFollowers: (followers) => `< ${followers} 粉生效`,
+      highFreqReplyExempt: '留言區免查歷史日均',
+      highFreqWindow: (hours, maxWindow) =>
+        `${hours} 小時內 > ${maxWindow} 則`,
+      highFreqTopLevelReplies: (count) => `同貼首層回覆 ≤ ${count} 則`,
       crowdBlock: (min) =>
         `社群記錄 ≥ ${min} 次 · 5 萬粉以上帳號自動按 5 倍門檻保護`,
       keywordsLocalOn: (count) => `自訂詞已啟用 ${count} 條`,
@@ -268,6 +290,47 @@ export const zhTW: ExtensionMessages = {
         } · 純圖/表情自動放行`,
       hideAds: '始終直接移除動態牆與留言區原生推廣廣告，不留摺疊條、不洗版記錄',
     },
+    sandbox: {
+      title: '規則試運行回測沙盒',
+      desc: '貼上推文或留言文字、勾選語境條件，純本機 < 1ms 即時預覽目前規則命中結果或防誤傷豁免（不連網、不寫日誌）。',
+      resetBtn: '重設樣本',
+      sampleTextLabel: '測試推文 / 留言內文',
+      sampleTextPlaceholder: '貼上一段推文、回覆或連結，即時驗證目前設定是否攔截…',
+      quotedTextLabel: '被引用推文內文',
+      quotedTextPlaceholder: '輸入被引用原貼文字（如引流或黑灰產內容）…',
+      sceneLabel: '所在場景',
+      scenes: {
+        for_you: '為你推薦動態牆',
+        following: '跟隨中動態牆',
+        lists: '列表動態牆',
+        reply: '留言區回覆',
+        search: '搜尋結果',
+        profile: '個人主頁',
+        bookmarks: '書籤收藏頁',
+      },
+      followersLabel: '作者粉絲數',
+      likesLabel: '推文按讚數',
+      dailyRateLabel: '歷史日均發推',
+      bioLabel: '作者簡介 / 外鏈（選填）',
+      bioPlaceholder: '例如：https://linktr.ee/creator 或 t.me/+abc',
+      togglesLabel: '語境與關係訊號',
+      toggleFollowing: '已跟隨作者',
+      toggleFollowedBy: '跟隨你的粉絲',
+      toggleNestedReply: '樓中樓回覆',
+      toggleTrustedThread: '受信任討論串',
+      toggleSelfThread: '作者自回覆連載',
+      toggleOwnPost: '我的主貼下方',
+      toggleQuoteTweet: '帶評引用貼文 (QT)',
+      emptyPrompt: '在上方輸入推文內文、簡介外鏈或引用內容，即可即時預覽判定結果。',
+      pausedHint: '目前淨空總開關處於暫停狀態。',
+      statusAllow: '放行 · 未觸發攔截規則',
+      statusBadgeOnly: '放行 · 個人主頁僅顯示風險提示',
+      statusBlocked: (actionLabel) => `將會攔截（${actionLabel}）`,
+      matchedRuleLabel: '命中規則',
+      jumpToRuleBtn: '定位該規則',
+      exemptionsHeading: '生效的防誤傷保護與豁免',
+      suspectedHeading: '複盤關注訊號',
+    },
   },
   quick: {
     pausedBanner: '淨空已暫停，新載入內容按原樣顯示。',
@@ -283,6 +346,7 @@ export const zhTW: ExtensionMessages = {
     crowdMinLabel: '社群記錄門檻',
     crowdMinUnit: '次',
     exemptFollowing: '豁免已跟隨帳號',
+    exemptFollowers: '保護跟隨你的粉絲回覆',
     quickKeywordHeading: '快速封鎖關鍵字',
     manageKeywords: '管理詞庫',
     quickKeywordAria: '快速關鍵字',
@@ -367,6 +431,8 @@ export const zhTW: ExtensionMessages = {
       url: '連結',
     },
     onlyRepliesPill: '僅回覆區',
+    excludeWordsPill: (count) => `排除 ${count} 詞`,
+    excludeWordsTooltip: (words) => `包含以下排除詞時放行：${words}`,
     enableItemAria: (pattern) => `啟用關鍵字 ${pattern}`,
     editItemAria: (pattern) => `編輯 ${pattern}`,
     deleteItemAria: (pattern) => `刪除 ${pattern}`,
@@ -411,6 +477,13 @@ export const zhTW: ExtensionMessages = {
       exemptDesc: '粉絲數達到指定值時跳過這條關鍵字。',
       exemptThresholdLabel: '粉絲豁免門檻',
       exemptPositiveError: '請輸入正整數粉絲豁免值',
+      excludeWordsLabel: '排除詞 / 例外詞（選填）',
+      excludeWordsHelp:
+        '可用逗號或換行分隔。比對範圍內只要同時包含任意排除詞，即跳過此規則。',
+      excludeWordsPlaceholder: '例如：防詐, 闢謠, 官方公告',
+      excludeWordsMaxCountError: (count) => `最多支援填寫 ${count} 個排除詞`,
+      excludeWordsMaxLenError: (count) =>
+        `單個排除詞長度不能超過 ${count} 個字元`,
       noteLabel: '備註（選填）',
       notePlaceholder: '記錄這條規則的用途',
       enableItemTitle: '啟用這條關鍵字',
@@ -696,7 +769,16 @@ export const zhTW: ExtensionMessages = {
       reply: '回覆區',
       search: '搜尋',
       profile: '個人主頁',
+      bookmarks: '書籤頁',
     },
+    suspectedFilterLabel: '疑似誤傷',
+    suspectedFilterTooltip:
+      '篩選包含高粉創作者、跟隨你的粉絲、高讚回覆、帶評引用或受信任討論語境的記錄以便快速複盤加白',
+    suspectedSignalsHeading: '複盤提示訊號（建議核對是否誤攔）',
+    suspectedBadgeFallback: '建議複盤',
+    emptySuspectedTitle: '尚無疑似誤傷記錄',
+    emptySuspectedDesc:
+      '目前保留的記錄中未發現高粉、粉絲互動、高讚或帶評引用等疑似誤攔特徵。',
     blockedFromLogReason: (ruleLabel) => `從攔截記錄封鎖（${ruleLabel}）`,
     addedWhiteNotice: (account) =>
       `已將 @${account} 加入本地白名單。先前已被直接隱藏的推文可重新整理 X 恢復。`,
@@ -893,6 +975,7 @@ export const zhTW: ExtensionMessages = {
         enabled: '啟用淨空',
         interceptionMode: '呈現方式',
         exemptFollowing: '豁免已跟隨帳號',
+        exemptFollowers: '保護粉絲回覆',
         profileSceneBadgeOnly: '主頁僅顯示標籤',
         syncNativeXBlock: '同步 X 原生封鎖',
         enableCrowdReport: '社群共享',

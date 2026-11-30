@@ -1,9 +1,13 @@
 import {
+  applyPresetToConfig,
   createDefaultConfig,
+  CURRENT_PRESET_VERSION,
   isCloudKeywordLangGroup,
   isUILocaleSetting,
   isUIThemeSetting,
   isValidDomainRule,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   mergeCloudKeywords,
   normalizeDomainRule,
   RESERVED_X_PATHS,
@@ -31,6 +35,7 @@ export const PROTO_POLLUTION_KEYS = new Set([
 export const SCENE_MODE_KEYS: readonly SceneModeKey[] = [
   'for_you',
   'following',
+  'lists',
   'reply',
   'search',
 ];
@@ -88,6 +93,8 @@ export type ValidationErrors = Pick<
   | 'invalidSnapshotUid'
   | 'invalidSnapshotTag'
   | 'invalidCloudKeywords'
+  | 'tooManyExcludeWords'
+  | 'invalidExcludeWord'
 >;
 
 export const SILENT_VALIDATION_ERRORS: ValidationErrors = {
@@ -128,10 +135,19 @@ export const SILENT_VALIDATION_ERRORS: ValidationErrors = {
   invalidSnapshotUid: 'Invalid snapshot UID',
   invalidSnapshotTag: 'Invalid snapshot tag',
   invalidCloudKeywords: 'Invalid cloud keywords',
+  tooManyExcludeWords: (count) => `Exclude words exceed ${count}`,
+  invalidExcludeWord: 'Invalid exclude word',
 };
 
 export const UID = /^\d{1,25}$/;
 export const SCREEN_NAME = /^[a-zA-Z0-9_]{1,15}$/;
+function hasControlChars(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 const scopes = ['text', 'bio', 'name', 'url'];
 const tags = ['spam', 'nsfw', 'scam', 'ad', 'bot', 'other'];
@@ -341,6 +357,40 @@ export function validateKeywordWithErrors(
     ).trim();
     if (cat) packCategory = cat;
   }
+  let excludeWords: string[] | undefined;
+  if (x.excludeWords !== undefined) {
+    const rawExcludeWords = assertDenseArrayWithErrors(
+      x.excludeWords,
+      'keyword.excludeWords',
+      e
+    );
+    assert(
+      rawExcludeWords.length <= MAX_KEYWORD_EXCLUDE_WORDS,
+      e.tooManyExcludeWords(MAX_KEYWORD_EXCLUDE_WORDS)
+    );
+    const normalizedExclude: string[] = [];
+    const seenExclude = new Set<string>();
+    for (let i = 0; i < rawExcludeWords.length; i++) {
+      const rawWord = rawExcludeWords[i];
+      assert(
+        typeof rawWord === 'string' && !hasControlChars(rawWord),
+        e.invalidExcludeWord
+      );
+      const trimmed = rawWord.trim();
+      assert(
+        trimmed.length >= 1 && trimmed.length <= MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+        e.invalidExcludeWord
+      );
+      const lower = trimmed.toLowerCase();
+      if (!seenExclude.has(lower)) {
+        seenExclude.add(lower);
+        normalizedExclude.push(trimmed);
+      }
+    }
+    if (normalizedExclude.length > 0) {
+      excludeWords = normalizedExclude;
+    }
+  }
   return {
     id: stringWithErrors(x.id, 'keyword.id', e, 200, false),
     pattern,
@@ -363,6 +413,7 @@ export function validateKeywordWithErrors(
           return val > 0 ? { maxFollowersExempt: val } : {};
         })()
       : {}),
+    ...(excludeWords !== undefined ? { excludeWords } : {}),
     ...(langGroup !== undefined ? { langGroup } : {}),
     ...(packCategory !== undefined ? { packCategory } : {}),
   };
@@ -549,6 +600,13 @@ export function validateConfigWithErrors(
     );
     preset = x.preset as FilterConfig['preset'];
   }
+  const rawPresetVersion =
+    x.presetVersion !== undefined
+      ? numberWithErrors(x.presetVersion, 'presetVersion', e, 1, true)
+      : undefined;
+  const isPreV030 =
+    rawPresetVersion === undefined ||
+    rawPresetVersion < CURRENT_PRESET_VERSION;
   const presetForDefaults =
     preset === 'light' || preset === 'standard' || preset === 'strict'
       ? preset
@@ -556,6 +614,11 @@ export function validateConfigWithErrors(
   const defaults = createDefaultConfig(presetForDefaults);
   const out = structuredClone(defaults);
   out.preset = preset;
+  out.presetVersion =
+    rawPresetVersion !== undefined &&
+    rawPresetVersion >= CURRENT_PRESET_VERSION
+      ? rawPresetVersion
+      : CURRENT_PRESET_VERSION;
   if (x.locale !== undefined) {
     assert(isUILocaleSetting(x.locale), e.invalidLocale);
     out.locale = x.locale;
@@ -567,6 +630,7 @@ export function validateConfigWithErrors(
   for (const key of [
     'enabled',
     'exemptFollowing',
+    'exemptFollowers',
     'profileSceneBadgeOnly',
     'syncNativeXBlock',
     'enableCrowdReport',
@@ -588,6 +652,7 @@ export function validateConfigWithErrors(
     const mergedModes: Record<SceneModeKey, SceneModeOverride> = {
       for_you: 'inherit',
       following: 'inherit',
+      lists: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     };
@@ -768,6 +833,14 @@ export function validateConfigWithErrors(
     ),
     e.disjointListsRequired
   );
+  if (
+    isPreV030 &&
+    (out.preset === 'light' ||
+      out.preset === 'standard' ||
+      out.preset === 'strict')
+  ) {
+    return applyPresetToConfig(out, out.preset);
+  }
   return out;
 }
 

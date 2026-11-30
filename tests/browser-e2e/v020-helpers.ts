@@ -26,6 +26,7 @@ export interface StoredKeywordRuleItem {
   pattern: string;
   isRegex: boolean;
   scopes: string[];
+  excludeWords?: string[];
   onlyInReplies?: boolean;
   maxFollowersExempt?: number;
   note?: string;
@@ -71,10 +72,13 @@ export interface StoredInstalledRulePack extends RulePackPayloadV1 {
 
 export interface StoredFilterConfig {
   version?: number;
+  presetVersion?: number;
   enabled?: boolean;
   preset?: string;
   interceptionMode?: string;
+  sceneModes?: Record<string, string>;
   exemptFollowing?: boolean;
+  exemptFollowers?: boolean;
   syncNativeXBlock?: boolean;
   enableCrowdReport?: boolean;
   onboardingDismissed?: boolean;
@@ -83,6 +87,17 @@ export interface StoredFilterConfig {
   whitelistUids?: Record<string, unknown>;
   installedPacks?: StoredInstalledRulePack[];
   rules?: {
+    highFrequency?: {
+      enabled?: boolean;
+      dailyAverageEnabled?: boolean;
+      dailyAverageExemptReplies?: boolean;
+      maxDailyTweets?: number;
+      dailyAverageMaxFollowers?: number;
+      slidingWindowEnabled?: boolean;
+      slidingWindowHours?: number;
+      slidingWindowMaxTweets?: number;
+      maxTopLevelRepliesPerAuthor?: number;
+    };
     keywords?: {
       enabled?: boolean;
       items?: StoredKeywordRuleItem[];
@@ -109,11 +124,13 @@ export interface StoredInterceptionLogEntry {
   authorName: string;
   authorAvatar?: string;
   tweetSnippet: string;
-  scene: 'timeline' | 'reply' | 'search' | 'profile';
+  scene: 'timeline' | 'reply' | 'search' | 'profile' | 'bookmarks';
   ruleId: string;
   reasonText: string;
   timestamp: number;
   evidence?: Array<{ key?: string; label: string; value: string | number | boolean }>;
+  suspectedFalsePositive?: boolean;
+  suspectedSignals?: string[];
 }
 
 export interface StoredStats {
@@ -573,14 +590,18 @@ function readJsonManifest(filePath: string, targetLabel: string, rebuildHint: st
   }
 }
 
-function assertSharedManifestContract(manifest: BuiltManifest, targetLabel: string): void {
+function assertSharedManifestContract(
+  manifest: BuiltManifest,
+  targetLabel: string,
+  expectedVersion: string
+): void {
   assert(
     manifest.manifest_version === 3,
     `Expected ${targetLabel} manifest_version to be 3, got ${JSON.stringify(manifest.manifest_version)}`
   );
   assert(
-    manifest.version === '0.2.0',
-    `Expected ${targetLabel} MV3 manifest version to be "0.2.0", got "${String(manifest.version)}". Bump apps/extension/package.json to "0.2.0" and rebuild with "pnpm --filter @keepxclean/extension zip" and "pnpm --filter @keepxclean/extension build:firefox".`
+    manifest.version === expectedVersion,
+    `Expected ${targetLabel} MV3 manifest version to be "${expectedVersion}", got "${String(manifest.version)}". Rebuild with "pnpm --filter @keepxclean/extension zip" and "pnpm --filter @keepxclean/extension build:firefox".`
   );
   assert(
     Array.isArray(manifest.permissions) &&
@@ -598,10 +619,18 @@ function assertSharedManifestContract(manifest: BuiltManifest, targetLabel: stri
 
 /**
  * Verifies both Chrome MV3 and Firefox MV3 built manifests BEFORE launching Chromium.
- * Enforces strict v0.2.0 version, MV3 format, zero-extra-permissions (`['alarms', 'storage']`),
+ * Enforces package.json-aligned version, MV3 format, zero-extra-permissions (`['alarms', 'storage']`),
  * Chrome background service worker, and Firefox Gecko ID / min version / scripts.
  */
 export function verifyBuiltManifests(rootDir: string): VerifiedManifestsResult {
+  const extPkgPath = path.join(rootDir, 'apps/extension/package.json');
+  const extPkg = JSON.parse(fs.readFileSync(extPkgPath, 'utf8')) as { version?: unknown };
+  assert(
+    typeof extPkg.version === 'string' && /^\d+\.\d+\.\d+$/.test(extPkg.version),
+    `Expected valid semver in apps/extension/package.json, got ${JSON.stringify(extPkg.version)}`
+  );
+  const expectedVersion = extPkg.version;
+
   const chromeManifestPath = path.join(rootDir, 'apps/extension/.output/chrome-mv3/manifest.json');
   const firefoxManifestPath = path.join(rootDir, 'apps/extension/.output/firefox-mv3/manifest.json');
 
@@ -616,8 +645,8 @@ export function verifyBuiltManifests(rootDir: string): VerifiedManifestsResult {
     '"pnpm --filter @keepxclean/extension build:firefox"'
   );
 
-  assertSharedManifestContract(chromeManifest, 'Chrome');
-  assertSharedManifestContract(firefoxManifest, 'Firefox');
+  assertSharedManifestContract(chromeManifest, 'Chrome', expectedVersion);
+  assertSharedManifestContract(firefoxManifest, 'Firefox', expectedVersion);
 
   assert(
     chromeManifest.background?.service_worker === 'background.js',
@@ -642,7 +671,7 @@ export function verifyBuiltManifests(rootDir: string): VerifiedManifestsResult {
   return {
     chromeManifestPath,
     firefoxManifestPath,
-    version: '0.2.0',
+    version: expectedVersion,
   };
 }
 

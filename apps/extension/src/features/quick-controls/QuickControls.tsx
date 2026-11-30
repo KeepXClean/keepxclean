@@ -6,8 +6,10 @@ import {
   RefreshCw,
   UserRoundCheck,
 } from 'lucide-react';
+import { isSuspectedFalsePositiveLog } from '@keepxclean/shared';
 import { formatCount, useI18n } from '../../i18n';
 import { openOptions } from '../../services/client';
+import { defaultStats } from '../../services/model';
 import { useApp, mutate } from '../../state/store';
 import {
   Banner,
@@ -28,7 +30,15 @@ import { whitelistLog } from '../history/HistoryPage';
 export function QuickControls({ drawer = false }: { drawer?: boolean }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { config, stats, logs, sync } = data!;
+  const {
+    config,
+    stats = defaultStats(),
+    logs = [],
+    sync = {
+      status: 'idle' as const,
+      source: 'builtin' as const,
+    },
+  } = data!;
   const [keyword, setKeyword] = useState(''),
     [exemptBigV, setExemptBigV] = useState(false),
     [needsReloadHint, setNeedsReloadHint] = useState(false),
@@ -143,8 +153,8 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
                 label={m.quick.dailyMaxLabel}
                 value={config.rules.highFrequency.maxDailyTweets}
                 unit={m.quick.dailyMaxUnit}
-                step={0.1}
-                sliderMax={150}
+                step={1}
+                sliderMax={300}
                 onCommit={(value) =>
                   rulePatch('highFrequency', 'maxDailyTweets', value)
                 }
@@ -166,6 +176,15 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
                 checked={config.exemptFollowing}
                 onChange={(exemptFollowing) =>
                   perform({ type: 'config.patch', patch: { exemptFollowing } })
+                }
+              />
+            </Setting>
+            <Setting title={m.quick.exemptFollowers}>
+              <Switch
+                label={m.quick.exemptFollowers}
+                checked={config.exemptFollowers}
+                onChange={(exemptFollowers) =>
+                  perform({ type: 'config.patch', patch: { exemptFollowers } })
                 }
               />
             </Setting>
@@ -244,7 +263,10 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
         {visibleLogs.length ? (
           <div className="recent-list">
             {visibleLogs.map((log) => {
-              const whitelisted = Boolean(config.whitelistUids[log.authorUid]);
+              const whitelisted = Object.prototype.hasOwnProperty.call(
+                config.whitelistUids,
+                log.authorUid
+              );
               const target = log.authorScreenName || log.authorUid;
               return (
                 <div className="recent-row" key={log.id}>
@@ -256,8 +278,18 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
                           : log.authorName || log.authorUid}
                       </strong>
                       <Pill kind="neutral">
-                        {m.history.ruleLabels[log.ruleId] || log.ruleId}
+                        {Object.prototype.hasOwnProperty.call(
+                          m.history.ruleLabels,
+                          log.ruleId
+                        )
+                          ? m.history.ruleLabels[log.ruleId]
+                          : log.ruleId}
                       </Pill>
+                      {isSuspectedFalsePositiveLog(log) && (
+                        <Pill kind="warning">
+                          {m.history.suspectedBadgeFallback}
+                        </Pill>
+                      )}
                     </div>
                     <p
                       className="small muted ellipsis"

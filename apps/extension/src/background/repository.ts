@@ -1,12 +1,14 @@
 import {
   createDefaultConfig,
   createDefaultCrowdSnapshot,
+  CURRENT_PRESET_VERSION,
   isUILocaleSetting,
   isUIThemeSetting,
   STORAGE_KEYS,
   type FilterConfig,
   type InterceptionLogEntry,
   type RuleEvidence,
+  type SuspectedFalsePositiveSignal,
   type TweetScene,
 } from '@keepxclean/shared';
 import { getActiveErrors, getErrors } from '../i18n/errors';
@@ -34,6 +36,14 @@ import {
 import { PROTO_POLLUTION_KEYS } from '../services/schema';
 import { assert, validateConfig, validateSnapshot } from '../services/validation';
 import { serialQueue } from './config';
+import {
+  canonicalJson,
+  computePreMigrationSyncedHashes,
+  deepClonePlainData,
+  extractSyncedPayload,
+  sanitizePlainBackupData,
+  sha256Hex,
+} from './sync-hash';
 
 export { rollStats };
 
@@ -47,6 +57,15 @@ const VALID_LOG_SCENES = new Set<TweetScene>([
   'reply',
   'search',
   'profile',
+  'bookmarks',
+]);
+
+const VALID_SUSPECTED_SIGNALS = new Set<SuspectedFalsePositiveSignal>([
+  'high_followers',
+  'follower_reply',
+  'high_likes',
+  'quote_comment',
+  'trusted_context',
 ]);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -165,6 +184,53 @@ function sanitizeLogEntry(raw: unknown): InterceptionLogEntry | null {
   const rawSnippet = readOwnData(raw, 'tweetSnippet');
   const evidence = sanitizeLogEvidence(readOwnData(raw, 'evidence'));
 
+  let suspectedSignals: SuspectedFalsePositiveSignal[] | undefined;
+  const rawSignals = readOwnData(raw, 'suspectedSignals');
+  if (
+    Array.isArray(rawSignals) &&
+    Object.getPrototypeOf(rawSignals) === Array.prototype &&
+    Object.getOwnPropertySymbols(rawSignals).length === 0 &&
+    Object.getOwnPropertyNames(rawSignals).length === rawSignals.length + 1
+  ) {
+    const cleanedSignals: SuspectedFalsePositiveSignal[] = [];
+    const seenSignals = new Set<SuspectedFalsePositiveSignal>();
+    for (
+      let i = 0;
+      i < rawSignals.length && cleanedSignals.length < 5;
+      i++
+    ) {
+      const desc = Object.getOwnPropertyDescriptor(rawSignals, i);
+      if (
+        !desc ||
+        !('value' in desc) ||
+        typeof desc.get === 'function' ||
+        typeof desc.set === 'function'
+      ) {
+        suspectedSignals = undefined;
+        cleanedSignals.length = 0;
+        break;
+      }
+      const sig = desc.value;
+      if (
+        typeof sig === 'string' &&
+        VALID_SUSPECTED_SIGNALS.has(sig as SuspectedFalsePositiveSignal) &&
+        !seenSignals.has(sig as SuspectedFalsePositiveSignal)
+      ) {
+        seenSignals.add(sig as SuspectedFalsePositiveSignal);
+        cleanedSignals.push(sig as SuspectedFalsePositiveSignal);
+      }
+    }
+    if (cleanedSignals.length > 0) {
+      suspectedSignals = cleanedSignals;
+    }
+  }
+  const eligibleForSuspected =
+    ruleId !== 'promoted_ad' && ruleId !== 'local_blocklist';
+  const rawSuspectedFlag = readOwnData(raw, 'suspectedFalsePositive');
+  const suspectedFalsePositive =
+    eligibleForSuspected &&
+    (rawSuspectedFlag === true || Boolean(suspectedSignals?.length));
+
   const clean: InterceptionLogEntry = {
     id:
       typeof rawId === 'string' && rawId.length > 0
@@ -193,6 +259,8 @@ function sanitizeLogEntry(raw: unknown): InterceptionLogEntry | null {
       ? { authorAvatar: rawAvatar }
       : {}),
     ...(evidence ? { evidence } : {}),
+    ...(suspectedFalsePositive ? { suspectedFalsePositive: true } : {}),
+    ...(eligibleForSuspected && suspectedSignals ? { suspectedSignals } : {}),
   };
   return clean;
 }
@@ -242,52 +310,57 @@ export async function writeConfig(
 }
 
 export function normalizeCloudSyncMeta(raw: unknown): CloudSyncMeta {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (!isPlainRecord(raw)) {
     return defaultCloudSyncMeta();
   }
-  const obj = raw as Record<string, unknown>;
+  const rawStatus = readOwnData(raw, 'status');
   const status =
-    typeof obj.status === 'string' &&
-    CLOUD_SYNC_STATUSES.has(obj.status as CloudSyncStatus)
-      ? (obj.status as CloudSyncStatus)
+    typeof rawStatus === 'string' &&
+    CLOUD_SYNC_STATUSES.has(rawStatus as CloudSyncStatus)
+      ? (rawStatus as CloudSyncStatus)
       : 'idle';
   const meta: CloudSyncMeta = {
-    enabled: obj.enabled === true,
+    enabled: readOwnData(raw, 'enabled') === true,
     status,
   };
-  if (typeof obj.lastPushAt === 'number' && Number.isFinite(obj.lastPushAt)) {
-    meta.lastPushAt = obj.lastPushAt;
+  const lastPushAt = readOwnData(raw, 'lastPushAt');
+  if (typeof lastPushAt === 'number' && Number.isFinite(lastPushAt)) {
+    meta.lastPushAt = lastPushAt;
   }
-  if (typeof obj.lastPullAt === 'number' && Number.isFinite(obj.lastPullAt)) {
-    meta.lastPullAt = obj.lastPullAt;
+  const lastPullAt = readOwnData(raw, 'lastPullAt');
+  if (typeof lastPullAt === 'number' && Number.isFinite(lastPullAt)) {
+    meta.lastPullAt = lastPullAt;
   }
-  if (typeof obj.bytesUsed === 'number' && Number.isFinite(obj.bytesUsed)) {
-    meta.bytesUsed = obj.bytesUsed;
+  const bytesUsed = readOwnData(raw, 'bytesUsed');
+  if (typeof bytesUsed === 'number' && Number.isFinite(bytesUsed)) {
+    meta.bytesUsed = bytesUsed;
   }
-  if (typeof obj.chunkCount === 'number' && Number.isFinite(obj.chunkCount)) {
-    meta.chunkCount = obj.chunkCount;
+  const chunkCount = readOwnData(raw, 'chunkCount');
+  if (typeof chunkCount === 'number' && Number.isFinite(chunkCount)) {
+    meta.chunkCount = chunkCount;
   }
-  if (typeof obj.error === 'string' && obj.error) {
-    meta.error = obj.error;
+  const error = readOwnData(raw, 'error');
+  if (typeof error === 'string' && error) {
+    meta.error = error;
   }
-  if (
-    obj.pendingRemote &&
-    typeof obj.pendingRemote === 'object' &&
-    !Array.isArray(obj.pendingRemote)
-  ) {
-    meta.pendingRemote = obj.pendingRemote as CloudSyncMeta['pendingRemote'];
+  const pendingRemote = readOwnData(raw, 'pendingRemote');
+  if (isPlainRecord(pendingRemote)) {
+    const clonedRemote = deepClonePlainData(pendingRemote, 16);
+    if (clonedRemote.ok && isPlainRecord(clonedRemote.value)) {
+      meta.pendingRemote = clonedRemote.value as CloudSyncMeta['pendingRemote'];
+    }
   }
-  if (
-    typeof obj.remoteUpdatedAt === 'number' &&
-    Number.isFinite(obj.remoteUpdatedAt)
-  ) {
-    meta.remoteUpdatedAt = obj.remoteUpdatedAt;
+  const remoteUpdatedAt = readOwnData(raw, 'remoteUpdatedAt');
+  if (typeof remoteUpdatedAt === 'number' && Number.isFinite(remoteUpdatedAt)) {
+    meta.remoteUpdatedAt = remoteUpdatedAt;
   }
-  if (typeof obj.deviceId === 'string' && obj.deviceId) {
-    meta.deviceId = obj.deviceId;
+  const deviceId = readOwnData(raw, 'deviceId');
+  if (typeof deviceId === 'string' && deviceId) {
+    meta.deviceId = deviceId;
   }
-  if (typeof obj.lastSyncedSha256 === 'string' && obj.lastSyncedSha256) {
-    meta.lastSyncedSha256 = obj.lastSyncedSha256;
+  const lastSyncedSha256 = readOwnData(raw, 'lastSyncedSha256');
+  if (typeof lastSyncedSha256 === 'string' && lastSyncedSha256) {
+    meta.lastSyncedSha256 = lastSyncedSha256;
   }
   return meta;
 }
@@ -441,57 +514,141 @@ export async function recoverConfig(expected: string) {
   });
 }
 
+function readStorageEntry(storageObj: unknown, key: string): unknown {
+  if (!storageObj || typeof storageObj !== 'object' || Array.isArray(storageObj)) {
+    return undefined;
+  }
+  return readOwnData(storageObj as Record<string, unknown>, key);
+}
+
 export async function initializeStorage() {
   await enqueue(async () => {
     const data = await chrome.storage.local.get(null);
     const updates: Record<string, unknown> = {};
-    if (data[STORAGE_KEYS.CONFIG] === undefined) {
+    let migratedCloudSyncSha256: string | undefined;
+    const rawStoredConfig = readStorageEntry(data, STORAGE_KEYS.CONFIG);
+    if (rawStoredConfig === undefined) {
       const fresh = createDefaultConfig();
       fresh.onboardingDismissed = false;
       setActiveLocaleSetting(fresh.locale);
       updates[STORAGE_KEYS.CONFIG] = fresh;
     } else {
-      try {
-        const cfg = validateConfig(data[STORAGE_KEYS.CONFIG]);
-        setActiveLocaleSetting(cfg.locale);
-      } catch {
-        // Preserve corrupt config for recovery backup below
-      }
-      if (data[UI_KEYS.backup] === undefined)
+      const originalRaw = rawStoredConfig;
+      if (readStorageEntry(data, UI_KEYS.backup) === undefined) {
         updates[UI_KEYS.backup] = {
           savedAt: Date.now(),
-          config: data[STORAGE_KEYS.CONFIG],
+          config: sanitizePlainBackupData(originalRaw, 16) ?? null,
         };
+      }
+      try {
+        const cfg = validateConfig(originalRaw);
+        setActiveLocaleSetting(cfg.locale);
+        const rawPresetVersion = isPlainRecord(originalRaw)
+          ? readOwnData(originalRaw, 'presetVersion')
+          : undefined;
+        if (
+          typeof rawPresetVersion !== 'number' ||
+          rawPresetVersion < CURRENT_PRESET_VERSION
+        ) {
+          try {
+            const rawCloudMeta = readStorageEntry(data, UI_KEYS.cloudSync);
+            const existingCloudMeta =
+              rawCloudMeta !== undefined
+                ? normalizeCloudSyncMeta(rawCloudMeta)
+                : undefined;
+            if (
+              existingCloudMeta?.lastSyncedSha256 &&
+              existingCloudMeta.status !== 'conflict' &&
+              isPlainRecord(originalRaw)
+            ) {
+              const preHashes = await computePreMigrationSyncedHashes(
+                originalRaw,
+                cfg
+              );
+              if (preHashes.has(existingCloudMeta.lastSyncedSha256)) {
+                migratedCloudSyncSha256 = await sha256Hex(
+                  canonicalJson(extractSyncedPayload(cfg))
+                );
+              }
+            }
+          } catch {
+            // Ignore hash advance failure without aborting config migration write
+          }
+          updates[STORAGE_KEYS.CONFIG] = cfg;
+        }
+      } catch {
+        // Preserve corrupt config for recovery backup above
+      }
     }
-    if (data[UI_KEYS.stats] === undefined) {
-      const old = data[STORAGE_KEYS.STATS];
+    if (readStorageEntry(data, UI_KEYS.stats) === undefined) {
+      const oldRaw = readStorageEntry(data, STORAGE_KEYS.STATS);
+      const old = isPlainRecord(oldRaw) ? oldRaw : undefined;
+      const oldTotal = old ? readOwnData(old, 'totalBlocked') : undefined;
+      const oldByRuleRaw = old ? readOwnData(old, 'byRule') : undefined;
+      const clonedByRule = isPlainRecord(oldByRuleRaw)
+        ? deepClonePlainData(oldByRuleRaw, 4)
+        : { ok: false as const };
       updates[UI_KEYS.stats] = {
         ...defaultStats(),
-        totalBlocked: Number.isFinite(old?.totalBlocked) ? old.totalBlocked : 0,
-        byRule: old?.byRule ?? {},
+        totalBlocked:
+          typeof oldTotal === 'number' && Number.isFinite(oldTotal)
+            ? oldTotal
+            : 0,
+        byRule:
+          clonedByRule.ok && isPlainRecord(clonedByRule.value)
+            ? (clonedByRule.value as Record<string, number>)
+            : {},
         ...(old ? { partialDay: localDate() } : {}),
       };
     }
-    if (data[UI_KEYS.sync] === undefined)
+    const rawSyncEntry = readStorageEntry(data, UI_KEYS.sync);
+    if (rawSyncEntry === undefined) {
       updates[UI_KEYS.sync] = {
         status: 'idle',
-        source: data[STORAGE_KEYS.CROWD_SNAPSHOT] ? 'cache' : 'builtin',
+        source: readStorageEntry(data, STORAGE_KEYS.CROWD_SNAPSHOT)
+          ? 'cache'
+          : 'builtin',
       };
-    if (data[UI_KEYS.sync]?.status === 'syncing')
+    } else if (
+      isPlainRecord(rawSyncEntry) &&
+      readOwnData(rawSyncEntry, 'status') === 'syncing'
+    ) {
+      const clonedSync = deepClonePlainData(rawSyncEntry, 4);
+      const baseSync =
+        clonedSync.ok && isPlainRecord(clonedSync.value)
+          ? clonedSync.value
+          : { source: 'builtin' };
       updates[UI_KEYS.sync] = {
-        ...data[UI_KEYS.sync],
+        ...baseSync,
         status: 'error',
         error: getActiveErrors().restartedSyncInterrupted,
       };
-    if (data[UI_KEYS.cloudSync] === undefined) {
-      updates[UI_KEYS.cloudSync] = defaultCloudSyncMeta();
-    } else if (data[UI_KEYS.cloudSync]?.status === 'syncing') {
-      updates[UI_KEYS.cloudSync] = {
-        ...normalizeCloudSyncMeta(data[UI_KEYS.cloudSync]),
-        status: 'idle',
-      };
     }
-    if (data[UI_KEYS.health] === undefined) {
+    const rawCloudSyncEntry = readStorageEntry(data, UI_KEYS.cloudSync);
+    if (rawCloudSyncEntry === undefined) {
+      updates[UI_KEYS.cloudSync] = defaultCloudSyncMeta();
+    } else {
+      const normalizedCloudMeta = normalizeCloudSyncMeta(rawCloudSyncEntry);
+      let cloudMetaChanged = false;
+      if (
+        isPlainRecord(rawCloudSyncEntry) &&
+        readOwnData(rawCloudSyncEntry, 'status') === 'syncing'
+      ) {
+        normalizedCloudMeta.status = 'idle';
+        cloudMetaChanged = true;
+      }
+      if (
+        migratedCloudSyncSha256 !== undefined &&
+        normalizedCloudMeta.lastSyncedSha256 !== migratedCloudSyncSha256
+      ) {
+        normalizedCloudMeta.lastSyncedSha256 = migratedCloudSyncSha256;
+        cloudMetaChanged = true;
+      }
+      if (cloudMetaChanged) {
+        updates[UI_KEYS.cloudSync] = normalizedCloudMeta;
+      }
+    }
+    if (readStorageEntry(data, UI_KEYS.health) === undefined) {
       updates[UI_KEYS.health] = defaultParseHealth();
     }
     if (Object.keys(updates).length) await chrome.storage.local.set(updates);

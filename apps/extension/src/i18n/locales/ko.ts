@@ -92,15 +92,18 @@ export const ko: ExtensionMessages = {
     manageDomainsLink: '외부 도메인 관리 →',
     sceneModes: {
       title: '화면별 표시 방식 재정의',
-      desc: '추천, 팔로잉, 답글, 검색 화면마다 차단된 게시물의 표시 방식을 다르게 설정할 수 있습니다.',
+      desc: '추천, 팔로잉, 리스트, 답글, 검색 화면마다 차단된 게시물의 표시 방식을 다르게 설정할 수 있습니다.',
       allInherit: '모두 기본값 따름',
       overrideCount: (count) => `${count}개 개별 설정`,
       resetAllBtn: '모두 기본값으로 재설정',
       bypassNote:
         '「자동 규칙 건너뛰기」를 선택한 화면에서는 휴리스틱 자동 규칙만 건너뛰며, 수동 로컬 차단 목록과 광고 규칙은 그대로 적용됩니다.',
+      bookmarksNote:
+        '북마크(/i/bookmarks)는 항상 프로모션 광고 제거만 수행하며, 저장한 게시물은 자동 규칙으로 절대 숨기지 않습니다.',
       scenes: {
         for_you: '추천 타임라인',
         following: '팔로잉 타임라인',
+        lists: '리스트 타임라인',
         reply: '답글',
         search: '검색',
       },
@@ -111,11 +114,14 @@ export const ko: ExtensionMessages = {
         bypass: '자동 규칙 건너뛰기',
       },
     },
-    exemptionsTitle: '상황별 예외',
-    exemptionsDesc: '직접 선택한 팔로우와 탐색 맥락을 존중합니다.',
+    exemptionsTitle: '화면 및 스마트 예외',
+    exemptionsDesc: '팔로우 관계와 실제 대화 맥락을 존중하여 오탐을 줄입니다.',
     exemptFollowingTitle: '팔로우 중인 계정 예외 처리',
     exemptFollowingDesc:
-      '팔로우하는 계정에는 계정 품질 및 언어 필터를 건너뜁니다. 커스텀 키워드, 로컬 차단 목록, 광고 및 팔로우하지 않은 원작자의 RT/인용 스팸은 그대로 검사합니다.',
+      '계정 품질 및 언어 필터를 건너뛰며, 실질적인 의견이 담긴 인용 게시물(QT)도 보호합니다. 단순 RT 스팸, 커스텀 키워드, 로컬 차단 목록 및 광고는 그대로 적용됩니다.',
+    exemptFollowersTitle: '팔로워 답글 보호',
+    exemptFollowersDesc:
+      '나를 팔로우하는 계정(및 내 게시글에 달린 답글)의 짧은 응원, 이모지, 외부 링크 없는 이미지 답글 제한을 자동으로 면제합니다.',
     profileBadgeOnlyTitle: '프로필 페이지에서는 배지만 표시',
     profileBadgeOnlyDesc:
       '위험 신호가 있는 사용자의 프로필에 직접 들어갔을 때는 게시물을 숨기지 않고 배지만 표시합니다. 정상 계정에는 아무것도 표시하지 않습니다.',
@@ -132,7 +138,7 @@ export const ko: ExtensionMessages = {
       replySpam: {
         title: '답글 스팸 · 사칭 차단',
         desc: '이모지 도배/초단문 답글, 작성자 사칭, 동일 스레드 복붙 도배, 프로필 외부 유도 링크 차단',
-        note: '팔로워가 적은 블루 체크를 무조건 차단하지 않고 행동으로 판단합니다. 원글 작성자의 본인 타래 답글은 항상 예외이며, 한글/한자/가나는 가중치 2(가중치 6 ≈ 한글 3자 또는 영문 6자)로 계산합니다. GitHub 및 개인 블로그는 유도 링크로 보지 않습니다.',
+        note: '실제 대화를 보호합니다: 원작자 본인 이어쓰기 타래, 대댓글(중첩 답글), 작성자/본인/팔로잉이 참여한 신뢰 대화 스레드, 인기 답글(좋아요 50개 이상), 따옴표 인용, Linktree 등 크리에이터의 정상 장문 답글은 자동 면제됩니다.',
       },
       grokFilter: {
         title: 'Grok 상호작용 제어',
@@ -146,18 +152,18 @@ export const ko: ExtensionMessages = {
       },
       highFrequency: {
         title: '고빈도 게시 · 도배 계정',
-        desc: '자동화 봇의 대량 게시 및 단시간 타임라인 도배 억제',
-        note: '일평균 게시물은 총 게시물 ÷ 가입 일수(총 30개 이상부터 계산)를 사용합니다. 단기 폭주 감지는 홈과 검색 스트림만 추적하며 상세 페이지의 긴 타래는 끊지 않습니다.',
+        desc: '자동화 봇의 대량 게시 및 실제 작성 시각 기반 단시간 도배 억제',
+        note: '단기 폭주 창은 실제 작성 시각(Snowflake ID / created_at)을 사용하여 과거 글을 검색하거나 스크롤할 때 오탐하지 않습니다. 누적 일평균은 기본적으로 답글을 면제하며 저팔로워 봇 위주로 검사합니다(기업/정부 인증 마크 면제).',
       },
       crowdBlock: {
         title: '커뮤니티 공동 차단',
-        desc: '커뮤니티 스냅샷에서 다수 신고된 고위험 계정 차단',
-        note: '팔로워 5만 이상 또는 주요 계정은 기준치를 5배로 높여 오탐을 방지하며, 팔로우 중인 사람이 RT/인용한 외부 스팸도 관통해 잡아냅니다.',
+        desc: '객관적인 스팸 태그로 다수 신고된 고위험 계정 차단',
+        note: '스팸/사기/성인/광고/봇 등 객관적 태그만 집계하며 주관적인 “기타” 표는 제외합니다. 팔로워 5만+ 계정은 5배 보호를 적용하고, 팔로잉의 코멘트 인용(QT)은 연좌 차단하지 않되 단순 RT는 관통 검사합니다.',
       },
       keywords: {
         title: '커스텀 키워드',
-        desc: '본문, 자기소개, 이름/@아이디, 확장 URL에서 키워드 매칭',
-        note: '내 커스텀 키워드의 전체 스위치입니다. 공용 키워드 팩은 키워드 관리 페이지에서 개별적으로 켤 수 있습니다.',
+        desc: '본문, 자기소개, 이름/@아이디, 확장 URL에서 매칭 (제외어 지원)',
+        note: '내 커스텀 키워드의 전체 스위치입니다(규칙별 제외어/예외어 지정 가능). 공용 키워드 팩은 키워드 관리 페이지에서 개별적으로 켤 수 있습니다.',
       },
       domainFilter: {
         title: '외부 도메인 필터',
@@ -172,12 +178,12 @@ export const ko: ExtensionMessages = {
       accountQuality: {
         title: '계정 품질 신호',
         desc: '갓 생성된 일회용 계정, 기본 프로필 답글 봇, 비정상 팔로우 비율 차단',
-        note: '가입 일수는 팔로워 500 미만, 기본 프로필은 답글 내 200 미만, 팔로우 비율은 최소 팔로잉 충족 및 팔로워 1,000 미만 계정에만 적용됩니다.',
+        note: '가입 일수는 팔로워 500 미만(기업/정부 인증 계정 제외), 기본 프로필은 답글 내 200 미만, 팔로우 비율은 최소 팔로잉 충족 및 팔로워 1,000 미만 계정에만 적용됩니다.',
       },
       languageFilter: {
         title: '게시물 언어 필터',
         desc: '읽는 언어만 남기거나 특정 외국어 스팸을 일괄 차단',
-        note: 'X 기본 언어 태그를 기준으로 하며, 미디어/이모지만 있거나 언어가 식별되지 않은 짧은 글은 그대로 통과합니다. 강도 프리셋을 바꿔도 언어 설정은 유지됩니다.',
+        note: 'X 기본 언어 태그와 로컬 한자/가나 문자 교정(중국어 허용 시 일본어로 오분류된 한자 글을 중국어로 통과)을 함께 사용하며, 미디어·이모지·짧은 글은 그대로 통과합니다.',
       },
       hidePromotedAds: {
         title: '프로모션 광고 숨기기',
@@ -194,9 +200,17 @@ export const ko: ExtensionMessages = {
         title: '프로필 링크 검사 최대 팔로워',
         unit: '명',
       },
-      maxDailyTweets: { title: '일평균 최대 게시물 수', unit: '개/일' },
+      maxDailyTweets: { title: '누적 일평균 최대 게시물 수', unit: '개/일' },
+      dailyAverageMaxFollowers: {
+        title: '누적 일평균 검사 최대 팔로워 (0 = 전체)',
+        unit: '명',
+      },
       slidingWindowHours: { title: '단기 감지 시간 창', unit: '시간' },
       slidingWindowMaxTweets: { title: '시간 창 내 최대 게시물', unit: '개' },
+      maxTopLevelRepliesPerAuthor: {
+        title: '스레드 내 작성자당 단독 첫 답글 상한 (0 = 끔)',
+        unit: '개',
+      },
       minBlockCount: { title: '커뮤니티 신고 기준치', unit: '회' },
       maxHashtags: { title: '최대 #해시태그 수', unit: '개' },
       maxCashtags: { title: '최대 $Cashtag 수', unit: '개' },
@@ -225,7 +239,9 @@ export const ko: ExtensionMessages = {
       hideGrokReplies: '공식 @grok이 작성한 답글 숨기기',
       blockCommentGiveaway: '“댓글 시 DM” 및 RT+팔로우 경품 낚시 차단',
       blockFollowBack: '맞팔로우 모집(맞팔/선팔) 게시물 차단',
-      slidingWindowEnabled: '단시간 연속 도배도 함께 감지',
+      dailyAverageEnabled: '누적 일평균 게시 빈도 검사 사용',
+      dailyAverageExemptReplies: '답글창에서는 누적 일평균 검사 면제',
+      slidingWindowEnabled: '실제 작성 시각 기반 단시간 연속 도배도 함께 감지',
       blockDefaultAvatarInReplies:
         '답글창의 저팔로워 기본 프로필 계정 차단',
     },
@@ -252,6 +268,12 @@ export const ko: ExtensionMessages = {
         `일평균 > ${daily}${
           windowEnabled ? ` · ${hours}시간 내 > ${maxWindow}개` : ' · 단기 감지 꺼짐'
         }`,
+      highFreqDaily: (daily) => `누적 일평균 > ${daily}개`,
+      highFreqDailyFollowers: (followers) => `팔로워 < ${followers}`,
+      highFreqReplyExempt: '답글 일평균 면제',
+      highFreqWindow: (hours, maxWindow) =>
+        `${hours}시간 내 > ${maxWindow}개`,
+      highFreqTopLevelReplies: (count) => `첫 답글 상한 ≤ ${count}개`,
       crowdBlock: (min) =>
         `커뮤니티 신고 ≥ ${min}회 · 5만+ 팔로워 5배 보호`,
       keywordsLocalOn: (count) => `커스텀 켜짐 (${count}개)`,
@@ -272,6 +294,49 @@ export const ko: ExtensionMessages = {
         } · 미디어/이모지 통과`,
       hideAds: '항상 완전히 숨김 · 광고 빈칸이나 로그 노이즈를 남기지 않음',
     },
+    sandbox: {
+      title: '규칙 시범 실행(드라이런) 샌드박스',
+      desc: '샘플 텍스트와 맥락 신호를 입력해 현재 규칙의 매칭 결과나 오탐 방지 예외를 로컬에서(< 1ms, 네트워크/로그 저장 없음) 즉시 미리 확인하세요.',
+      resetBtn: '샘플 초기화',
+      sampleTextLabel: '테스트할 게시물 / 답글 내용',
+      sampleTextPlaceholder:
+        '게시물, 답글 또는 URL을 붙여넣어 현재 설정을 테스트하세요…',
+      quotedTextLabel: '인용된 원글 내용',
+      quotedTextPlaceholder: '인용된 원본 게시물 텍스트(스팸·홍보 등)…',
+      sceneLabel: '화면 맥락',
+      scenes: {
+        for_you: '추천 타임라인',
+        following: '팔로잉 타임라인',
+        lists: '리스트 타임라인',
+        reply: '답글',
+        search: '검색',
+        profile: '프로필',
+        bookmarks: '북마크',
+      },
+      followersLabel: '작성자 팔로워 수',
+      likesLabel: '좋아요 수',
+      dailyRateLabel: '누적 일평균 게시',
+      bioLabel: '프로필 소개 / 링크 (선택)',
+      bioPlaceholder: '예: https://linktr.ee/creator 또는 t.me/+abc',
+      togglesLabel: '대화 맥락 및 관계 신호',
+      toggleFollowing: '내가 팔로잉',
+      toggleFollowedBy: '나를 팔로우함',
+      toggleNestedReply: '대댓글(중첩 답글)',
+      toggleTrustedThread: '신뢰된 대화 스레드',
+      toggleSelfThread: '작성자 본인 타래',
+      toggleOwnPost: '내 게시글 답글',
+      toggleQuoteTweet: '인용 게시물 (QT)',
+      emptyPrompt:
+        '위에 테스트 본문, 프로필 링크 또는 인용 글을 입력하면 실시간 판정 결과가 표시됩니다.',
+      pausedHint: '현재 전체 필터 스위치가 일시 중지되어 있습니다.',
+      statusAllow: '통과 · 현재 규칙에서 차단되지 않음',
+      statusBadgeOnly: '통과 · 프로필 페이지 위험 배지만 표시',
+      statusBlocked: (actionLabel) => `차단 예정 (${actionLabel})`,
+      matchedRuleLabel: '매칭된 규칙',
+      jumpToRuleBtn: '규칙으로 이동',
+      exemptionsHeading: '적용된 오탐 방지 및 예외 보호',
+      suspectedHeading: '재검토 신호',
+    },
   },
   quick: {
     pausedBanner: '필터가 일시 중지되어 새 게시물이 그대로 표시됩니다.',
@@ -287,6 +352,7 @@ export const ko: ExtensionMessages = {
     crowdMinLabel: '공동 차단 기준',
     crowdMinUnit: '회',
     exemptFollowing: '팔로우 중인 계정 예외',
+    exemptFollowers: '팔로워 답글 보호',
     quickKeywordHeading: '빠른 키워드 추가',
     manageKeywords: '관리',
     quickKeywordAria: '빠른 키워드',
@@ -371,6 +437,8 @@ export const ko: ExtensionMessages = {
       url: '링크',
     },
     onlyRepliesPill: '답글 전용',
+    excludeWordsPill: (count) => `제외어 ${count}개`,
+    excludeWordsTooltip: (words) => `다음 단어 포함 시 건너뜀: ${words}`,
     enableItemAria: (pattern) => `${pattern} 키워드 전환`,
     editItemAria: (pattern) => `${pattern} 편집`,
     deleteItemAria: (pattern) => `${pattern} 삭제`,
@@ -415,6 +483,14 @@ export const ko: ExtensionMessages = {
       exemptDesc: '작성자 팔로워가 기준치 이상이면 이 키워드를 건너뜁니다.',
       exemptThresholdLabel: '팔로워 예외 기준치',
       exemptPositiveError: '팔로워 예외 기준치는 양의 정수여야 합니다',
+      excludeWordsLabel: '제외어 / 예외 단어 (선택)',
+      excludeWordsHelp:
+        '쉼표나 줄바꿈으로 구분하세요. 매칭 범위에 제외어가 하나라도 포함되면 이 규칙을 건너뜁니다.',
+      excludeWordsPlaceholder: '예: 사기주의, 팩트체크, 공식공지',
+      excludeWordsMaxCountError: (count) =>
+        `제외어는 최대 ${count}개까지 입력할 수 있습니다`,
+      excludeWordsMaxLenError: (count) =>
+        `각 제외어는 최대 ${count}자 이내여야 합니다`,
       noteLabel: '메모 (선택)',
       notePlaceholder: '이 규칙의 용도를 적어두세요',
       enableItemTitle: '이 키워드 활성화',
@@ -707,7 +783,16 @@ export const ko: ExtensionMessages = {
       reply: '답글',
       search: '검색',
       profile: '프로필',
+      bookmarks: '북마크',
     },
+    suspectedFilterLabel: '오탐 의심',
+    suspectedFilterTooltip:
+      '고팔로워, 팔로워 답글, 높은 좋아요, 코멘트 인용, 신뢰 스레드 신호가 있는 기록만 모아 검토합니다',
+    suspectedSignalsHeading: '재검토 신호 (오탐 여부 확인 권장)',
+    suspectedBadgeFallback: '검토 권장',
+    emptySuspectedTitle: '오탐 의심 기록이 없습니다',
+    emptySuspectedDesc:
+      '보관된 기록 중 고팔로워, 팔로워 답글, 높은 좋아요, 코멘트 인용 신호가 있는 항목이 없습니다.',
     blockedFromLogReason: (ruleLabel) => `정화 기록에서 차단 (${ruleLabel})`,
     addedWhiteNotice: (account) =>
       `@${account} 계정을 허용 목록에 추가했습니다. 이미 숨겨진 글을 보려면 X를 새로고침하세요.`,
@@ -910,6 +995,7 @@ export const ko: ExtensionMessages = {
         enabled: '정화 활성화',
         interceptionMode: '표시 방식',
         exemptFollowing: '팔로잉 예외',
+        exemptFollowers: '팔로워 답글 보호',
         profileSceneBadgeOnly: '프로필 배지만 표시',
         syncNativeXBlock: 'X 기본 차단 동기화',
         enableCrowdReport: '커뮤니티 공유',

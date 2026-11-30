@@ -7,6 +7,7 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 import {
+  createDefaultCrowdSnapshot,
   getBlockReasonLabels,
   type AccountListEntry,
   type BlockReasonTag,
@@ -184,7 +185,12 @@ function AccountEditor({
 export function AccountsPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
-  const { config, snapshot, imports, logs } = data!;
+  const {
+    config,
+    snapshot = createDefaultCrowdSnapshot(),
+    imports = [],
+    logs = [],
+  } = data!;
   const reasonLabels = getBlockReasonLabels(locale);
   const hashQuery = useHashQuery();
   const actionParam = hashQuery.get('action');
@@ -260,11 +266,14 @@ export function AccountsPage() {
     }
   }
 
+  const objectiveCommunityEntries = Object.entries(snapshot.counts).filter(
+    ([, entry]) => entry.c > 0 && entry.t !== 'other'
+  );
   const local =
     tab === 'white' ? config.whitelistUids : config.localBlocklistUids;
   const rows: (AccountListEntry & { count?: number; protected?: boolean })[] =
     tab === 'community'
-      ? Object.entries(snapshot.counts)
+      ? objectiveCommunityEntries
           .map(([uid, entry]) => {
             const meta = knownMeta.get(uid);
             return {
@@ -332,7 +341,7 @@ export function AccountsPage() {
           },
           {
             value: 'community',
-            label: m.accounts.tabCommunity(Object.keys(snapshot.counts).length),
+            label: m.accounts.tabCommunity(objectiveCommunityEntries.length),
           },
         ]}
       />
@@ -392,7 +401,10 @@ export function AccountsPage() {
                 </thead>
                 <tbody>
                   {page.items.map((entry) => {
-                    const inWhite = Boolean(config.whitelistUids[entry.uid]);
+                    const inWhite = Object.prototype.hasOwnProperty.call(
+                      config.whitelistUids,
+                      entry.uid
+                    );
                     return (
                       <tr key={entry.uid}>
                         <td>

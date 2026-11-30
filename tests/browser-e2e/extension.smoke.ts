@@ -20,7 +20,6 @@
  */
 
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import {
@@ -62,6 +61,22 @@ import {
   type StoredParseHealthState,
   type StoredStats,
 } from './v020-helpers';
+import {
+  addCustomKeywordWithExcludeWordViaUi,
+  buildMockBookmarksPayload,
+  buildMockConversationModule,
+  buildMockListTimelinePayload,
+  buildMockTweetEntryV030,
+  clearViewerTwidCookie,
+  expandHighFrequencyRuleAndVerify,
+  filterSuspectedFpAndAllowViaUi,
+  prepareShortChromiumScratchDir,
+  readCellDomStates,
+  setListsSceneModeViaUi,
+  setViewerTwidCookie,
+  verifyDryRunSandboxViaUi,
+  verifyPresetUpgradeMigration,
+} from './v030-helpers';
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const EXT_DIR = path.join(ROOT_DIR, 'apps/extension/.output/chrome-mv3');
@@ -183,13 +198,15 @@ async function run() {
   );
 
   const executablePath = resolveChromeExecutable();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kxc-chrome-e2e-'));
+  const shortScratch = prepareShortChromiumScratchDir();
+  let userDataDir: string | undefined;
   let context: BrowserContext | undefined;
 
   console.log(`[browser-e2e] Chrome: ${executablePath}`);
   console.log(`[browser-e2e] Extension: ${EXT_DIR}`);
 
   try {
+    userDataDir = fs.mkdtempSync(path.join(shortScratch.baseDir, 'ke-'));
     context = await chromium.launchPersistentContext(userDataDir, {
       executablePath,
       headless: true,
@@ -1615,8 +1632,8 @@ async function run() {
       () => (window as unknown as KxcE2eWindow).__kxcCopiedDiagnostic ?? ''
     );
     assert(
-      copiedDiagnostic.includes('0.2.0'),
-      `Diagnostic summary must include extension version "0.2.0", got: ${copiedDiagnostic}`
+      copiedDiagnostic.includes(verifiedManifests.version),
+      `Diagnostic summary must include extension version "${verifiedManifests.version}", got: ${copiedDiagnostic}`
     );
     assert(
       copiedDiagnostic.includes('HomeTimeline'),
@@ -1677,10 +1694,706 @@ async function run() {
       '[browser-e2e] ✓ Scenario 6: Parse Health degraded banner, redacted diagnostic copy & live auto-recovery verified'
     );
 
-    console.log('[browser-e2e] ALL 11 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0) PASSED');
+    // -----------------------------------------------------------------------
+    // 10. Scenario 8 — v0.3.0 Context, viewerUid (twid cookie), Own-Post Praise,
+    //     Conversation Thread Trust, Nested/Self-Thread, Protected QT & Creator Bio Split
+    // -----------------------------------------------------------------------
+    await setViewerTwidCookie(context, '777000111');
+    try {
+      const s8Rpc = await context.newPage();
+      const s8RpcErrors = attachErrorCollector(s8Rpc, 's8-rpc');
+      await s8Rpc.goto(`chrome-extension://${extensionId}/options.html#/rules`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await sendKxcCommand(s8Rpc, { type: 'config.preset', preset: 'strict' });
+      await sendKxcCommand(s8Rpc, {
+        type: 'config.patch',
+        patch: { interceptionMode: 'collapse', exemptFollowing: true, exemptFollowers: true },
+      });
+      await worker.evaluate(async () => {
+        await chrome.storage.local.set({
+          kxc_crowd_snapshot_v1: {
+            version: 1,
+            updatedAt: new Date().toISOString(),
+            domain: 'x.com',
+            totalAccounts: 2,
+            totalReports: 14,
+            counts: {
+              '9500001': { c: 6, t: 'scam' },
+              '9500002': { c: 8, t: 'other' },
+            },
+            cloudKeywords: [],
+          },
+        });
+      });
+      assert(s8RpcErrors.length === 0, `Scenario 8 RPC errors: ${s8RpcErrors.join('; ')}`);
+      await s8Rpc.close();
+
+      // 8A: Viewer's own post (`/viewer_me/status/3000`): praise & screenshot allowed, onlyfans funnel collapsed
+      const ownPostPage = await context.newPage();
+      const ownPostErrors = attachErrorCollector(ownPostPage, 's8-own-post');
+      const ownPostHtml = buildMockXHtml(
+        [
+          { cellId: 'c-own-focal', screenName: 'viewer_me', displayName: 'Viewer Me', tweetId: '3000', text: 'Shipped v0.3.0!' },
+          { cellId: 'c-own-praise', screenName: 'reader_one', displayName: 'Reader One', tweetId: '3001', text: 'Great!' },
+          { cellId: 'c-own-shot', screenName: 'reader_two', displayName: 'Reader Two', tweetId: '3002', text: '' },
+          { cellId: 'c-own-of', screenName: 'funnel_bot', displayName: 'Funnel Bot', tweetId: '3003', text: 'Check my bio link!' },
+        ],
+        'Post / X'
+      );
+      const ownPostGraphql = buildMockTweetDetailPayload([
+        buildMockTweetEntryV030({
+          restId: '3000',
+          authorRestId: '777000111',
+          screenName: 'viewer_me',
+          name: 'Viewer Me',
+          followersCount: 600,
+          text: 'Shipped v0.3.0!',
+        }),
+        buildMockTweetEntryV030({
+          restId: '3001',
+          authorRestId: '810001',
+          screenName: 'reader_one',
+          name: 'Reader One',
+          followersCount: 25,
+          defaultProfileImage: true,
+          inReplyToStatusId: '3000',
+          inReplyToUserId: '777000111',
+          text: 'Great!',
+        }),
+        buildMockTweetEntryV030({
+          restId: '3002',
+          authorRestId: '810002',
+          screenName: 'reader_two',
+          name: 'Reader Two',
+          followersCount: 40,
+          hasMedia: true,
+          inReplyToStatusId: '3000',
+          inReplyToUserId: '777000111',
+          text: '',
+        }),
+        buildMockTweetEntryV030({
+          restId: '3003',
+          authorRestId: '810003',
+          screenName: 'funnel_bot',
+          name: 'Funnel Bot',
+          followersCount: 90,
+          bioUrls: ['https://onlyfans.com/funnel_bot_3003'],
+          inReplyToStatusId: '3000',
+          inReplyToUserId: '777000111',
+          text: 'Check my bio link!',
+        }),
+      ]);
+      await ownPostPage.route('https://x.com/**', async (route) => {
+        const u = route.request().url();
+        if (u.includes('/i/api/graphql/')) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ownPostGraphql) });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'text/html', body: ownPostHtml });
+      });
+      await ownPostPage.goto('https://x.com/viewer_me/status/3000', { waitUntil: 'domcontentloaded' });
+      await waitForMainConfigSync(ownPostPage, (c) => c.preset === 'strict', 10_000, 's8 own-post sync');
+      await ownPostPage.evaluate(async () => {
+        await fetch('https://x.com/i/api/graphql/mockHash/TweetDetail?focalTweetId=3000');
+      });
+      await ownPostPage.waitForFunction(
+        () => document.querySelector('#c-own-of article[data-testid="tweet"]')?.getAttribute('data-kxc-hidden') === 'true',
+        { timeout: 8_000 }
+      );
+      const ownStates = await readCellDomStates(ownPostPage, [
+        'c-own-focal',
+        'c-own-praise',
+        'c-own-shot',
+        'c-own-of',
+      ]);
+      assert(!ownStates['c-own-praise'].articleHidden, 'Own-post short praise must stay visible');
+      assert(!ownStates['c-own-shot'].articleHidden, 'Own-post link-free screenshot must stay visible');
+      assert(ownStates['c-own-of'].articleHidden && ownStates['c-own-of'].hasCollapseHost, 'Own-post onlyfans funnel bot must collapse');
+      assert(ownPostErrors.length === 0, `Scenario 8A page errors: ${ownPostErrors.join('; ')}`);
+      await ownPostPage.close();
+
+      // 8B: Third-party thread (`/bob_op/status/4000`): conversationthread-* trust + nested reply + viewer self-allow
+      const threadPage = await context.newPage();
+      const threadErrors = attachErrorCollector(threadPage, 's8-thread');
+      const threadHtml = buildMockXHtml(
+        [
+          { cellId: 'c-th-focal', screenName: 'bob_op', displayName: 'Bob OP', tweetId: '4000', text: 'Rust async thread' },
+          { cellId: 'c-th-trusted-short', screenName: 'new_peer', displayName: 'New Peer', tweetId: '4102', text: 'Yes!' },
+          { cellId: 'c-th-trusted-scam', screenName: 'arb_scam', displayName: 'ARB Scam', tweetId: '4103', text: '冲土狗 pump.fun/scam' },
+          { cellId: 'c-th-untrusted-top', screenName: 'water_top', displayName: 'Water Top', tweetId: '4201', text: 'Nice' },
+          { cellId: 'c-th-nested-ok', screenName: 'nested_u', displayName: 'Nested User', tweetId: '4202', text: 'True' },
+          { cellId: 'c-th-viewer-self', screenName: 'viewer_me', displayName: 'Viewer Me', tweetId: '4301', text: 'ok #a #b #c #d #e' },
+        ],
+        'Thread / X'
+      );
+      const threadGraphql = buildMockTweetDetailPayload([
+        buildMockTweetEntryV030({
+          restId: '4000',
+          authorRestId: '820000',
+          screenName: 'bob_op',
+          name: 'Bob OP',
+          followersCount: 8000,
+          text: 'Rust async thread',
+        }),
+        buildMockConversationModule('4100', [
+          buildMockTweetEntryV030({
+            restId: '4101',
+            authorRestId: '820001',
+            screenName: 'followed_friend',
+            name: 'Followed Friend',
+            following: true,
+            followersCount: 1500,
+            inReplyToStatusId: '4000',
+            inReplyToUserId: '820000',
+            text: 'Tokio work-stealing scheduler works nicely here.',
+          }),
+          buildMockTweetEntryV030({
+            restId: '4102',
+            authorRestId: '820002',
+            screenName: 'new_peer',
+            name: 'New Peer',
+            createdAt: new Date(Date.now() - 2 * 86_400_000).toUTCString(),
+            followersCount: 15,
+            inReplyToStatusId: '4000',
+            inReplyToUserId: '820000',
+            text: 'Yes!',
+          }),
+          buildMockTweetEntryV030({
+            restId: '4103',
+            authorRestId: '820003',
+            screenName: 'arb_scam',
+            name: 'ARB Scam',
+            followersCount: 30,
+            inReplyToStatusId: '4000',
+            inReplyToUserId: '820000',
+            text: '冲土狗 pump.fun/scam4103 百倍金狗',
+          }),
+        ]),
+        buildMockConversationModule('4200', [
+          buildMockTweetEntryV030({
+            restId: '4201',
+            authorRestId: '820004',
+            screenName: 'water_top',
+            name: 'Water Top',
+            followersCount: 40,
+            inReplyToStatusId: '4000',
+            inReplyToUserId: '820000',
+            text: 'Nice',
+          }),
+          buildMockTweetEntryV030({
+            restId: '4202',
+            authorRestId: '820005',
+            screenName: 'nested_u',
+            name: 'Nested User',
+            followersCount: 40,
+            inReplyToStatusId: '4201',
+            inReplyToUserId: '820004',
+            text: 'True',
+          }),
+        ]),
+        buildMockTweetEntryV030({
+          restId: '4301',
+          authorRestId: '777000111',
+          screenName: 'viewer_me',
+          name: 'Viewer Me',
+          followersCount: 10,
+          hashtags: ['a', 'b', 'c', 'd', 'e'],
+          inReplyToStatusId: '4000',
+          inReplyToUserId: '820000',
+          text: 'ok #a #b #c #d #e',
+        }),
+      ]);
+      await threadPage.route('https://x.com/**', async (route) => {
+        const u = route.request().url();
+        if (u.includes('/i/api/graphql/')) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threadGraphql) });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'text/html', body: threadHtml });
+      });
+      await threadPage.goto('https://x.com/bob_op/status/4000', { waitUntil: 'domcontentloaded' });
+      await waitForMainConfigSync(threadPage, (c) => c.preset === 'strict', 10_000, 's8 thread sync');
+      await threadPage.evaluate(async () => {
+        await fetch('https://x.com/i/api/graphql/mockHash/TweetDetail?focalTweetId=4000');
+      });
+      await threadPage.waitForFunction(
+        () =>
+          document.querySelector('#c-th-trusted-scam article')?.getAttribute('data-kxc-hidden') === 'true' &&
+          document.querySelector('#c-th-untrusted-top article')?.getAttribute('data-kxc-hidden') === 'true',
+        { timeout: 8_000 }
+      );
+      const thStates = await readCellDomStates(threadPage, [
+        'c-th-trusted-short',
+        'c-th-trusted-scam',
+        'c-th-untrusted-top',
+        'c-th-nested-ok',
+        'c-th-viewer-self',
+      ]);
+      assert(!thStates['c-th-trusted-short'].articleHidden, 'Trusted conversationthread-* short reply must pass');
+      assert(thStates['c-th-trusted-scam'].articleHidden, 'Hard crypto scam inside trusted branch must still collapse');
+      assert(thStates['c-th-untrusted-top'].articleHidden, 'Untrusted top-level short water reply must collapse');
+      assert(!thStates['c-th-nested-ok'].articleHidden, 'Nested sub-reply must be exempted');
+      assert(!thStates['c-th-viewer-self'].articleHidden, 'Viewer own reply must pass unconditionally via viewerUid');
+      assert(threadErrors.length === 0, `Scenario 8B page errors: ${threadErrors.join('; ')}`);
+      await threadPage.close();
+
+      // 8C: Home timeline QT vs emoji QT vs pure RT + Self-Thread + crowdBlock 'other' ignored
+      const qtHomePage = await context.newPage();
+      const qtHomeErrors = attachErrorCollector(qtHomePage, 's8-qt-home');
+      const scamTarget: Parameters<typeof buildMockTweetEntryV030>[0] = {
+        restId: '5000',
+        authorRestId: '9500001',
+        screenName: 'crowd_scam_origin',
+        name: 'Crowd Scam Origin',
+        followersCount: 30,
+        text: 'Claim your secret bundle now!',
+      };
+      const qtHomeHtml = buildMockXHtml([
+        { cellId: 'c-qt-sub', screenName: 'sec_friend', displayName: 'Sec Friend', tweetId: '5001', text: 'Warning: fake phishing link!' },
+        { cellId: 'c-qt-emoji', screenName: 'sec_friend', displayName: 'Sec Friend', tweetId: '5002', text: '👀' },
+        { cellId: 'c-rt-pure', screenName: 'sec_friend', displayName: 'Sec Friend', tweetId: '5003', text: 'RT @crowd_scam_origin: Claim!' },
+        { cellId: 'c-self-th', screenName: 'essay_writer', displayName: 'Essay Writer', tweetId: '5004', text: '2/' },
+        { cellId: 'c-crowd-other', screenName: 'opinion_writer', displayName: 'Opinion Writer', tweetId: '5005', text: 'Detailed compiler architecture thoughts.' },
+      ]);
+      const qtHomeGraphql = buildMockHomeTimelinePayload([
+        buildMockTweetEntryV030({
+          restId: '5001',
+          authorRestId: '830001',
+          screenName: 'sec_friend',
+          name: 'Sec Friend',
+          following: true,
+          followersCount: 4000,
+          text: 'Warning: fake phishing link, do not sign!',
+          quotedTweet: scamTarget,
+        }),
+        buildMockTweetEntryV030({
+          restId: '5002',
+          authorRestId: '830001',
+          screenName: 'sec_friend',
+          name: 'Sec Friend',
+          following: true,
+          followersCount: 4000,
+          text: '👀',
+          quotedTweet: scamTarget,
+        }),
+        buildMockTweetEntryV030({
+          restId: '5003',
+          authorRestId: '830001',
+          screenName: 'sec_friend',
+          name: 'Sec Friend',
+          following: true,
+          followersCount: 4000,
+          text: 'RT @crowd_scam_origin: Claim your secret bundle now!',
+          retweetedTweet: scamTarget,
+        }),
+        buildMockTweetEntryV030({
+          restId: '5004',
+          authorRestId: '830002',
+          screenName: 'essay_writer',
+          name: 'Essay Writer',
+          followersCount: 120,
+          inReplyToStatusId: '4999',
+          inReplyToUserId: '830002',
+          text: '2/',
+        }),
+        buildMockTweetEntryV030({
+          restId: '5005',
+          authorRestId: '9500002',
+          screenName: 'opinion_writer',
+          name: 'Opinion Writer',
+          followersCount: 500,
+          text: 'Detailed compiler architecture thoughts.',
+        }),
+      ]);
+      await qtHomePage.route('https://x.com/**', async (route) => {
+        const u = route.request().url();
+        if (u.includes('/i/api/graphql/')) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(qtHomeGraphql) });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'text/html', body: qtHomeHtml });
+      });
+      await qtHomePage.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+      await waitForMainConfigSync(qtHomePage, (c) => c.preset === 'strict', 10_000, 's8 home sync');
+      await qtHomePage.evaluate(async () => {
+        await fetch('https://x.com/i/api/graphql/mockHash/HomeTimeline');
+      });
+      await qtHomePage.waitForFunction(
+        () =>
+          document.querySelector('#c-qt-emoji article')?.getAttribute('data-kxc-hidden') === 'true' &&
+          document.querySelector('#c-rt-pure article')?.getAttribute('data-kxc-hidden') === 'true',
+        { timeout: 8_000 }
+      );
+      const qtStates = await readCellDomStates(qtHomePage, [
+        'c-qt-sub',
+        'c-qt-emoji',
+        'c-rt-pure',
+        'c-self-th',
+        'c-crowd-other',
+      ]);
+      assert(!qtStates['c-qt-sub'].articleHidden, 'Followed substantive Quote Tweet must be protected');
+      assert(qtStates['c-qt-emoji'].articleHidden, 'Followed single-emoji Quote Tweet must collapse');
+      assert(qtStates['c-rt-pure'].articleHidden, 'Followed pure Retweet of scammer must collapse');
+      assert(!qtStates['c-self-th'].articleHidden, 'Author Self-Thread 2/ must pass');
+      assert(!qtStates['c-crowd-other'].articleHidden, 'crowdBlock subjective "other" tag must be ignored');
+      assert(qtHomeErrors.length === 0, `Scenario 8C page errors: ${qtHomeErrors.join('; ')}`);
+      await qtHomePage.close();
+    } finally {
+      await clearViewerTwidCookie(context);
+    }
+    console.log(
+      '[browser-e2e] ✓ Scenario 8: viewerUid cookie, own-post praise, conversation trust, nested/self-thread, QT protection & crowdBlock "other" verified'
+    );
+
+    // -----------------------------------------------------------------------
+    // 11. Scenario 9 — /i/bookmarks Ad-Only Exemption & /i/lists/* sceneModes.lists
+    // -----------------------------------------------------------------------
+    const s9Rules = await context.newPage();
+    const s9RulesErrors = attachErrorCollector(s9Rules, 's9-rules');
+    await s9Rules.goto(`chrome-extension://${extensionId}/options.html#/rules`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await sendKxcCommand(s9Rules, { type: 'config.preset', preset: 'standard' });
+    await sendKxcCommand(s9Rules, {
+      type: 'keyword.save',
+      item: {
+        id: 's9-bm-kw',
+        pattern: 'saved-alpha-gem',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      },
+    });
+    await sendKxcCommand(s9Rules, {
+      type: 'account.save',
+      list: 'black',
+      entry: {
+        uid: '8900999',
+        screenName: 'manual_list_enemy',
+        name: 'Manual List Enemy',
+        tag: 'spam',
+        addedAt: Date.now(),
+      },
+    });
+
+    // 9A: /i/bookmarks keeps saved keyword/tag-spam post while stripping promoted ad
+    const bmPage = await context.newPage();
+    const bmErrors = attachErrorCollector(bmPage, 's9-bookmarks');
+    const bmHtml = buildMockXHtml(
+      [
+        { cellId: 'c-bm-saved', screenName: 'saved_author', displayName: 'Saved Author', tweetId: '6001', text: 'My saved-alpha-gem note #a #b #c #d #e' },
+        { cellId: 'c-bm-ad', screenName: 'ad_vendor', displayName: 'Ad Vendor', tweetId: '6002', text: 'Sponsored bookmark ad' },
+      ],
+      'Bookmarks / X'
+    );
+    const bmGraphql = buildMockBookmarksPayload([
+      buildMockTweetEntryV030({
+        restId: '6001',
+        authorRestId: '8900001',
+        screenName: 'saved_author',
+        name: 'Saved Author',
+        followersCount: 20,
+        hashtags: ['a', 'b', 'c', 'd', 'e'],
+        text: 'My saved-alpha-gem note #a #b #c #d #e',
+      }),
+      buildMockTweetEntryV030({
+        restId: '6002',
+        authorRestId: '8900002',
+        screenName: 'ad_vendor',
+        name: 'Ad Vendor',
+        followersCount: 50_000,
+        isPromoted: true,
+        text: 'Sponsored bookmark ad',
+      }),
+    ]);
+    await bmPage.route('https://x.com/**', async (route) => {
+      const u = route.request().url();
+      if (u.includes('/i/api/graphql/')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bmGraphql) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'text/html', body: bmHtml });
+    });
+    await bmPage.goto('https://x.com/i/bookmarks', { waitUntil: 'domcontentloaded' });
+    await waitForMainConfigSync(
+      bmPage,
+      (c) => Boolean(c.rules?.keywords?.items?.some((k) => k.id === 's9-bm-kw')),
+      10_000,
+      's9 bookmarks sync'
+    );
+    const bmJsonEntriesLen = await bmPage.evaluate(async () => {
+      const res = await fetch('https://x.com/i/api/graphql/mockHash/Bookmarks');
+      const data = await res.json();
+      return data.data.bookmark_timeline_v2.timeline.instructions[0].entries.length as number;
+    });
+    assert(bmJsonEntriesLen === 1, `Expected Bookmarks JSON to strip only promoted ad (1 saved entry left), got ${bmJsonEntriesLen}`);
+    await bmPage.waitForFunction(
+      () => document.getElementById('c-bm-ad')?.getAttribute('data-kxc-hidden') === 'true',
+      { timeout: 8_000 }
+    );
+    const bmStates = await readCellDomStates(bmPage, ['c-bm-saved', 'c-bm-ad']);
+    assert(!bmStates['c-bm-saved'].cellHidden && !bmStates['c-bm-saved'].articleHidden, 'Saved bookmark must never be hidden');
+    assert(bmStates['c-bm-ad'].cellHidden && !bmStates['c-bm-ad'].hasCollapseHost, 'Promoted ad in Bookmarks must be cleanly stripped');
+    assert(bmErrors.length === 0, `Scenario 9A page errors: ${bmErrors.join('; ')}`);
+    await bmPage.close();
+
+    // 9B: Set sceneModes.lists = 'bypass' via #/rules UI, then 'collapse' under global 'strip'
+    await s9Rules.reload({ waitUntil: 'domcontentloaded' });
+    await setListsSceneModeViaUi(s9Rules, worker, 'bypass');
+
+    const listPage = await context.newPage();
+    const listErrors = attachErrorCollector(listPage, 's9-lists');
+    const listHtml = buildMockXHtml(
+      [
+        { cellId: 'c-lst-heur', screenName: 'list_bait', displayName: 'List Bait', tweetId: '6101', text: 'Comment "AI" and I will DM you!' },
+        { cellId: 'c-lst-blk', screenName: 'manual_list_enemy', displayName: 'Manual List Enemy', tweetId: '6102', text: 'Post from local blocklist' },
+      ],
+      'Lists / X'
+    );
+    const listGraphql = buildMockListTimelinePayload([
+      buildMockTweetEntryV030({
+        restId: '6101',
+        authorRestId: '8900101',
+        screenName: 'list_bait',
+        name: 'List Bait',
+        followersCount: 60,
+        text: 'Comment "AI" and I will DM you the secret bundle! Must be following me',
+      }),
+      buildMockTweetEntryV030({
+        restId: '6102',
+        authorRestId: '8900999',
+        screenName: 'manual_list_enemy',
+        name: 'Manual List Enemy',
+        followersCount: 2000,
+        text: 'Post from local blocklist',
+      }),
+    ]);
+    await listPage.route('https://x.com/**', async (route) => {
+      const u = route.request().url();
+      if (u.includes('/i/api/graphql/')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(listGraphql) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'text/html', body: listHtml });
+    });
+    await listPage.goto('https://x.com/i/lists/88001', { waitUntil: 'domcontentloaded' });
+    await waitForMainConfigSync(
+      listPage,
+      (c) => c.sceneModes?.lists === 'bypass',
+      10_000,
+      's9 lists bypass sync'
+    );
+    await listPage.evaluate(async () => {
+      await fetch('https://x.com/i/api/graphql/mockHash/ListLatestTweetsTimeline');
+    });
+    await listPage.waitForFunction(
+      () => document.querySelector('#c-lst-blk article')?.getAttribute('data-kxc-hidden') === 'true',
+      { timeout: 8_000 }
+    );
+    const bypassStates = await readCellDomStates(listPage, ['c-lst-heur', 'c-lst-blk']);
+    assert(!bypassStates['c-lst-heur'].articleHidden, 'Lists bypass mode must skip heuristic rules');
+    assert(bypassStates['c-lst-blk'].articleHidden, 'Lists bypass mode must still enforce local_blocklist');
+
+    // Switch global mode to 'strip' and sceneModes.lists to 'collapse' via UI -> heuristic post collapses!
+    await sendKxcCommand(s9Rules, { type: 'config.patch', patch: { interceptionMode: 'strip' } });
+    await s9Rules.reload({ waitUntil: 'domcontentloaded' });
+    await setListsSceneModeViaUi(s9Rules, worker, 'collapse');
+    await waitForMainConfigSync(
+      listPage,
+      (c) => c.interceptionMode === 'strip' && c.sceneModes?.lists === 'collapse',
+      10_000,
+      's9 lists collapse sync'
+    );
+    await listPage.waitForFunction(
+      () =>
+        document.querySelector('#c-lst-heur article')?.getAttribute('data-kxc-hidden') === 'true' &&
+        document.querySelector('#c-lst-heur kxc-inline[data-kxc-kind="collapse"]') !== null,
+      { timeout: 8_000 }
+    );
+
+    // Clean up Scenario 9 state
+    await sendKxcCommand(s9Rules, {
+      type: 'target.disable',
+      target: { kind: 'keyword', id: 's9-bm-kw' },
+    });
+    await sendKxcCommand(s9Rules, { type: 'account.delete', list: 'black', uid: '8900999' });
+    await sendKxcCommand(s9Rules, {
+      type: 'config.patch',
+      patch: {
+        interceptionMode: 'collapse',
+        sceneModes: {
+          for_you: 'inherit',
+          following: 'inherit',
+          lists: 'inherit',
+          reply: 'inherit',
+          search: 'inherit',
+        },
+      },
+    });
+    assert(listErrors.length === 0, `Scenario 9B listPage errors: ${listErrors.join('; ')}`);
+    assert(s9RulesErrors.length === 0, `Scenario 9 rulesPage errors: ${s9RulesErrors.join('; ')}`);
+    await listPage.close();
+    await s9Rules.close();
+    console.log(
+      '[browser-e2e] ✓ Scenario 9: /i/bookmarks ad-only protection & /i/lists/* sceneModes.lists verified'
+    );
+
+    // -----------------------------------------------------------------------
+    // 12. Scenario 10 — Cold-Boot v0.2.0 -> v0.3.0 Preset Upgrade Migration
+    // -----------------------------------------------------------------------
+    await verifyPresetUpgradeMigration(
+      executablePath,
+      EXT_DIR,
+      shortScratch.baseDir
+    );
+    console.log(
+      '[browser-e2e] ✓ Scenario 10: Cold-boot v0.2.0 -> v0.3.0 preset upgrade migration (standard 45->150 + kxc_pre_ui_config_backup + custom 45 preserved) verified'
+    );
+
+    // -----------------------------------------------------------------------
+    // 13. Scenario 11 — v0.3.0 Options UI (#/rules highFrequency & Dry-Run Sandbox,
+    //     #/keywords excludeWords, #/history Suspected False Positives & Allowlist)
+    // -----------------------------------------------------------------------
+    const s11Rules = await context.newPage();
+    const s11RulesErrors = attachErrorCollector(s11Rules, 's11-rules');
+    await s11Rules.goto(`chrome-extension://${extensionId}/options.html#/rules`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expandHighFrequencyRuleAndVerify(s11Rules, worker);
+    await verifyDryRunSandboxViaUi(s11Rules);
+    assert(s11RulesErrors.length === 0, `Scenario 11 rulesPage errors: ${s11RulesErrors.join('; ')}`);
+    await s11Rules.close();
+
+    // Add custom keyword 'alpha-signal' with excludeWords: ['alpha-signal-review'] via #/keywords UI
+    const s11Keywords = await context.newPage();
+    const s11KeywordsErrors = attachErrorCollector(s11Keywords, 's11-keywords');
+    await s11Keywords.goto(`chrome-extension://${extensionId}/options.html#/keywords`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await addCustomKeywordWithExcludeWordViaUi(
+      s11Keywords,
+      worker,
+      'alpha-signal',
+      'alpha-signal-review'
+    );
+    assert(
+      s11KeywordsErrors.length === 0,
+      `Scenario 11 keywordsPage errors: ${s11KeywordsErrors.join('; ')}`
+    );
+    await s11Keywords.close();
+
+    // Verify live x.com filtering + suspectedFalsePositive log emission
+    const s11XPage = await context.newPage();
+    const s11XErrors = attachErrorCollector(s11XPage, 's11-x');
+    const s11Html = buildMockXHtml([
+      {
+        cellId: 'c-exc-hit',
+        screenName: 'kol_false_hit',
+        displayName: 'KOL Creator',
+        tweetId: '7101',
+        text: 'Sharing our new alpha-signal benchmark chart!',
+      },
+      {
+        cellId: 'c-exc-pass',
+        screenName: 'compiler_writer',
+        displayName: 'Compiler Writer',
+        tweetId: '7102',
+        text: 'Detailed alpha-signal-review of compiler passes.',
+      },
+    ]);
+    const s11Graphql = buildMockHomeTimelinePayload([
+      buildMockTweetEntryV030({
+        restId: '7101',
+        authorRestId: '9700101',
+        screenName: 'kol_false_hit',
+        name: 'KOL Creator',
+        followersCount: 15_000,
+        followedBy: true,
+        favoriteCount: 85,
+        viewCount: 5_000,
+        text: 'Sharing our new alpha-signal benchmark chart!',
+      }),
+      buildMockTweetEntryV030({
+        restId: '7102',
+        authorRestId: '9700102',
+        screenName: 'compiler_writer',
+        name: 'Compiler Writer',
+        followersCount: 300,
+        text: 'Detailed alpha-signal-review of compiler passes.',
+      }),
+    ]);
+    await s11XPage.route('https://x.com/**', async (route) => {
+      const u = route.request().url();
+      if (u.includes('/i/api/graphql/')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(s11Graphql) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'text/html', body: s11Html });
+    });
+    await s11XPage.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+    await waitForMainConfigSync(
+      s11XPage,
+      (c) => Boolean(c.rules?.keywords?.items?.some((k) => k.pattern === 'alpha-signal')),
+      10_000,
+      's11 excludeWords sync'
+    );
+    await s11XPage.evaluate(async () => {
+      await fetch('https://x.com/i/api/graphql/mockHash/HomeTimeline');
+    });
+    await s11XPage.waitForFunction(
+      () => document.querySelector('#c-exc-hit article')?.getAttribute('data-kxc-hidden') === 'true',
+      { timeout: 8_000 }
+    );
+    const s11States = await readCellDomStates(s11XPage, ['c-exc-hit', 'c-exc-pass']);
+    assert(s11States['c-exc-hit'].articleHidden, 'Post matching alpha-signal without excludeWord must collapse');
+    assert(!s11States['c-exc-pass'].articleHidden, 'Post containing alpha-signal-review excludeWord must pass');
+    assert(s11XErrors.length === 0, `Scenario 11 xPage errors: ${s11XErrors.join('; ')}`);
+    await s11XPage.close();
+
+    // Wait for suspectedFalsePositive log entry to persist in SW storage, then triage in #/history
+    await waitForStorageLocalInWorker<StoredInterceptionLogEntry[]>(
+      worker,
+      'kxc_interception_logs_v1',
+      (logs) =>
+        Boolean(
+          logs?.some(
+            (l) => l.authorUid === '9700101' && l.suspectedFalsePositive === true
+          )
+        ),
+      8_000,
+      'suspectedFalsePositive log persisted for kol_false_hit'
+    );
+
+    const s11History = await context.newPage();
+    const s11HistoryErrors = attachErrorCollector(s11History, 's11-history');
+    await s11History.goto(`chrome-extension://${extensionId}/options.html#/history`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await filterSuspectedFpAndAllowViaUi(
+      s11History,
+      worker,
+      'kol_false_hit',
+      '9700101'
+    );
+    assert(
+      s11HistoryErrors.length === 0,
+      `Scenario 11 historyPage errors: ${s11HistoryErrors.join('; ')}`
+    );
+    await closeExtensionPages(context, extensionId);
+    console.log(
+      '[browser-e2e] ✓ Scenario 11: #/rules highFrequency & Dry-Run Sandbox, #/keywords excludeWords & #/history Suspected FP triage verified'
+    );
+
+    console.log(
+      '[browser-e2e] ALL 15 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0) PASSED'
+    );
   } finally {
     await context?.close().catch(() => undefined);
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    if (userDataDir) {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
+    shortScratch.cleanup();
   }
 }
 

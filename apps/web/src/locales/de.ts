@@ -16,7 +16,7 @@ export const de: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Datenschutz',
     github: 'GitHub',
-    downloadCta: 'v0.2.0 holen',
+    downloadCta: 'v0.3.0 holen',
     addToChrome: 'Zu Chrome hinzufügen',
     cwsBadge: 'In Chrome Web Store Prüfung',
     cwsReviewBadge: 'In Chrome Web Store Prüfung',
@@ -32,8 +32,8 @@ export const de: TranslationDictionary = {
     headlineHighlight: 'Timeline und Antworten auf X zurück',
     subheadline:
       'Deterministische lokale Filterung in < 1ms direkt auf X-GraphQL-Antworten. Offizieller @grok-Schutz, Duplikat-Antwortfilter, öffentliche 10-Sprachen-Pakete, Offline-Regelpakete und optionale Synchronisierung ohne neue Berechtigungen.',
-    ctaDownload: 'Release herunterladen (v0.2.0)',
-    ctaPrimary: 'Release herunterladen (v0.2.0)',
+    ctaDownload: 'Release herunterladen (v0.3.0)',
+    ctaPrimary: 'Release herunterladen (v0.3.0)',
     ctaStore: 'Zu Chrome hinzufügen',
     ctaSecondary: 'Quellcode auf GitHub ansehen',
     ctaGitHub: 'Quellcode auf GitHub ansehen',
@@ -83,7 +83,7 @@ export const de: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.2.0 ist live! Lokale < 1ms Engine mit offiziellem @grok-Schutz, Duplikat-Antwortfilter und öffentlichen 10-Sprachen-Paketen – weiterhin ohne neue Berechtigungen.',
+        'KeepXClean v0.3.0 ist live! Lokale < 1ms Engine mit offiziellem @grok-Schutz, Duplikat-Antwortfilter und öffentlichen 10-Sprachen-Paketen – weiterhin ohne neue Berechtigungen.',
       time: '2 Std.',
       replies: '142',
       reposts: '389',
@@ -206,6 +206,30 @@ export const de: TranslationDictionary = {
         desc: 'Synchronisiert Regeln, Szenenmodi, Domains und Pakete über chrome.storage.sync in <=6-KB-Blöcken samt 3-Wege-Konfliktdialog – große lokale Sperrlisten und Protokolle bleiben auf dem Gerät.',
       },
     },
+    v030Highlights: {
+      badge: 'Neu in v0.3.0',
+      title: 'Präzisions-Engine gegen Fehlalarme & Kontextschutz',
+      dualTrackFreq: {
+        tag: 'Echtzeit-Fenster (Snowflake)',
+        title: 'Gleitfenster nach echter Veröffentlichungszeit & konfigurierbare Frequenz',
+        desc: 'Misst Posting-Spitzen anhand des echten Zeitstempels statt der Scroll-Zeit – verhindert Fehlalarme in der Suche und nimmt Antworten vom historischen Tagesschnitt aus.',
+      },
+      threadTrust: {
+        tag: 'Gesprächskontext',
+        title: 'Thread-Vertrauen, eigene Threads & Leserschutz',
+        desc: 'Überträgt Vertrauen auf Gesprächszweige mit OP oder gefolgten Konten, schützt eigene Thread-Ketten sowie verschachtelte Antworten und bewahrt Feedback unter eigenen Posts.',
+      },
+      quoteAndScene: {
+        tag: 'Zitate & Szenen',
+        title: 'Schutz kommentierter Zitate, Lesezeichen & Listen',
+        desc: 'Kommentierte Zitat-Posts gefolgter Konten werden nicht mehr kollateral ausgeblendet; Lesezeichen bleiben unberührt und X-Listen erhalten eigene Szenenmodi.',
+      },
+      dryRunTriage: {
+        tag: 'Lokale Sandbox & Ausnahmen',
+        title: 'Lokale Regel-Sandbox, Ausnahmewörter & Fehlalarm-Filter',
+        desc: 'Testen Sie Regeln in <1ms lokal per Texteingabe, definieren Sie Ausnahmewörter ganz ohne komplexe Regex und filtern Sie vermutete Fehlalarme mit 1 Klick.',
+      },
+    },
   },
   architecture: {
     badge: 'Local-First Architektur',
@@ -264,10 +288,10 @@ export const de: TranslationDictionary = {
     sectionDesc:
       'Release-ZIP herunterladen · Entpacken · Im Chrome-Entwicklermodus entpackte Erweiterung laden.',
     copyTooltip: 'chrome://extensions kopieren',
-    readyStatus: 'KeepXClean v0.2.0 · Bereit zur Bereinigung',
+    readyStatus: 'KeepXClean v0.3.0 · Bereit zur Bereinigung',
     step1Title: 'Schritt 1: Release-Paket (.zip) herunterladen',
     step1Desc:
-      'Laden Sie die neueste keepxclean-Datei (v0.2.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
+      'Laden Sie die neueste keepxclean-Datei (v0.3.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
     step1Action: 'Release-ZIP herunterladen',
     step2Title: 'Schritt 2: Entwicklermodus aktivieren',
     step2Desc:
@@ -336,7 +360,7 @@ export const de: TranslationDictionary = {
     install: 'Installationsanleitung',
     faq: 'FAQ',
     githubRepo: 'GitHub-Repository',
-    releaseZip: 'Release v0.2.0 (.zip)',
+    releaseZip: 'Release v0.3.0 (.zip)',
     statsApi: 'Statistik-API',
     issues: 'Issue-Tracker',
     privacyPolicy: 'Datenschutzerklärung (Zweisprachig)',

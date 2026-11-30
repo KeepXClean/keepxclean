@@ -93,7 +93,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (Object.getOwnPropertySymbols(value).length > 0) {
     return false;
   }
-  return true;
+  return Object.prototype.toString.call(value) === '[object Object]';
 }
 
 function hasOnlyOwnDataProps(obj: object): boolean {

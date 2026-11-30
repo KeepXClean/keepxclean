@@ -92,15 +92,18 @@ export const ja: ExtensionMessages = {
     manageDomainsLink: '外部ドメインを管理 →',
     sceneModes: {
       title: 'シーン別の表示設定',
-      desc: '「おすすめ」「フォロー中」「リプライ」「検索」ごとに除外投稿の扱いを個別に指定できます。',
+      desc: '「おすすめ」「フォロー中」「リスト」「リプライ」「検索」ごとに除外投稿の扱いを個別に指定できます。',
       allInherit: 'すべて既定を継承',
       overrideCount: (count) => `${count} シーン個別設定`,
       resetAllBtn: 'すべて既定に戻す',
       bypassNote:
         '「自動ルール除外」を選んだシーンでは自動判定をスキップしますが、手動ローカルブロックとプロモーション広告ルールは引き続き有効です。',
+      bookmarksNote:
+        'ブックマーク（/i/bookmarks）は常にプロモーション広告の除去のみを行い、保存済み投稿を自動ルールで隠すことはありません。',
       scenes: {
         for_you: 'おすすめタイムライン',
         following: 'フォロー中タイムライン',
+        lists: 'リストタイムライン',
         reply: 'リプライ欄',
         search: '検索結果',
       },
@@ -111,11 +114,14 @@ export const ja: ExtensionMessages = {
         bypass: '自動ルール除外',
       },
     },
-    exemptionsTitle: 'シーン除外',
-    exemptionsDesc: '意図してフォロー・閲覧している相手を尊重します。',
+    exemptionsTitle: 'シーン・スマート除外',
+    exemptionsDesc: 'フォロー関係や会話の文脈を尊重して誤判定を防ぎます。',
     exemptFollowingTitle: 'フォロー中のアカウントを除外',
     exemptFollowingDesc:
-      'フォロー中の相手にはアカウント判定と言語フィルターを適用しません。カスタムキーワード・ローカルブロック・広告・未フォロー相手の RT/引用スパムは引き続き判定します。',
+      'アカウント判定と言語フィルターをスキップし、コメント付き引用ポスト（QT）も保護します。単純な RT スパム・カスタム語句・手動ブロック・広告は引き続き適用します。',
+    exemptFollowersTitle: 'フォロワーからの返信を保護',
+    exemptFollowersDesc:
+      'あなたをフォローしている相手（および自分の投稿への返信）による短い応援・絵文字・外部リンクなし画像の制限を自動免除します。',
     profileBadgeOnlyTitle: 'プロフィール画面ではバッジのみ表示',
     profileBadgeOnlyDesc:
       '問題のあるユーザーのプロフィールを開いた際は投稿を隠さずリスクバッジのみ表示します。通常ユーザーには何も表示しません。',
@@ -132,7 +138,7 @@ export const ja: ExtensionMessages = {
       replySpam: {
         title: 'リプライ汚染・なりすまし',
         desc: '絵文字のみ・極短リプライ、投稿者なりすまし、同一スレッドのコピペ連投、プロフ誘導リンクを除外',
-        note: '低フォロワーの認証バッジを一律除外せず行動で判定：スレッド投稿者本人の連投は常に除外。漢字・かな・ハングルは重み 2（重み 6 ≈ 日本語 3 文字 / 英字 6 文字）。GitHub や個人ブログは誘導リンク扱いしません。',
+        note: '自然な会話を保護：投稿主の自己返信スレッド、階層化された枝リプライ、投稿主/自分/フォロー中が参加した信頼スレッド、高評価返信（50 いいね以上）、括弧引用、Linktree 等のクリエイター長文返信は自動で除外されます。',
       },
       grokFilter: {
         title: 'Grok 関連コントロール',
@@ -146,18 +152,18 @@ export const ja: ExtensionMessages = {
       },
       highFrequency: {
         title: '高頻度投稿・連投スパム',
-        desc: '自動ボットによる大量投稿や短時間のタイムライン占拠を抑制',
-        note: '1 日平均は総投稿数 ÷ アカウント日数（総投稿 30 件以上から判定）。短時間バーストはホーム・検索のみ追跡し、スレッド詳細の長文連投は遮断しません。',
+        desc: '自動ボットの大量投稿と実投稿時刻ベースの短時間連投を抑制',
+        note: '短時間ウィンドウは実投稿時刻（Snowflake ID / created_at）を使用するため、過去ポストの検索や遡りで誤爆しません。通算日平均は既定でリプライ欄を免除し、低フォロワー等のボット傾向のみを検査（企業金バッジ・政府バッジは除外）。',
       },
       crowdBlock: {
         title: 'コミュニティ共有ブロック',
-        desc: 'コミュニティスナップショットで多数報告された高リスクアカウントを除外',
-        note: 'フォロワー 5 万以上または著名アカウントはしきい値を 5 倍に引き上げて誤判定を防止。フォロー中の人が RT・引用した外部スパムも貫通して検出します。',
+        desc: '客観的なスパム分類で報告された高リスクアカウントを除外',
+        note: 'スパム・詐欺・アダルト・広告・ボットの客観タグのみを集計（「その他」の主観票は除外）。5万+フォロワーは 5 倍保護。フォロー中による実質コメント付き引用（QT）は巻き添えにせず、単純 RT は貫通検出します。',
       },
       keywords: {
         title: 'カスタムキーワード',
-        desc: '本文・プロフィール・表示名/ID・展開 URL を対象にキーワード照合',
-        note: 'カスタムキーワードのメインスイッチです。公開キーワードパックは「キーワード管理」で個別に切り替えられます。',
+        desc: '本文・プロフィール・表示名/ID・展開 URL を対象に照合（除外語対応）',
+        note: 'カスタムキーワードのメインスイッチです（語句ごとに例外・除外語も設定可能）。公開キーワードパックは「キーワード管理」で個別に切り替えられます。',
       },
       domainFilter: {
         title: '外部ドメインフィルター',
@@ -172,12 +178,12 @@ export const ja: ExtensionMessages = {
       accountQuality: {
         title: 'アカウント品質シグナル',
         desc: '作成直後の捨て垢、初期アイコンのリプライボット、不自然なフォロー比率を除外',
-        note: 'アカウント日数はフォロワー 500 未満、初期アイコンはリプライかつ 200 未満、フォロー比率は最小フォロー数以上かつフォロワー 1,000 未満にのみ適用します。',
+        note: 'アカウント日数はフォロワー 500 未満（企業・政府公式バッジは除外）、初期アイコンはリプライかつ 200 未満、フォロー比率は最小フォロー数以上かつフォロワー 1,000 未満にのみ適用します。',
       },
       languageFilter: {
         title: '投稿言語フィルター',
         desc: '読める言語だけを残すか、特定言語のスパムをまとめて非表示',
-        note: 'X の言語判定タグを使用。画像のみ・絵文字のみ・言語未判定の短文は常に通過します。強度プリセットを切り替えても言語設定は保持されます。',
+        note: 'X の言語タグに加え、漢字のみで日本語と誤判定された中国語投稿の自動補正に対応。画像のみ・絵文字のみ・短文は常に通過します。',
       },
       hidePromotedAds: {
         title: 'プロモーション広告を非表示',
@@ -194,9 +200,17 @@ export const ja: ExtensionMessages = {
         title: 'プロフ誘導検査の最大フォロワー数',
         unit: '人',
       },
-      maxDailyTweets: { title: '1 日平均投稿数の上限', unit: '件/日' },
+      maxDailyTweets: { title: '通算 1 日平均投稿数の上限', unit: '件/日' },
+      dailyAverageMaxFollowers: {
+        title: '通算日平均を検査する最大フォロワー数（0 = 全対象）',
+        unit: '人',
+      },
       slidingWindowHours: { title: '短時間ウィンドウ幅', unit: '時間' },
       slidingWindowMaxTweets: { title: 'ウィンドウ内の最大投稿数', unit: '件' },
+      maxTopLevelRepliesPerAuthor: {
+        title: '同一スレッド内の単独直リプライ上限（0 = オフ）',
+        unit: '件',
+      },
       minBlockCount: { title: 'コミュニティ報告数のしきい値', unit: '件' },
       maxHashtags: { title: '#ハッシュタグ 上限', unit: '個' },
       maxCashtags: { title: '$Cashtag 上限', unit: '個' },
@@ -227,7 +241,9 @@ export const ja: ExtensionMessages = {
       blockCommentGiveaway:
         '「コメントで DM」や RT+フォロー強要の懸賞誘導をブロック',
       blockFollowBack: '相互フォロー募集（F4F・フォロバ企画）をブロック',
-      slidingWindowEnabled: '短時間の連続投稿バーストも検出する',
+      dailyAverageEnabled: '通算 1 日平均投稿数の検査を有効にする',
+      dailyAverageExemptReplies: 'リプライ欄を通算 1 日平均検査から除外する',
+      slidingWindowEnabled: '実投稿時刻ベースの短時間連投バーストも検出する',
       blockDefaultAvatarInReplies:
         'リプライ欄の低フォロワー初期アイコンアカウントを除外',
     },
@@ -256,6 +272,12 @@ export const ja: ExtensionMessages = {
             ? ` · ${hours}時間で > ${maxWindow} 件`
             : ' · 短時間監視オフ'
         }`,
+      highFreqDaily: (daily) => `通算日平均 > ${daily} 件`,
+      highFreqDailyFollowers: (followers) => `フォロワー < ${followers}`,
+      highFreqReplyExempt: '返信欄は日平均除外',
+      highFreqWindow: (hours, maxWindow) =>
+        `${hours}時間で > ${maxWindow} 件`,
+      highFreqTopLevelReplies: (count) => `直リプライ上限 ≤ ${count} 件`,
       crowdBlock: (min) =>
         `コミュニティ報告 ≥ ${min} 件 · 5万+フォロワーは 5 倍保護`,
       keywordsLocalOn: (count) => `カスタム有効（${count} 件）`,
@@ -276,6 +298,49 @@ export const ja: ExtensionMessages = {
         } · 画像/絵文字は通過`,
       hideAds: '常に完全非表示 · 広告プレースホルダーやログノイズを残しません',
     },
+    sandbox: {
+      title: 'ルール試運転（ドライラン）サンドボックス',
+      desc: 'サンプル本文や条件を入力し、現在のルールでの一致結果や誤判定防止の適用状況をローカル（< 1ms・通信/ログ保存なし）で即座に確認できます。',
+      resetBtn: 'サンプルをリセット',
+      sampleTextLabel: 'テストする投稿・返信テキスト',
+      sampleTextPlaceholder:
+        '投稿文、リプライ、URL を貼り付けて現在の設定をテスト…',
+      quotedTextLabel: '引用元ポストの本文',
+      quotedTextPlaceholder: '引用された元の投稿テキスト（宣伝・スパム等）…',
+      sceneLabel: '表示シーン',
+      scenes: {
+        for_you: 'おすすめタイムライン',
+        following: 'フォロー中タイムライン',
+        lists: 'リストタイムライン',
+        reply: 'リプライ欄',
+        search: '検索結果',
+        profile: 'プロフィール',
+        bookmarks: 'ブックマーク',
+      },
+      followersLabel: 'フォロワー数',
+      likesLabel: 'いいね数',
+      dailyRateLabel: '通算日平均投稿',
+      bioLabel: 'プロフィール文 / リンク（任意）',
+      bioPlaceholder: '例：https://linktr.ee/creator または t.me/+abc',
+      togglesLabel: '文脈・関係性シグナル',
+      toggleFollowing: 'フォロー中',
+      toggleFollowedBy: 'フォロワー（被フォロー）',
+      toggleNestedReply: '階層枝リプライ',
+      toggleTrustedThread: '信頼済み会話スレッド',
+      toggleSelfThread: '投稿主の自己連投',
+      toggleOwnPost: '自分の投稿への返信',
+      toggleQuoteTweet: '引用ポスト (QT)',
+      emptyPrompt:
+        '上にテスト本文・プロフ URL・引用文を入力すると、リアルタイムに判定結果を表示します。',
+      pausedHint: '現在メインスイッチが一時停止中です。',
+      statusAllow: '通過 · 現在のルールでは除外されません',
+      statusBadgeOnly: '通過 · プロフィール画面でバッジのみ表示',
+      statusBlocked: (actionLabel) => `除外対象（${actionLabel}）`,
+      matchedRuleLabel: '一致ルール',
+      jumpToRuleBtn: '該当ルールを開く',
+      exemptionsHeading: '有効な誤判定防止・除外保護',
+      suspectedHeading: '再確認シグナル',
+    },
   },
   quick: {
     pausedBanner: '浄化は一時停止中です。新しい投稿はそのまま表示されます。',
@@ -291,6 +356,7 @@ export const ja: ExtensionMessages = {
     crowdMinLabel: '共有ブロック閾値',
     crowdMinUnit: '件',
     exemptFollowing: 'フォロー中のアカウントを除外',
+    exemptFollowers: 'フォロワーからの返信を保護',
     quickKeywordHeading: 'クイックキーワード追加',
     manageKeywords: '管理',
     quickKeywordAria: 'クイックキーワード',
@@ -375,6 +441,8 @@ export const ja: ExtensionMessages = {
       url: 'URL',
     },
     onlyRepliesPill: '返信のみ',
+    excludeWordsPill: (count) => `除外語 ${count}`,
+    excludeWordsTooltip: (words) => `次の語句を含む場合は除外しない：${words}`,
     enableItemAria: (pattern) => `キーワード ${pattern} を切り替え`,
     editItemAria: (pattern) => `${pattern} を編集`,
     deleteItemAria: (pattern) => `${pattern} を削除`,
@@ -419,6 +487,14 @@ export const ja: ExtensionMessages = {
       exemptDesc: '指定フォロワー数以上のアカウントはこのキーワードを適用しません。',
       exemptThresholdLabel: '除外フォロワー数のしきい値',
       exemptPositiveError: 'フォロワー除外数には正の整数を入力してください',
+      excludeWordsLabel: '除外語・例外ワード（任意）',
+      excludeWordsHelp:
+        'カンマまたは改行で区切って入力。照合範囲にいずれかの除外語が含まれる場合、このルールをスキップします。',
+      excludeWordsPlaceholder: '例：注意喚起, デマ検証, 公式発表',
+      excludeWordsMaxCountError: (count) =>
+        `除外語は最大 ${count} 個まで指定できます`,
+      excludeWordsMaxLenError: (count) =>
+        `各除外語は ${count} 文字以内で入力してください`,
       noteLabel: 'メモ（任意）',
       notePlaceholder: 'このルールの目的を記録',
       enableItemTitle: 'このキーワードを有効にする',
@@ -711,7 +787,16 @@ export const ja: ExtensionMessages = {
       reply: 'リプライ',
       search: '検索',
       profile: 'プロフィール',
+      bookmarks: 'ブックマーク',
     },
+    suspectedFilterLabel: '誤判定の可能性',
+    suspectedFilterTooltip:
+      '高フォロワー、フォロワー返信、高評価、コメント付き引用、信頼スレッドのシグナルを持つログを抽出します',
+    suspectedSignalsHeading: '再確認シグナル（誤判定チェック推奨）',
+    suspectedBadgeFallback: '要確認',
+    emptySuspectedTitle: '誤判定の疑いがあるログはありません',
+    emptySuspectedDesc:
+      '保持中のログに高フォロワー・フォロワー返信・高評価・コメント付き引用などのシグナルは見つかりませんでした。',
     blockedFromLogReason: (ruleLabel) => `浄化ログからブロック（${ruleLabel}）`,
     addedWhiteNotice: (account) =>
       `@${account} を許可リストに追加しました。X を更新すると非表示の投稿が戻ります。`,
@@ -914,6 +999,7 @@ export const ja: ExtensionMessages = {
         enabled: '浄化メインスイッチ',
         interceptionMode: '表示モード',
         exemptFollowing: 'フォロー中を除外',
+        exemptFollowers: 'フォロワー返信を保護',
         profileSceneBadgeOnly: 'プロフ画面バッジのみ',
         syncNativeXBlock: 'X 本体ブロック同期',
         enableCrowdReport: 'コミュニティ共有',

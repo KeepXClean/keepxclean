@@ -30,18 +30,28 @@ export interface InlineItem {
 }
 
 const NUMERIC_UID_RE = /^\d{1,25}$/;
+const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  if (proto !== Object.prototype && proto !== null) {
+    return false;
+  }
+  if (Object.getOwnPropertySymbols(value).length > 0) {
+    return false;
+  }
+  return Object.prototype.toString.call(value) === '[object Object]';
 }
 
 function hasOnlyOwnDataProps(obj: object): boolean {
   if (Object.getOwnPropertySymbols(obj).length > 0) return false;
   for (const key of Object.getOwnPropertyNames(obj)) {
+    if (PROTO_POLLUTION_KEYS.has(key)) {
+      return false;
+    }
     const desc = Object.getOwnPropertyDescriptor(obj, key);
     if (desc && (desc.get !== undefined || desc.set !== undefined)) {
       return false;
@@ -75,8 +85,23 @@ function isOptionalString(value: unknown): boolean {
 }
 
 function isOptionalNumber(value: unknown): boolean {
-  return value === undefined || typeof value === 'number';
+  return (
+    value === undefined || (typeof value === 'number' && Number.isFinite(value))
+  );
 }
+
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean';
+}
+
+const VALID_TWEET_SCENES = new Set<string>([
+  'timeline',
+  'reply',
+  'search',
+  'profile',
+  'bookmarks',
+]);
+const VALID_TIMELINE_FEEDS = new Set<string>(['for_you', 'following', 'lists']);
 
 function isStringArray(value: unknown): value is string[] {
   if (
@@ -101,6 +126,9 @@ function isValidFocalAuthor(value: unknown): value is FocalTweetAuthor {
   }
   return (
     typeof value.restId === 'string' &&
+    /^[a-zA-Z0-9_-]{1,64}$/.test(value.restId) &&
+    !(value.restId in Object.prototype) &&
+    value.restId !== 'prototype' &&
     typeof value.screenName === 'string' &&
     typeof value.name === 'string' &&
     (value.followersCount === undefined ||
@@ -115,7 +143,9 @@ function isValidAuthor(value: unknown): value is ExtractedAuthor {
   }
   return (
     typeof value.restId === 'string' &&
-    NUMERIC_UID_RE.test(value.restId) &&
+    /^[a-zA-Z0-9_-]{1,64}$/.test(value.restId) &&
+    !(value.restId in Object.prototype) &&
+    value.restId !== 'prototype' &&
     typeof value.screenName === 'string' &&
     typeof value.name === 'string' &&
     typeof value.bio === 'string' &&
@@ -127,7 +157,14 @@ function isValidAuthor(value: unknown): value is ExtractedAuthor {
     isOptionalNumber(value.statusesCount) &&
     isOptionalNumber(value.dailyTweetRate) &&
     isOptionalNumber(value.accountAgeDays) &&
-    isOptionalNumber(value.followRatio)
+    isOptionalNumber(value.followRatio) &&
+    isOptionalNumber(value.mediaCount) &&
+    isOptionalNumber(value.favouritesCount) &&
+    isOptionalBoolean(value.isBlueVerified) &&
+    isOptionalBoolean(value.following) &&
+    isOptionalBoolean(value.followedBy) &&
+    isOptionalString(value.verifiedType) &&
+    isOptionalBoolean(value.defaultProfileImage)
   );
 }
 
@@ -137,12 +174,26 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
   }
   return (
     isOptionalString(value.tweetId) &&
+    isOptionalNumber(value.createdAtMs) &&
     typeof value.text === 'string' &&
     isOptionalString(value.retweetedText) &&
     isOptionalString(value.quotedText) &&
     isOptionalString(value.lang) &&
+    isOptionalBoolean(value.hasMedia) &&
+    isOptionalBoolean(value.isPromoted) &&
+    isOptionalBoolean(value.isReply) &&
     isOptionalString(value.inReplyToTweetId) &&
+    isOptionalString(value.inReplyToUserId) &&
     isOptionalString(value.focalTweetId) &&
+    isOptionalBoolean(value.conversationTrusted) &&
+    isOptionalNumber(value.replyCount) &&
+    isOptionalNumber(value.favoriteCount) &&
+    isOptionalNumber(value.viewCount) &&
+    (value.scene === undefined ||
+      (typeof value.scene === 'string' && VALID_TWEET_SCENES.has(value.scene))) &&
+    (value.timelineFeed === undefined ||
+      (typeof value.timelineFeed === 'string' &&
+        VALID_TIMELINE_FEEDS.has(value.timelineFeed))) &&
     isStringArray(value.urls) &&
     (value.quotedUrls === undefined || isStringArray(value.quotedUrls)) &&
     (value.retweetedUrls === undefined || isStringArray(value.retweetedUrls)) &&
@@ -232,7 +283,7 @@ export class DomController {
   private path = location.pathname;
   private style = document.createElement('style');
   constructor(
-    private css: string,
+    private css = '',
     private isAlive?: () => boolean
   ) {
     this.style.textContent = [
@@ -273,11 +324,36 @@ export class DomController {
       this.themeListeners.forEach((fn) => fn());
     }
   };
+  private evalOptions() {
+    return this.viewerUid ? { viewerUid: this.viewerUid } : undefined;
+  }
   setViewer(uid?: string) {
-    if (uid && uid !== this.viewerUid) {
-      this.viewerUid = uid;
-      this.scan();
+    const normalized =
+      typeof uid === 'string' && NUMERIC_UID_RE.test(uid) ? uid : undefined;
+    if (normalized === this.viewerUid) return;
+    const hadPrevViewer = this.viewerUid !== undefined;
+    this.viewerUid = normalized;
+    if (hadPrevViewer) {
+      this.tracker.clear();
+      if (this.config) {
+        const opts = this.evalOptions();
+        for (const tweet of this.tweets.values()) {
+          if (tweet.scene === 'timeline' || tweet.scene === 'search') {
+            evaluateTweet(
+              tweet,
+              this.config,
+              this.snapshot,
+              this.tracker,
+              true,
+              undefined,
+              opts
+            );
+          }
+        }
+      }
     }
+    this.rebuildDuplicateTracker();
+    this.scan();
   }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -386,7 +462,8 @@ export class DomController {
                 this.snapshot,
                 this.tracker,
                 true,
-                undefined
+                undefined,
+                this.evalOptions()
               );
             } else {
               if (this.earlyWindowTweets.length >= MAX_CACHED_TWEETS) {
@@ -402,7 +479,8 @@ export class DomController {
                 this.snapshot,
                 undefined,
                 true,
-                this.duplicateTracker
+                this.duplicateTracker,
+                this.evalOptions()
               );
             }
           }
@@ -417,12 +495,14 @@ export class DomController {
     if (authors && typeof authors === 'object' && !Array.isArray(authors)) {
       for (const handle of safeObjectKeys(authors)) {
         try {
+          if (PROTO_POLLUTION_KEYS.has(handle)) continue;
           const infoProp = readOwnData(authors, handle);
           if (!infoProp.ok || !isPlainObject(infoProp.value)) continue;
           const authorProp = readOwnData(infoProp.value, 'author');
           if (!authorProp.ok || !isValidAuthor(authorProp.value)) continue;
           const author = authorProp.value;
           const key = handle.toLowerCase();
+          if (PROTO_POLLUTION_KEYS.has(key)) continue;
           const prior = this.authors.get(key);
           this.authors.set(key, prior ? mergeAuthors(prior, author) : author);
         } catch {
@@ -439,6 +519,7 @@ export class DomController {
   private rebuildDuplicateTracker() {
     this.duplicateTracker.clear();
     if (!this.config) return;
+    const opts = this.evalOptions();
     for (const threadMap of this.replyThreads.values()) {
       for (const tweet of threadMap.values()) {
         evaluateTweet(
@@ -447,7 +528,8 @@ export class DomController {
           this.snapshot,
           undefined,
           true,
-          this.duplicateTracker
+          this.duplicateTracker,
+          opts
         );
       }
     }
@@ -461,6 +543,7 @@ export class DomController {
     if (this.earlyWindowTweets.length > 0) {
       const buffered = this.earlyWindowTweets;
       this.earlyWindowTweets = [];
+      const opts = this.evalOptions();
       for (const tweet of buffered) {
         evaluateTweet(
           tweet,
@@ -468,7 +551,8 @@ export class DomController {
           this.snapshot,
           this.tracker,
           true,
-          undefined
+          undefined,
+          opts
         );
       }
     }
@@ -521,7 +605,8 @@ export class DomController {
           this.snapshot,
           this.tracker,
           false,
-          this.duplicateTracker
+          this.duplicateTracker,
+          this.evalOptions()
         )
       : undefined;
     if (!this.config.enabled || !decision?.blocked) this.restore(record);
@@ -645,7 +730,7 @@ export class DomController {
     this.syncNavAppearance();
     const rawHandle = location.pathname
       .match(
-        /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|media|highlights|likes))?\/?$/
+        /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|media|highlights|likes|articles))?\/?$/
       )?.[1]
       ?.toLowerCase();
     const handle =
@@ -692,7 +777,12 @@ export class DomController {
 
     const profileEval =
       author && this.config?.enabled
-        ? evaluateAuthorProfile(author, this.config, this.snapshot)
+        ? evaluateAuthorProfile(
+            author,
+            this.config,
+            this.snapshot,
+            this.viewerUid
+          )
         : undefined;
     const badges = profileEval?.riskBadges ?? [];
     const hasCrowdBadge = profileEval?.hasCrowdBadge ?? false;
@@ -799,7 +889,12 @@ export class DomController {
       });
     }
     this.observer = new MutationObserver((records) => {
-      if (this.isAlive && !this.isAlive()) return;
+      if (
+        typeof HTMLElement === 'undefined' ||
+        (this.isAlive && !this.isAlive())
+      ) {
+        return;
+      }
       for (const mutation of records) {
         const root =
           mutation.target instanceof HTMLElement
@@ -822,7 +917,12 @@ export class DomController {
       if (!this.frame)
         this.frame = requestAnimationFrame(() => {
           this.frame = 0;
-          if (this.isAlive && !this.isAlive()) return;
+          if (
+            typeof HTMLElement === 'undefined' ||
+            (this.isAlive && !this.isAlive())
+          ) {
+            return;
+          }
           if (location.pathname !== this.path) {
             this.path = location.pathname;
             this.scan();
@@ -848,6 +948,9 @@ export class DomController {
       attributes: true,
       attributeFilter: ['href'],
     });
+  }
+  stop() {
+    this.dispose();
   }
   dispose() {
     this.observer?.disconnect();

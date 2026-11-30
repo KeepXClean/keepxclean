@@ -92,15 +92,18 @@ export const fr: ExtensionMessages = {
     manageDomainsLink: 'Gérer les domaines externes →',
     sceneModes: {
       title: 'Stratégie par contexte',
-      desc: 'Personnalisez l’affichage des posts filtrés dans Pour vous, Abonnements, Réponses ou Recherche.',
+      desc: 'Personnalisez l’affichage des posts filtrés dans Pour vous, Abonnements, Listes, Réponses ou Recherche.',
       allInherit: 'Tout hérite du réglage global',
       overrideCount: (count) => `${count} personnalisés`,
       resetAllBtn: 'Tout rétablir par défaut',
       bypassNote:
         'Ignorer désactive les règles heuristiques automatiques dans ce contexte tout en conservant votre blocage local manuel et la règle publicitaire.',
+      bookmarksNote:
+        'Signets (/i/bookmarks) retire uniquement les publicités sponsorisées par défaut ; vos posts enregistrés ne sont jamais masqués par les règles automatiques.',
       scenes: {
         for_you: 'Fil Pour vous',
         following: 'Fil Abonnements',
+        lists: 'Fil Listes',
         reply: 'Réponses',
         search: 'Recherche',
       },
@@ -111,11 +114,15 @@ export const fr: ExtensionMessages = {
         bypass: 'Ignorer',
       },
     },
-    exemptionsTitle: 'Exemptions contextuelles',
-    exemptionsDesc: 'Respecte vos choix explicites pendant la lecture.',
+    exemptionsTitle: 'Exemptions contextuelles et intelligentes',
+    exemptionsDesc:
+      'Respecte votre réseau social et le contexte réel des discussions.',
     exemptFollowingTitle: 'Exempter les comptes suivis',
     exemptFollowingDesc:
-      'Ignore les filtres heuristiques de compte et de langue ; vos mots-clés personnels, la liste noire locale, les pubs et les RT/citations spam d’inconnus restent filtrés.',
+      'Ignore les filtres heuristiques de compte et de langue et protège les citations commentées (QT) ; les RT purs de spam, mots-clés personnels, blocage local et pubs restent filtrés.',
+    exemptFollowersTitle: 'Protéger les réponses de vos abonnés',
+    exemptFollowersDesc:
+      'Exempte les comptes qui vous suivent (et les lecteurs sous vos propres posts) des limites sur les encouragements courts, emojis et captures sans lien.',
     profileBadgeOnlyTitle: 'Badges uniquement sur les pages de profil',
     profileBadgeOnlyDesc:
       'Garde les posts visibles et affiche des badges de risque sur le profil d’un compte signalé ; les profils sains restent intacts.',
@@ -132,7 +139,7 @@ export const fr: ExtensionMessages = {
       replySpam: {
         title: 'Spam en réponses et usurpateurs',
         desc: 'Filtre les réponses emojis/ultra-courtes, imitateurs de l’auteur, doublons copiés-collés et liens tunnels en bio',
-        note: 'Évalue le comportement sans pénaliser les comptes certifiés à faible audience : les auto-réponses de l’auteur du fil sont toujours exemptées ; les caractères CJK comptent pour 2 (poids 6 ≈ 3 CJK ou 6 lettres) ; GitHub et blogs personnels ne sont jamais traités comme spam.',
+        note: 'Protège les vraies discussions : fils d’auto-réponses de l’auteur, sous-réponses imbriquées, branches de confiance (avec OP/vous/suivis), réponses très aimées (≥ 50 J’aime), citations entre guillemets et réponses construites de créateurs (Linktree, lit.link, solo.to, beacons.ai) sont exemptés.',
       },
       grokFilter: {
         title: 'Contrôle des interactions Grok',
@@ -146,18 +153,18 @@ export const fr: ExtensionMessages = {
       },
       highFrequency: {
         title: 'Publication à haute fréquence',
-        desc: 'Freine les comptes automatisés à gros volume et les rafales à court terme',
-        note: 'La moyenne quotidienne utilise total de posts ÷ ancienneté (minimum 30 posts). La fenêtre de rafale surveille Accueil et Recherche sans couper les longs fils en vue détaillée.',
+        desc: 'Freine les bots à gros volume et les rafales mesurées par horodatage réel',
+        note: 'La fenêtre de rafale utilise l’horodatage réel du post (Snowflake ID / created_at) afin que la recherche ou la lecture d’anciens posts ne déclenche jamais de faux positif. La moyenne quotidienne historique exempte les réponses par défaut et exclut les comptes Entreprise/Gouvernement vérifiés.',
       },
       crowdBlock: {
         title: 'Blocage communautaire',
-        desc: 'Filtre les comptes à haut risque signalés dans l’instantané communautaire',
-        note: 'Les comptes de 50 k+ abonnés exigent 5× le seuil ; détecte aussi les RT et citations d’inconnus signalés relayés par vos abonnements.',
+        desc: 'Filtre les comptes à haut risque signalés avec des motifs objectifs de spam',
+        note: 'Compte uniquement les signalements objectifs (spam/arnaque/NSFW/pub/bot), hors votes subjectifs « autre ». Bouclier 5× dès 50 k abonnés ; les citations commentées de vos abonnements sont protégées tandis que les RT purs sont inspectés.',
       },
       keywords: {
         title: 'Mots-clés personnalisés',
-        desc: 'Recherche dans le texte, la bio, le nom/@identifiant et les URL étendues',
-        note: 'Contrôle l’interrupteur général de vos mots-clés personnels. Les packs publics se gèrent séparément sur la page Mots-clés.',
+        desc: 'Recherche dans le texte, la bio, le nom/@identifiant et les URL étendues (avec exceptions)',
+        note: 'Contrôle l’interrupteur général de vos mots-clés personnels (avec mots exclus optionnels par règle). Les packs publics se gèrent séparément sur la page Mots-clés.',
       },
       domainFilter: {
         title: 'Filtre de domaines externes',
@@ -172,12 +179,12 @@ export const fr: ExtensionMessages = {
       accountQuality: {
         title: 'Qualité du compte',
         desc: 'Filtre les comptes jetables récents, bots sans avatar en réponses et ratios anormaux',
-        note: 'L’ancienneté s’applique sous 500 abonnés ; l’avatar par défaut en réponses sous 200 abonnés ; le ratio abonnements/abonnés sous 1 000 abonnés.',
+        note: 'L’ancienneté s’applique sous 500 abonnés (comptes Entreprise/Gouvernement exemptés) ; l’avatar par défaut en réponses sous 200 abonnés ; le ratio abonnements/abonnés sous 1 000 abonnés.',
       },
       languageFilter: {
         title: 'Filtre de langue',
         desc: 'Gardez uniquement les langues que vous lisez ou bloquez le spam étranger ciblé',
-        note: 'Utilise l’étiquette de langue native de X ; les posts composés uniquement de médias, d’emojis ou sans langue détectée passent toujours. Changer d’intensité conserve vos langues.',
+        note: 'Combine l’étiquette native de X et la correction locale d’écriture CJK (les posts chinois sans kana étiquetés japonais passent lorsque le chinois est autorisé) ; médias et emojis passent toujours.',
       },
       hidePromotedAds: {
         title: 'Masquer les publicités sponsorisées',
@@ -194,9 +201,17 @@ export const fr: ExtensionMessages = {
         title: 'Max. abonnés pour vérifier les liens bio',
         unit: 'abonnés',
       },
-      maxDailyTweets: { title: 'Moyenne quotidienne max.', unit: '/ jour' },
+      maxDailyTweets: { title: 'Moyenne quotidienne historique max.', unit: '/ jour' },
+      dailyAverageMaxFollowers: {
+        title: 'Max. abonnés pour moyenne quotidienne (0 = tous)',
+        unit: 'abonnés',
+      },
       slidingWindowHours: { title: 'Durée de la fenêtre rafale', unit: 'heures' },
       slidingWindowMaxTweets: { title: 'Max. posts dans la fenêtre', unit: 'posts' },
+      maxTopLevelRepliesPerAuthor: {
+        title: 'Max. réponses directes par auteur dans un fil (0 = désact.)',
+        unit: 'réponses',
+      },
       minBlockCount: { title: 'Seuil de signalements communautaires', unit: 'signalements' },
       maxHashtags: { title: 'Max. #Hashtags', unit: 'tags' },
       maxCashtags: { title: 'Max. $Cashtags', unit: 'tags' },
@@ -228,7 +243,11 @@ export const fr: ExtensionMessages = {
       blockCommentGiveaway:
         'Bloquer les appâts « Commentez pour MP » et concours RT+Follow',
       blockFollowBack: 'Bloquer les chaînes d’abonnement mutuel (follow-back / F4F)',
-      slidingWindowEnabled: 'Détecter aussi les rafales à court terme',
+      dailyAverageEnabled: 'Activer le contrôle de moyenne quotidienne historique',
+      dailyAverageExemptReplies:
+        'Exempter les réponses du contrôle de moyenne quotidienne historique',
+      slidingWindowEnabled:
+        'Détecter aussi les rafales par horodatage réel des posts',
       blockDefaultAvatarInReplies:
         'Filtrer les comptes à faible audience avec avatar par défaut dans les réponses',
     },
@@ -257,6 +276,13 @@ export const fr: ExtensionMessages = {
             ? ` · > ${maxWindow} posts en ${hours}h`
             : ' · Rafale désactivée'
         }`,
+      highFreqDaily: (daily) => `Moy./j > ${daily}`,
+      highFreqDailyFollowers: (followers) => `< ${followers} abonnés`,
+      highFreqReplyExempt: 'Réponses exemptées moy./j',
+      highFreqWindow: (hours, maxWindow) =>
+        `> ${maxWindow} posts en ${hours}h`,
+      highFreqTopLevelReplies: (count) =>
+        `≤ ${count} rép. directes / fil`,
       crowdBlock: (min) =>
         `Signalements ≥ ${min} · Bouclier 5× au-delà de 50 k abonnés`,
       keywordsLocalOn: (count) => `Personnels actifs (${count})`,
@@ -277,6 +303,49 @@ export const fr: ExtensionMessages = {
         } · Médias/emojis passent`,
       hideAds: 'Retire proprement les pubs sans espace vide ni bruit dans le journal',
     },
+    sandbox: {
+      title: 'Bac à sable de test des règles (Dry-Run)',
+      desc: 'Collez un texte d’exemple et activez le contexte pour prévisualiser les blocages ou exemptions localement en < 1 ms (sans réseau ni journal).',
+      resetBtn: 'Réinitialiser l’exemple',
+      sampleTextLabel: 'Texte de post / réponse d’exemple',
+      sampleTextPlaceholder:
+        'Collez un post, une réponse ou une URL pour tester vos règles actuelles…',
+      quotedTextLabel: 'Texte du post cité',
+      quotedTextPlaceholder: 'Texte de la publication citée (ex. spam ou promo)…',
+      sceneLabel: 'Contexte',
+      scenes: {
+        for_you: 'Fil Pour vous',
+        following: 'Fil Abonnements',
+        lists: 'Fil Listes',
+        reply: 'Réponses',
+        search: 'Recherche',
+        profile: 'Profil',
+        bookmarks: 'Signets',
+      },
+      followersLabel: 'Abonnés de l’auteur',
+      likesLabel: 'Mentions J’aime',
+      dailyRateLabel: 'Moyenne historique / jour',
+      bioLabel: 'Bio / lien de l’auteur (facultatif)',
+      bioPlaceholder: 'ex. https://linktr.ee/creator ou t.me/+abc',
+      togglesLabel: 'Signaux de relation et de contexte',
+      toggleFollowing: 'Vous suivez',
+      toggleFollowedBy: 'Vous suit',
+      toggleNestedReply: 'Sous-réponse imbriquée',
+      toggleTrustedThread: 'Fil de confiance',
+      toggleSelfThread: 'Auto-fil de l’auteur',
+      toggleOwnPost: 'Sous votre propre post',
+      toggleQuoteTweet: 'Post cité (QT)',
+      emptyPrompt:
+        'Saisissez un texte d’exemple, un lien bio ou une citation ci-dessus pour voir la décision en direct.',
+      pausedHint: 'L’interrupteur principal de filtrage est actuellement en pause.',
+      statusAllow: 'Autorisé · Passe les règles actuelles',
+      statusBadgeOnly: 'Autorisé · Badge de risque sur profil uniquement',
+      statusBlocked: (actionLabel) => `Serait intercepté (${actionLabel})`,
+      matchedRuleLabel: 'Règle déclenchée',
+      jumpToRuleBtn: 'Aller à la règle',
+      exemptionsHeading: 'Protections et exemptions actives',
+      suspectedHeading: 'Signaux de vérification',
+    },
   },
   quick: {
     pausedBanner: 'Filtrage en pause ; les nouveaux posts apparaissent sans filtre.',
@@ -293,6 +362,7 @@ export const fr: ExtensionMessages = {
     crowdMinLabel: 'Seuil communautaire',
     crowdMinUnit: 'signalements',
     exemptFollowing: 'Exempter les comptes suivis',
+    exemptFollowers: 'Protéger les réponses d’abonnés',
     quickKeywordHeading: 'Masquer un mot-clé rapide',
     manageKeywords: 'Gérer',
     quickKeywordAria: 'Mot-clé rapide',
@@ -379,6 +449,8 @@ export const fr: ExtensionMessages = {
       url: 'URL',
     },
     onlyRepliesPill: 'Réponses seules',
+    excludeWordsPill: (count) => `${count} exclus`,
+    excludeWordsTooltip: (words) => `Ignoré si contient : ${words}`,
     enableItemAria: (pattern) => `Basculer le mot-clé ${pattern}`,
     editItemAria: (pattern) => `Modifier ${pattern}`,
     deleteItemAria: (pattern) => `Supprimer ${pattern}`,
@@ -423,6 +495,14 @@ export const fr: ExtensionMessages = {
       exemptDesc: 'Ignore ce mot-clé si l’auteur atteint le nombre d’abonnés indiqué.',
       exemptThresholdLabel: 'Seuil d’abonnés exemptés',
       exemptPositiveError: 'Saisissez un entier positif pour l’exemption',
+      excludeWordsLabel: 'Mots exclus / exceptions (facultatif)',
+      excludeWordsHelp:
+        'Séparez par des virgules ou retours à la ligne. Si la portée contient une exception, cette règle est ignorée.',
+      excludeWordsPlaceholder: 'ex. tutoriel, démenti, officiel',
+      excludeWordsMaxCountError: (count) =>
+        `Saisissez au maximum ${count} mots d’exception`,
+      excludeWordsMaxLenError: (count) =>
+        `Chaque mot d’exception doit compter au plus ${count} caractères`,
       noteLabel: 'Note (facultatif)',
       notePlaceholder: 'Ce que cible cette règle',
       enableItemTitle: 'Activer ce mot-clé',
@@ -716,7 +796,16 @@ export const fr: ExtensionMessages = {
       reply: 'Réponses',
       search: 'Recherche',
       profile: 'Profil',
+      bookmarks: 'Signets',
     },
+    suspectedFilterLabel: 'Faux positifs probables',
+    suspectedFilterTooltip:
+      'Affiche les entrées filtrées ayant des signaux de forte audience, réponse d’abonné, nombreux J’aime, citation commentée ou fil de confiance',
+    suspectedSignalsHeading: 'Signaux de vérification (à contrôler)',
+    suspectedBadgeFallback: 'À vérifier',
+    emptySuspectedTitle: 'Aucun faux positif probable',
+    emptySuspectedDesc:
+      'Aucune entrée conservée ne présente de signal de forte audience, réponse d’abonné, nombreux J’aime ou citation commentée.',
     blockedFromLogReason: (ruleLabel) => `Bloqué depuis le journal (${ruleLabel})`,
     addedWhiteNotice: (account) =>
       `@${account} ajouté à la liste blanche. Actualisez X pour restaurer les posts retirés.`,
@@ -921,6 +1010,7 @@ export const fr: ExtensionMessages = {
         enabled: 'Filtrage activé',
         interceptionMode: 'Mode d’affichage',
         exemptFollowing: 'Exempter suivis',
+        exemptFollowers: 'Protéger réponses d’abonnés',
         profileSceneBadgeOnly: 'Badges seuls sur profil',
         syncNativeXBlock: 'Synchro blocage X',
         enableCrowdReport: 'Partage communautaire',
