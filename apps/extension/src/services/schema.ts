@@ -36,6 +36,8 @@ export const SCENE_MODE_KEYS: readonly SceneModeKey[] = [
   'for_you',
   'following',
   'lists',
+  'communities',
+  'explore',
   'reply',
   'search',
 ];
@@ -95,6 +97,7 @@ export type ValidationErrors = Pick<
   | 'invalidCloudKeywords'
   | 'tooManyExcludeWords'
   | 'invalidExcludeWord'
+  | 'invalidNativeSyncMode'
 >;
 
 export const SILENT_VALIDATION_ERRORS: ValidationErrors = {
@@ -137,6 +140,7 @@ export const SILENT_VALIDATION_ERRORS: ValidationErrors = {
   invalidCloudKeywords: 'Invalid cloud keywords',
   tooManyExcludeWords: (count) => `Exclude words exceed ${count}`,
   invalidExcludeWord: 'Invalid exclude word',
+  invalidNativeSyncMode: 'Invalid X native sync mode',
 };
 
 export const UID = /^\d{1,25}$/;
@@ -303,6 +307,38 @@ export function parseAccountQueryWithErrors(
   return { kind: 'handle', handle: cleanHandle };
 }
 
+function normalizeExcludeWordsWithErrors(
+  rawValue: unknown,
+  path: string,
+  e: ValidationErrors
+): string[] | undefined {
+  const rawExcludeWords = assertDenseArrayWithErrors(rawValue, path, e);
+  assert(
+    rawExcludeWords.length <= MAX_KEYWORD_EXCLUDE_WORDS,
+    e.tooManyExcludeWords(MAX_KEYWORD_EXCLUDE_WORDS)
+  );
+  const normalizedExclude: string[] = [];
+  const seenExclude = new Set<string>();
+  for (let i = 0; i < rawExcludeWords.length; i++) {
+    const rawWord = rawExcludeWords[i];
+    assert(
+      typeof rawWord === 'string' && !hasControlChars(rawWord),
+      e.invalidExcludeWord
+    );
+    const trimmed = rawWord.trim();
+    assert(
+      trimmed.length >= 1 && trimmed.length <= MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+      e.invalidExcludeWord
+    );
+    const lower = trimmed.toLowerCase();
+    if (!seenExclude.has(lower)) {
+      seenExclude.add(lower);
+      normalizedExclude.push(trimmed);
+    }
+  }
+  return normalizedExclude.length > 0 ? normalizedExclude : undefined;
+}
+
 export function validateKeywordWithErrors(
   input: unknown,
   e: ValidationErrors
@@ -357,40 +393,18 @@ export function validateKeywordWithErrors(
     ).trim();
     if (cat) packCategory = cat;
   }
-  let excludeWords: string[] | undefined;
-  if (x.excludeWords !== undefined) {
-    const rawExcludeWords = assertDenseArrayWithErrors(
-      x.excludeWords,
-      'keyword.excludeWords',
-      e
-    );
-    assert(
-      rawExcludeWords.length <= MAX_KEYWORD_EXCLUDE_WORDS,
-      e.tooManyExcludeWords(MAX_KEYWORD_EXCLUDE_WORDS)
-    );
-    const normalizedExclude: string[] = [];
-    const seenExclude = new Set<string>();
-    for (let i = 0; i < rawExcludeWords.length; i++) {
-      const rawWord = rawExcludeWords[i];
-      assert(
-        typeof rawWord === 'string' && !hasControlChars(rawWord),
-        e.invalidExcludeWord
-      );
-      const trimmed = rawWord.trim();
-      assert(
-        trimmed.length >= 1 && trimmed.length <= MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
-        e.invalidExcludeWord
-      );
-      const lower = trimmed.toLowerCase();
-      if (!seenExclude.has(lower)) {
-        seenExclude.add(lower);
-        normalizedExclude.push(trimmed);
-      }
-    }
-    if (normalizedExclude.length > 0) {
-      excludeWords = normalizedExclude;
-    }
-  }
+  const excludeWords =
+    x.excludeWords !== undefined
+      ? normalizeExcludeWordsWithErrors(
+          x.excludeWords,
+          'keyword.excludeWords',
+          e
+        )
+      : undefined;
+  const expiresAt =
+    x.expiresAt !== undefined
+      ? numberWithErrors(x.expiresAt, 'keyword.expiresAt', e, 1, true)
+      : undefined;
   return {
     id: stringWithErrors(x.id, 'keyword.id', e, 200, false),
     pattern,
@@ -416,6 +430,7 @@ export function validateKeywordWithErrors(
     ...(excludeWords !== undefined ? { excludeWords } : {}),
     ...(langGroup !== undefined ? { langGroup } : {}),
     ...(packCategory !== undefined ? { packCategory } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }
 
@@ -431,6 +446,10 @@ export function validateDomainRuleWithErrors(
   if (x.onlyInReplies !== undefined) {
     boolWithErrors(x.onlyInReplies, 'domain.onlyInReplies', e);
   }
+  const expiresAt =
+    x.expiresAt !== undefined
+      ? numberWithErrors(x.expiresAt, 'domain.expiresAt', e, 1, true)
+      : undefined;
   return {
     id,
     domain,
@@ -451,6 +470,7 @@ export function validateDomainRuleWithErrors(
           return val > 0 ? { maxFollowersExempt: val } : {};
         })()
       : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }
 
@@ -478,7 +498,8 @@ export function validateInstalledPackWithErrors(
     if (
       key === 'enabled' ||
       key === 'installedAt' ||
-      key === 'disabledItemIds'
+      key === 'disabledItemIds' ||
+      key === 'keywordExcludeWords'
     ) {
       continue;
     }
@@ -529,11 +550,47 @@ export function validateInstalledPackWithErrors(
     }
     disabledItemIds = normalizedDisabled;
   }
+  let keywordExcludeWords: Record<string, string[]> | undefined;
+  if (
+    hasOwn(x, 'keywordExcludeWords') &&
+    x.keywordExcludeWords !== undefined
+  ) {
+    const rawMap = recordWithErrors(
+      x.keywordExcludeWords,
+      'installedPack.keywordExcludeWords',
+      e
+    );
+    const validKwIds = new Set((payload.keywords ?? []).map((k) => k.id));
+    const cleanMap: Record<string, string[]> = {};
+    for (const [rawId, rawWords] of Object.entries(rawMap)) {
+      if (rawWords === undefined) continue;
+      const cleanId = stringWithErrors(
+        rawId,
+        'installedPack.keywordExcludeWords',
+        e,
+        200,
+        false
+      ).trim();
+      assert(!PROTO_POLLUTION_KEYS.has(cleanId), e.expectObject('installedPack'));
+      const normalizedWords = normalizeExcludeWordsWithErrors(
+        rawWords,
+        `installedPack.keywordExcludeWords.${cleanId}`,
+        e
+      );
+      if (normalizedWords && validKwIds.has(cleanId)) {
+        cleanMap[cleanId] = normalizedWords;
+      }
+    }
+    if (Object.keys(cleanMap).length > 0) {
+      keywordExcludeWords = cleanMap;
+    }
+  }
   return {
     ...payload,
     enabled,
     installedAt,
     ...(disabledItemIds !== undefined ? { disabledItemIds } : {}),
+    ...(keywordExcludeWords !== undefined ? { keywordExcludeWords } : {}),
   };
 }
 
@@ -556,6 +613,9 @@ export function validateAccountWithErrors(
       e.invalidReasonTag
     );
     out.tag = x.tag as AccountListEntry['tag'];
+  }
+  if (x.expiresAt !== undefined) {
+    out.expiresAt = numberWithErrors(x.expiresAt, 'account.expiresAt', e, 1, true);
   }
   if (out.avatarUrl && !/^https:\/\//.test(out.avatarUrl)) delete out.avatarUrl;
   return out;
@@ -638,6 +698,25 @@ export function validateConfigWithErrors(
     'onboardingDismissed',
   ] as const)
     if (x[key] !== undefined) out[key] = boolWithErrors(x[key], key, e);
+  if (x.nativeXSyncMode !== undefined) {
+    assert(
+      typeof x.nativeXSyncMode === 'string' &&
+        ['none', 'mute', 'block'].includes(x.nativeXSyncMode),
+      e.invalidNativeSyncMode
+    );
+    if (x.nativeXSyncMode === 'mute') {
+      out.nativeXSyncMode = 'mute';
+      out.syncNativeXBlock = false;
+    } else if (x.nativeXSyncMode === 'block' || out.syncNativeXBlock) {
+      out.nativeXSyncMode = 'block';
+      out.syncNativeXBlock = true;
+    } else {
+      out.nativeXSyncMode = 'none';
+      out.syncNativeXBlock = false;
+    }
+  } else {
+    out.nativeXSyncMode = out.syncNativeXBlock ? 'block' : 'none';
+  }
   if (x.interceptionMode !== undefined) {
     assert(
       typeof x.interceptionMode === 'string' &&
@@ -653,6 +732,8 @@ export function validateConfigWithErrors(
       for_you: 'inherit',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     };
@@ -699,6 +780,41 @@ export function validateConfigWithErrors(
         )
       ),
     ];
+  }
+  if (x.cloudKeywordExcludeWords !== undefined) {
+    const rawCloudExclude = recordWithErrors(
+      x.cloudKeywordExcludeWords,
+      'cloudKeywordExcludeWords',
+      e
+    );
+    const cleanCloudExclude: Record<string, string[]> = {};
+    for (const [rawId, rawWords] of Object.entries(rawCloudExclude)) {
+      if (rawWords === undefined) continue;
+      const cleanId = stringWithErrors(
+        rawId,
+        'cloudKeywordExcludeWords',
+        e,
+        200,
+        false
+      ).trim();
+      assert(
+        !PROTO_POLLUTION_KEYS.has(cleanId),
+        e.expectObject('cloudKeywordExcludeWords')
+      );
+      const normalizedWords = normalizeExcludeWordsWithErrors(
+        rawWords,
+        `cloudKeywordExcludeWords.${cleanId}`,
+        e
+      );
+      if (normalizedWords) {
+        cleanCloudExclude[cleanId] = normalizedWords;
+      }
+    }
+    if (Object.keys(cleanCloudExclude).length > 0) {
+      out.cloudKeywordExcludeWords = cleanCloudExclude;
+    } else {
+      delete out.cloudKeywordExcludeWords;
+    }
   }
   if (x.customApiBaseUrl !== undefined)
     out.customApiBaseUrl = normalizeServiceUrlWithErrors(
@@ -818,13 +934,25 @@ export function validateConfigWithErrors(
     assert(new Set(packIds).size === packIds.length, e.duplicatePackId);
   }
 
-  for (const key of ['whitelistUids', 'localBlocklistUids'] as const) {
-    out[key] = {};
-    if (x[key] === undefined) continue;
-    for (const [uid, entry] of Object.entries(recordWithErrors(x[key], key, e))) {
+  out.whitelistUids = {};
+  if (x.whitelistUids !== undefined) {
+    for (const [uid, entry] of Object.entries(
+      recordWithErrors(x.whitelistUids, 'whitelistUids', e)
+    )) {
       const validated = validateAccountWithErrors(entry, e);
-      assert(uid === validated.uid, e.uidKeyMismatch(key));
-      out[key][uid] = validated;
+      delete validated.expiresAt;
+      assert(uid === validated.uid, e.uidKeyMismatch('whitelistUids'));
+      out.whitelistUids[uid] = validated;
+    }
+  }
+  out.localBlocklistUids = {};
+  if (x.localBlocklistUids !== undefined) {
+    for (const [uid, entry] of Object.entries(
+      recordWithErrors(x.localBlocklistUids, 'localBlocklistUids', e)
+    )) {
+      const validated = validateAccountWithErrors(entry, e);
+      assert(uid === validated.uid, e.uidKeyMismatch('localBlocklistUids'));
+      out.localBlocklistUids[uid] = validated;
     }
   }
   assert(

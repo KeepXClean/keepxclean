@@ -4,6 +4,7 @@ import {
   isValidDomainRule,
   normalizeDomainRule,
   type DomainRuleItem,
+  type TimedMutePreset,
 } from '@keepxclean/shared';
 import { formatCount, useI18n } from '../../i18n';
 import { digest } from '../../services/model';
@@ -24,6 +25,12 @@ import {
   Switch,
   usePagination,
 } from '../../ui/components';
+import {
+  computeExpiresAt,
+  ExpiryPill,
+  inferTimedMutePreset,
+  TimedMuteSelector,
+} from '../../ui/timedMute';
 import { useFocusHighlight } from '../../ui/useHashQuery';
 
 export function DomainEditor({
@@ -50,10 +57,16 @@ export function DomainEditor({
   const [followers, setFollowers] = useState(
     String(item?.maxFollowersExempt || 20000)
   );
+  const [durationPreset, setDurationPreset] = useState<TimedMutePreset>(() =>
+    inferTimedMutePreset(item?.expiresAt)
+  );
+  const [durationTouched, setDurationTouched] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const [initial] = useState(digest({ draft, exempt, followers }));
+  const [initial] = useState(
+    digest({ draft, exempt, followers, durationPreset })
+  );
 
   const normalized = draft.domain.trim()
     ? normalizeDomainRule(draft.domain)
@@ -69,7 +82,8 @@ export function DomainEditor({
   );
 
   const close = () => {
-    if (digest({ draft, exempt, followers }) !== initial) setDiscard(true);
+    if (digest({ draft, exempt, followers, durationPreset }) !== initial)
+      setDiscard(true);
     else onClose();
   };
 
@@ -89,11 +103,22 @@ export function DomainEditor({
     }
     setPending(true);
     try {
-      const { maxFollowersExempt: _unused, ...rest } = draft;
+      const {
+        maxFollowersExempt: _unused,
+        expiresAt: _unusedExpires,
+        ...rest
+      } = draft;
+      const resolvedExpiresAt =
+        durationTouched || !item
+          ? computeExpiresAt(durationPreset)
+          : item.expiresAt;
       const validated = validateDomainRule({
         ...rest,
         domain: normalized,
         ...(exempt ? { maxFollowersExempt: Number(followers) } : {}),
+        ...(resolvedExpiresAt !== undefined
+          ? { expiresAt: resolvedExpiresAt }
+          : {}),
       });
       await mutate({
         type: 'domain.save',
@@ -211,6 +236,16 @@ export function DomainEditor({
               onChange={(e) => setDraft({ ...draft, note: e.target.value })}
             />
           </Field>
+          <div>
+            <span className="field-label">{m.common.timedMuteLabel}</span>
+            <TimedMuteSelector
+              value={durationPreset}
+              onChange={(next) => {
+                setDurationPreset(next);
+                setDurationTouched(true);
+              }}
+            />
+          </div>
           <Setting title={m.keywords.domains.editor.enableItemTitle}>
             <Switch
               label={m.keywords.domains.editor.enableItemTitle}
@@ -390,6 +425,17 @@ export function DomainsTab({
                                 ? m.keywords.onlyRepliesPill
                                 : m.keywords.domains.allScenesPill}
                             </Pill>
+                            <ExpiryPill
+                              expiresAt={d.expiresAt}
+                              onMakePermanent={() => {
+                                const { expiresAt: _exp, ...restItem } = d;
+                                perform({
+                                  type: 'domain.save',
+                                  item: restItem,
+                                  expected: digest(d),
+                                });
+                              }}
+                            />
                           </div>
                         </td>
                         <td className="small muted">

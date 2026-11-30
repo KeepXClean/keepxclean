@@ -912,7 +912,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
         const stateRes = await bg.sendCommand({ type: 'state.get' });
         expect(stateRes.ok).toBe(true);
         const cfg = (stateRes as any).data.config as Shared.FilterConfig;
-        expect(cfg.presetVersion).toBe(3);
+        expect(cfg.presetVersion).toBe(4);
         expect(cfg.preset).toBe(preset);
         expect(cfg.rules.highFrequency.maxDailyTweets).toBe(
           preset === 'light' ? 200 : preset === 'standard' ? 150 : 80
@@ -932,7 +932,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
 
         await bg.sendCommand({ type: 'cloudSync.enable' });
         const { config: synced } = reconstructCloudSyncPayload(bg.chromeEnv.syncStore);
-        expect(synced.presetVersion).toBe(3);
+        expect(synced.presetVersion).toBe(4);
       } finally {
         await bg.cleanup();
       }
@@ -947,7 +947,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
       const cfg = bgCustom.chromeEnv.localStore[
         Shared.STORAGE_KEYS.CONFIG
       ] as Shared.FilterConfig;
-      expect(cfg.presetVersion).toBe(3);
+      expect(cfg.presetVersion).toBe(4);
       expect(cfg.preset).toBe('custom');
       expect(cfg.rules.highFrequency.maxDailyTweets).toBe(37);
       const customBackup = bgCustom.chromeEnv.localStore.kxc_pre_ui_config_backup as
@@ -1162,7 +1162,8 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
   // -------------------------------------------------------------------------
   // T4-V3-12: keepxclean.com (apps/web) v0.3.0 Visitor & Auditor Journey
   // -------------------------------------------------------------------------
-  it('T4-V3-12: keepxclean.com v0.3.0 visitor & CWS auditor journey across 10 locales, HeroSandbox, BentoGrid, ArchitectureFlow, FAQ & CHANGELOG', async () => {
+  it('T4-V3-12: keepxclean.com visitor & CWS auditor journey across 10 locales, HeroSandbox, BentoGrid, ArchitectureFlow, FAQ & CHANGELOG', async () => {
+    const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
     for (const pkgRel of [
       'package.json',
       'packages/shared/package.json',
@@ -1171,14 +1172,14 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
       'apps/web/package.json',
     ]) {
       const pkg = JSON.parse(requireFile(pkgRel)) as { version: string };
-      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: '0.3.0' });
+      expect({ pkgRel, version: pkg.version }).toEqual({ pkgRel, version: rootVer });
     }
 
     const webCfg = await requireModule<{ CURRENT_VERSION: string }>(
       'apps/web/src/config.ts',
       'web config'
     );
-    expect(webCfg.CURRENT_VERSION).toBe('v0.3.0');
+    expect(webCfg.CURRENT_VERSION).toBe(`v${rootVer}`);
 
     const webLocales = await requireModule<{
       getDictionary: (loc: string) => Record<string, any>;
@@ -1196,14 +1197,14 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
     for (const loc of Shared.SUPPORTED_LOCALES) {
       const d = webLocales.getDictionary(loc);
       expect(collectRecursiveKeys(d)).toEqual(enKeys);
-      expect(String(d.nav?.downloadCta ?? '')).toContain('0.3.0');
-      expect(String(d.install?.readyStatus ?? '')).toContain('0.3.0');
-      expect(String(d.footer?.releaseZip ?? '')).toContain('0.3.0');
+      expect(String(d.nav?.downloadCta ?? '')).toContain(rootVer);
+      expect(String(d.install?.readyStatus ?? '')).toContain(rootVer);
+      expect(String(d.footer?.releaseZip ?? '')).toContain(rootVer);
     }
 
     // HeroSandbox visitor interaction (10 replies = 7 noisy + 3 clean; 2/5/7/1 preset & scene counts)
     const sandbox = getSandboxData('en');
-    expect(sandbox.originalPost.content).toContain('v0.3.0');
+    expect(sandbox.originalPost.content).toContain(`v${rootVer}`);
     expect(sandbox.replies).toHaveLength(10);
     const noisyReplies = sandbox.replies.filter((r: any) => Boolean(r.filterReason));
     const cleanReplies = sandbox.replies.filter((r: any) => !r.filterReason);
@@ -1261,8 +1262,8 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
       'bento-v020-highlights'
     );
     expect(JSON.stringify(enDict.faq?.items?.[2])).toContain(CWS_EXTENSION_ID);
-    expect(requireFile('CHANGELOG.md')).toMatch(/^##\s*\[0\.3\.0\]/m);
-    expect(requireFile('release/chrome-web-store/SUBMISSION_GUIDE.md')).toContain('0.3.0');
+    expect(requireFile('CHANGELOG.md')).toContain(`## [${rootVer}]`);
+    expect(requireFile('release/chrome-web-store/SUBMISSION_GUIDE.md')).toContain(rootVer);
 
     // Brand & permissions compliance
     expect(validateBrandLogoSvg(requireFile('apps/web/public/logo.svg')).valid).toBe(true);

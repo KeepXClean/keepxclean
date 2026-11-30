@@ -9,6 +9,7 @@ import type {
   InterceptionLogEntry,
   KeywordRuleItem,
   MatchedTarget,
+  TimedMutePreset,
   ViewerProfile,
 } from '@keepxclean/shared';
 import {
@@ -80,6 +81,7 @@ export type SyncedConfigFields = Pick<
   | 'enableCloudKeywords'
   | 'enabledCloudLangGroups'
   | 'disabledCloudKeywordIds'
+  | 'cloudKeywordExcludeWords'
   | 'rules'
   | 'installedPacks'
 >;
@@ -119,9 +121,11 @@ export interface Operation {
   entry: AccountListEntry;
   createdAt: number;
   undoUntil: number;
+  reasonUntil?: number;
   tabId?: number;
   viewerUid?: string;
   followers?: number;
+  nativeAction?: 'mute' | 'block';
   local: Stage;
   nativeX: Stage;
   community: Stage;
@@ -180,10 +184,12 @@ export type ConfigPatch = Partial<
     | 'exemptFollowers'
     | 'profileSceneBadgeOnly'
     | 'syncNativeXBlock'
+    | 'nativeXSyncMode'
     | 'enableCrowdReport'
     | 'enableCloudKeywords'
     | 'enabledCloudLangGroups'
     | 'disabledCloudKeywordIds'
+    | 'cloudKeywordExcludeWords'
     | 'customApiBaseUrl'
     | 'onboardingDismissed'
   >
@@ -217,6 +223,8 @@ export type Command =
       enabled: boolean;
     }
   | { type: 'target.disable'; target: MatchedTarget }
+  | { type: 'target.addExclude'; target: MatchedTarget; word: string }
+  | { type: 'target.removeExclude'; target: MatchedTarget; word: string }
   | { type: 'pack.install'; pack: unknown }
   | { type: 'pack.toggle'; id: string; enabled: boolean }
   | { type: 'pack.uninstall'; id: string }
@@ -243,6 +251,7 @@ export type Command =
       nativeAlreadyDone?: boolean;
     }
   | { type: 'block.reason'; id: string; tag: BlockReasonTag }
+  | { type: 'block.duration'; id: string; duration: TimedMutePreset }
   | { type: 'block.undo'; id: string }
   | { type: 'block.retry'; id: string; stage: 'nativeX' | 'community' }
   | { type: 'import.read'; tabId: number }

@@ -102,6 +102,8 @@ describe('cross-device sync (chrome.storage.sync)', () => {
       for_you: 'strip',
       following: 'bypass',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'collapse',
       search: 'inherit',
     };
@@ -488,6 +490,8 @@ describe('cross-device sync (chrome.storage.sync)', () => {
       for_you: 'strip',
       following: 'bypass',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -1819,7 +1823,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
       await expect(initializeStorage()).resolves.toBeUndefined();
       expect(initGetterCalls).toBe(0);
       const migratedCfg = await readConfig();
-      expect(migratedCfg.presetVersion).toBe(3);
+      expect(migratedCfg.presetVersion).toBe(4);
       expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
       expect(env.values[UI_KEYS.backup]).toBeDefined();
       expect(env.values.kxc_config_backup_v1).toBeUndefined();
@@ -1852,7 +1856,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
 
       await expect(initializeStorage()).resolves.toBeUndefined();
       const migratedCfg = await readConfig();
-      expect(migratedCfg.presetVersion).toBe(3);
+      expect(migratedCfg.presetVersion).toBe(4);
       expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
       expect(env.values[UI_KEYS.backup]).toBeDefined();
       expect(env.values.kxc_config_backup_v1).toBeUndefined();
@@ -2052,7 +2056,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     expect(metaAfter.status).toBe('synced');
     expect(metaAfter.enabled).toBe(true);
     const cfgAfter = await readConfig();
-    expect(cfgAfter.presetVersion).toBe(3);
+    expect(cfgAfter.presetVersion).toBe(4);
     expect(cfgAfter.rules.highFrequency.maxDailyTweets).toBe(150);
     expect(Object.keys(cfgAfter.localBlocklistUids)).toHaveLength(5000);
     expect(cfgAfter.rules.keywords.items.map((k) => k.id)).toEqual([

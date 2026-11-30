@@ -58,6 +58,7 @@ const VALID_LOG_SCENES = new Set<TweetScene>([
   'search',
   'profile',
   'bookmarks',
+  'notifications',
 ]);
 
 const VALID_SUSPECTED_SIGNALS = new Set<SuspectedFalsePositiveSignal>([

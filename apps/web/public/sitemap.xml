@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:xhtml="http://www.w3.org/1999/xhtml"
+>
+  <url>
+    <loc>https://keepxclean.com/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://keepxclean.com/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://keepxclean.com/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://keepxclean.com/?lang=zh-CN" />
+    <xhtml:link rel="alternate" hreflang="zh-TW" href="https://keepxclean.com/?lang=zh-TW" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://keepxclean.com/?lang=ja" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://keepxclean.com/?lang=ko" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://keepxclean.com/?lang=es" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://keepxclean.com/?lang=pt" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://keepxclean.com/?lang=fr" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://keepxclean.com/?lang=de" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://keepxclean.com/?lang=ru" />
+  </url>
+  <url>
+    <loc>https://keepxclean.com/privacy/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+</urlset>

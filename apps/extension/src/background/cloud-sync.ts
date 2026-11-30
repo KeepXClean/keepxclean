@@ -1,6 +1,7 @@
 import {
   createDefaultConfig,
   CURRENT_PRESET_VERSION,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   resolveEnabledCloudLangGroups,
   type CloudKeywordLangGroup,
   type FilterConfig,
@@ -266,6 +267,8 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       candidate[key] = obj[key];
     } else if (key === 'enabledCloudLangGroups') {
       delete candidate.enabledCloudLangGroups;
+    } else if (key === 'cloudKeywordExcludeWords') {
+      delete candidate.cloudKeywordExcludeWords;
     } else if (key === 'presetVersion') {
       delete candidate.presetVersion;
     }
@@ -302,6 +305,16 @@ export function applySyncedPayloadToLocal(
   candidate.disabledCloudKeywordIds = [
     ...validatedRemote.disabledCloudKeywordIds,
   ];
+  if (
+    validatedRemote.cloudKeywordExcludeWords &&
+    Object.keys(validatedRemote.cloudKeywordExcludeWords).length > 0
+  ) {
+    candidate.cloudKeywordExcludeWords = structuredClone(
+      validatedRemote.cloudKeywordExcludeWords
+    );
+  } else {
+    delete candidate.cloudKeywordExcludeWords;
+  }
   candidate.rules = structuredClone(validatedRemote.rules);
   candidate.installedPacks = structuredClone(
     validatedRemote.installedPacks ?? []
@@ -315,6 +328,38 @@ function packItemIdSet(pack: InstalledRulePack): Set<string> {
   for (const d of pack.domains ?? []) ids.add(d.id);
   for (const u of pack.blockedUids ?? []) ids.add(u.uid);
   return ids;
+}
+
+function mergeExcludeWordMaps(
+  localMap?: Record<string, string[]>,
+  remoteMap?: Record<string, string[]>,
+  allowedIds?: Set<string>
+): Record<string, string[]> | undefined {
+  if (!localMap && !remoteMap) return undefined;
+  const out: Record<string, string[]> = {};
+  const allKeys = new Set([
+    ...Object.keys(localMap ?? {}),
+    ...Object.keys(remoteMap ?? {}),
+  ]);
+  for (const id of allKeys) {
+    if (allowedIds && !allowedIds.has(id)) continue;
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const w of [...(localMap?.[id] ?? []), ...(remoteMap?.[id] ?? [])]) {
+      const trimmed = w.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        combined.push(trimmed);
+        if (combined.length >= MAX_KEYWORD_EXCLUDE_WORDS) break;
+      }
+    }
+    if (combined.length > 0) {
+      out[id] = combined;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function mergeSyncedPayloads(
@@ -352,7 +397,7 @@ export function mergeSyncedPayloads(
     cleanLocal.rules.domainFilter.enabled ||
     cleanRemote.rules.domainFilter.enabled;
 
-  // 3. Installed packs: union by ID; newer installedAt wins on collision (local on tie) + union disabledItemIds
+  // 3. Installed packs: union by ID; newer installedAt wins on collision (local on tie) + union disabledItemIds & keywordExcludeWords
   const localPacks = merged.installedPacks ?? [];
   const packIndexById = new Map(localPacks.map((p, i) => [p.id, i]));
   for (const remotePack of cleanRemote.installedPacks ?? []) {
@@ -378,18 +423,38 @@ export function mergeSyncedPayloads(
       } else {
         delete winner.disabledItemIds;
       }
+      const validKwIds = new Set((winner.keywords ?? []).map((k) => k.id));
+      const unionKwExclude = mergeExcludeWordMaps(
+        localPack.keywordExcludeWords,
+        remotePack.keywordExcludeWords,
+        validKwIds
+      );
+      if (unionKwExclude) {
+        winner.keywordExcludeWords = unionKwExclude;
+      } else {
+        delete winner.keywordExcludeWords;
+      }
       localPacks[idx] = winner;
     }
   }
   merged.installedPacks = localPacks;
 
-  // 4. Disabled cloud keyword IDs: set union
+  // 4. Disabled cloud keyword IDs & cloud keyword exclude words: set union
   merged.disabledCloudKeywordIds = [
     ...new Set([
       ...cleanLocal.disabledCloudKeywordIds,
       ...cleanRemote.disabledCloudKeywordIds,
     ]),
   ];
+  const mergedCloudExclude = mergeExcludeWordMaps(
+    cleanLocal.cloudKeywordExcludeWords,
+    cleanRemote.cloudKeywordExcludeWords
+  );
+  if (mergedCloudExclude) {
+    merged.cloudKeywordExcludeWords = mergedCloudExclude;
+  } else {
+    delete merged.cloudKeywordExcludeWords;
+  }
 
   // 5. Enabled cloud language groups: keep undefined if both undefined, else union resolved groups
   if (
@@ -410,6 +475,8 @@ export function mergeSyncedPayloads(
     for_you: 'inherit',
     following: 'inherit',
     lists: 'inherit',
+    communities: 'inherit',
+    explore: 'inherit',
     reply: 'inherit',
     search: 'inherit',
   };

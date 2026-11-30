@@ -81,6 +81,36 @@ import {
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const EXT_DIR = path.join(ROOT_DIR, 'apps/extension/.output/chrome-mv3');
 
+function findCachedPlaywrightChromium(): string[] {
+  const home = process.env.HOME || '';
+  if (!home) return [];
+  const roots = [
+    path.join(home, 'Library/Caches/ms-playwright'),
+    path.join(home, '.cache/ms-playwright'),
+  ];
+  const found: string[] = [];
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    const dirs = fs
+      .readdirSync(root)
+      .filter((d) => /^chromium-\d+$/.test(d))
+      .sort()
+      .reverse();
+    for (const dir of dirs) {
+      for (const rel of [
+        'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+        'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+        'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium',
+        'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+        'chrome-linux/chrome',
+      ]) {
+        found.push(path.join(root, dir, rel));
+      }
+    }
+  }
+  return found;
+}
+
 function resolveChromeExecutable(): string {
   const pwChromium = (() => {
     try {
@@ -92,6 +122,7 @@ function resolveChromeExecutable(): string {
   const candidates = [
     process.env.CHROME_PATH,
     pwChromium,
+    ...findCachedPlaywrightChromium(),
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',

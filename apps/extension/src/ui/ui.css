@@ -1522,6 +1522,35 @@
   background: var(--danger-bg);
   color: var(--danger);
 }
+.kxc-root .collapse-exclude-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0 6px;
+  width: 100%;
+}
+.kxc-root .collapse-exclude-input {
+  flex: 1;
+  min-width: 120px;
+  max-width: 260px;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--control-border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 11.5px;
+}
+.kxc-root .collapse-btn.primary-inline {
+  background: var(--green);
+  color: #fff;
+  font-weight: 550;
+}
+.kxc-root .collapse-btn.primary-inline:hover:not(:disabled) {
+  background: var(--green-hover);
+  color: #fff;
+}
 .kxc-root .inline-nav {
   display: flex;
   align-items: center;

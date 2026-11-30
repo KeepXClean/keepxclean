@@ -7,6 +7,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   CLOUD_KEYWORD_LANG_GROUPS,
@@ -18,6 +19,7 @@ import {
   type CloudKeywordLangGroup,
   type KeywordMatchScope,
   type KeywordRuleItem,
+  type TimedMutePreset,
 } from '@keepxclean/shared';
 import {
   formatCount,
@@ -52,6 +54,12 @@ import {
 } from '../../ui/useHashQuery';
 import { DomainsTab } from './DomainsTab';
 import { PacksTab } from './PacksTab';
+import {
+  computeExpiresAt,
+  ExpiryPill,
+  inferTimedMutePreset,
+  TimedMuteSelector,
+} from '../../ui/timedMute';
 
 export function parseExcludeWordsInput(raw: string): string[] {
   const parts = raw.split(/[,，\n\r]+/);
@@ -112,14 +120,21 @@ export function KeywordEditor({
     [excludeInput, setExcludeInput] = useState(() =>
       (seed?.excludeWords ?? []).join(', ')
     ),
+    [durationPreset, setDurationPreset] = useState<TimedMutePreset>(() =>
+      inferTimedMutePreset(item?.expiresAt)
+    ),
+    [durationTouched, setDurationTouched] = useState(false),
     [error, setError] = useState(''),
     [pending, setPending] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [initial] = useState(
-    digest({ draft, exempt, followers, excludeInput })
+    digest({ draft, exempt, followers, excludeInput, durationPreset })
   );
   const close = () => {
-    if (digest({ draft, exempt, followers, excludeInput }) !== initial)
+    if (
+      digest({ draft, exempt, followers, excludeInput, durationPreset }) !==
+      initial
+    )
       setDiscard(true);
     else onClose();
   };
@@ -147,12 +162,20 @@ export function KeywordEditor({
       const {
         maxFollowersExempt: _unused,
         excludeWords: _unusedExclude,
+        expiresAt: _unusedExpires,
         ...restDraft
       } = draft;
+      const resolvedExpiresAt =
+        durationTouched || !item
+          ? computeExpiresAt(durationPreset)
+          : item.expiresAt;
       const validated = validateKeyword({
         ...restDraft,
         ...(exempt ? { maxFollowersExempt: Number(followers) } : {}),
         ...(parsedExclude.length > 0 ? { excludeWords: parsedExclude } : {}),
+        ...(resolvedExpiresAt !== undefined
+          ? { expiresAt: resolvedExpiresAt }
+          : {}),
       });
       if (customizeSource) {
         await mutate({
@@ -339,6 +362,16 @@ export function KeywordEditor({
               onChange={(e) => setDraft({ ...draft, note: e.target.value })}
             />
           </Field>
+          <div>
+            <span className="field-label">{m.common.timedMuteLabel}</span>
+            <TimedMuteSelector
+              value={durationPreset}
+              onChange={(next) => {
+                setDurationPreset(next);
+                setDurationTouched(true);
+              }}
+            />
+          </div>
           <Setting title={m.keywords.editor.enableItemTitle}>
             <Switch
               label={m.keywords.editor.enableItemTitle}
@@ -580,7 +613,10 @@ export function KeywordsPage() {
     )
     .filter((k) => {
       const note = getCloudKeywordNote(k, locale);
-      return `${k.pattern} ${note} ${k.note ?? ''}`
+      const userExcludes = (config.cloudKeywordExcludeWords?.[k.id] ?? []).join(
+        ' '
+      );
+      return `${k.pattern} ${note} ${k.note ?? ''} ${userExcludes}`
         .toLowerCase()
         .includes(query.toLowerCase());
     });
@@ -803,6 +839,17 @@ export function KeywordsPage() {
                                     )}
                                   </Pill>
                                 )}
+                                <ExpiryPill
+                                  expiresAt={k.expiresAt}
+                                  onMakePermanent={() => {
+                                    const { expiresAt: _exp, ...restItem } = k;
+                                    perform({
+                                      type: 'keyword.save',
+                                      item: restItem,
+                                      expected: digest(k),
+                                    });
+                                  }}
+                                />
                               </div>
                             </td>
                             <td className="small muted">
@@ -1170,6 +1217,56 @@ export function KeywordsPage() {
                                           {m.keywords.onlyRepliesPill}
                                         </Pill>
                                       )}
+                                      {k.excludeWords &&
+                                        k.excludeWords.length > 0 && (
+                                          <Pill
+                                            kind="neutral"
+                                            data-kxc-exclude-pill="true"
+                                            title={m.keywords.excludeWordsTooltip(
+                                              k.excludeWords.join(', ')
+                                            )}
+                                          >
+                                            {m.keywords.excludeWordsPill(
+                                              k.excludeWords.length
+                                            )}
+                                          </Pill>
+                                        )}
+                                      {(
+                                        config.cloudKeywordExcludeWords?.[
+                                          k.id
+                                        ] ?? []
+                                      ).map((word) => (
+                                        <Pill
+                                          key={word}
+                                          kind="neutral"
+                                          data-kxc-user-exclude-chip={word}
+                                          title={m.keywords.excludeWordsTooltip(
+                                            word
+                                          )}
+                                        >
+                                          <span>-{word}</span>
+                                          <button
+                                            type="button"
+                                            className="collapse-btn"
+                                            style={{ padding: '0 2px' }}
+                                            aria-label={m.keywords.removeExcludeWordAria(
+                                              word
+                                            )}
+                                            onClick={() =>
+                                              perform({
+                                                type: 'target.removeExclude',
+                                                target: {
+                                                  kind: 'cloud_keyword',
+                                                  id: k.id,
+                                                },
+                                                word,
+                                              })
+                                            }
+                                          >
+                                            <X size={11} />
+                                          </button>
+                                        </Pill>
+                                      ))}
                                     </div>
                                   </td>
                                   <td className="small muted">

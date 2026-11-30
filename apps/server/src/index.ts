@@ -5,6 +5,9 @@ import {
   DEFAULT_CLOUD_KEYWORDS,
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
   isCloudKeywordLangGroup,
+  isCloudKeywordPackCategory,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   mergeCloudKeywords,
   MIN_REPORTER_ACCOUNT_AGE_DAYS,
   SITE_DOMAIN,
@@ -151,7 +154,9 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
         note TEXT,
         enabled INTEGER NOT NULL DEFAULT 1,
         updated_at INTEGER NOT NULL,
-        lang_group TEXT NOT NULL DEFAULT 'universal'
+        lang_group TEXT NOT NULL DEFAULT 'universal',
+        exclude_words TEXT DEFAULT NULL,
+        pack_category TEXT DEFAULT NULL
       )
     `),
     db.prepare(`
@@ -166,19 +171,31 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
   const tableInfo = await db
     .prepare('PRAGMA table_info(cloud_keywords)')
     .all<{ name: string }>();
-  const hasLangGroup = (tableInfo.results ?? []).some(
-    (col) => col.name === 'lang_group'
+  const existingCols = new Set(
+    (tableInfo.results ?? []).map((col) => col.name)
   );
-  if (!hasLangGroup) {
-    try {
-      await db
-        .prepare(
-          "ALTER TABLE cloud_keywords ADD COLUMN lang_group TEXT NOT NULL DEFAULT 'universal'"
-        )
-        .run();
-    } catch (error) {
-      if (!isDuplicateColumnError(error)) {
-        throw error;
+  const alterColumns: Array<[string, string]> = [
+    [
+      'lang_group',
+      "ALTER TABLE cloud_keywords ADD COLUMN lang_group TEXT NOT NULL DEFAULT 'universal'",
+    ],
+    [
+      'exclude_words',
+      'ALTER TABLE cloud_keywords ADD COLUMN exclude_words TEXT DEFAULT NULL',
+    ],
+    [
+      'pack_category',
+      'ALTER TABLE cloud_keywords ADD COLUMN pack_category TEXT DEFAULT NULL',
+    ],
+  ];
+  for (const [colName, ddl] of alterColumns) {
+    if (!existingCols.has(colName)) {
+      try {
+        await db.prepare(ddl).run();
+      } catch (error) {
+        if (!isDuplicateColumnError(error)) {
+          throw error;
+        }
       }
     }
   }
@@ -506,7 +523,7 @@ export async function buildAndSaveSnapshot(
 
   // Load any custom cloud keywords / emergency pauses from D1 and merge with DEFAULT_CLOUD_KEYWORDS
   const kwRows = await env.DB.prepare(
-    'SELECT id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, lang_group FROM cloud_keywords ORDER BY id ASC'
+    'SELECT id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, lang_group, exclude_words, pack_category FROM cloud_keywords ORDER BY id ASC'
   ).all<{
     id: string;
     pattern: string;
@@ -517,6 +534,8 @@ export async function buildAndSaveSnapshot(
     note: string | null;
     enabled: number;
     lang_group: string | null;
+    exclude_words: string | null;
+    pack_category: string | null;
   }>();
 
   let cloudKeywords: KeywordRuleItem[] = DEFAULT_CLOUD_KEYWORDS;
@@ -564,6 +583,35 @@ export async function buildAndSaveSnapshot(
       const langGroup = isCloudKeywordLangGroup(r.lang_group)
         ? r.lang_group
         : 'universal';
+      const packCategory = isCloudKeywordPackCategory(r.pack_category)
+        ? r.pack_category
+        : undefined;
+      let excludeWords: string[] | undefined;
+      if (typeof r.exclude_words === 'string' && r.exclude_words.trim().length > 0) {
+        try {
+          const parsedEx: unknown = JSON.parse(r.exclude_words);
+          if (Array.isArray(parsedEx)) {
+            const cleanEx: string[] = [];
+            const seenLower = new Set<string>();
+            for (const rawW of parsedEx.slice(0, MAX_KEYWORD_EXCLUDE_WORDS)) {
+              if (typeof rawW !== 'string') continue;
+              const trimmed = rawW.trim();
+              if (!trimmed || trimmed.length > MAX_KEYWORD_EXCLUDE_WORD_LENGTH) {
+                continue;
+              }
+              const lower = trimmed.toLowerCase();
+              if (seenLower.has(lower)) continue;
+              seenLower.add(lower);
+              cleanEx.push(trimmed);
+            }
+            if (cleanEx.length > 0) {
+              excludeWords = cleanEx;
+            }
+          }
+        } catch {
+          // Ignore malformed exclude_words JSON
+        }
+      }
       const maxFollowersExempt =
         typeof r.max_followers_exempt === 'number' &&
         Number.isFinite(r.max_followers_exempt) &&
@@ -582,7 +630,9 @@ export async function buildAndSaveSnapshot(
         scopes: parsedScopes,
         ...(r.only_in_replies ? { onlyInReplies: true } : {}),
         maxFollowersExempt,
+        ...(excludeWords ? { excludeWords } : {}),
         langGroup,
+        ...(packCategory ? { packCategory } : {}),
         note,
         enabled: Boolean(r.enabled),
       });

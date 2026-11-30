@@ -54,6 +54,18 @@ export const en: ExtensionMessages = {
     on: 'On',
     off: 'Off',
     none: 'None',
+    timedMuteLabel: 'Duration',
+    timedMute: {
+      permanent: 'Permanent',
+      '24h': '24h',
+      '7d': '7d',
+      '30d': '30d',
+    },
+    expiresInBadge: (remaining) => `Expires in ${remaining}`,
+    expiredBadge: 'Expired',
+    remainingDays: (days) => `${days}d`,
+    remainingHours: (hours) => `${hours}h`,
+    remainingMinutes: (mins) => `${mins}m`,
   },
   presets: {
     lightTitle: 'Light',
@@ -99,11 +111,13 @@ export const en: ExtensionMessages = {
       bypassNote:
         'Bypass skips automated heuristic rules in that scene while still honoring your manual local blocklist and promoted-ad rule.',
       bookmarksNote:
-        'Bookmarks (/i/bookmarks) always default to promoted-ad removal only—your saved posts are never hidden by automated rules.',
+        'Bookmarks (/i/bookmarks) and Notifications (/notifications) always run in safe mode—promoted ads are removed while your saved posts and mentions are never hidden by automated rules.',
       scenes: {
         for_you: 'For You timeline',
         following: 'Following timeline',
         lists: 'Lists timeline',
+        communities: 'Communities',
+        explore: 'Explore / Trends',
         reply: 'Replies',
         search: 'Search',
       },
@@ -201,6 +215,10 @@ export const en: ExtensionMessages = {
         title: 'Bio-link check max followers',
         unit: 'followers',
       },
+      blueReplyMaxFollowers: {
+        title: 'Blue-verified reply check max followers',
+        unit: 'followers',
+      },
       maxDailyTweets: { title: 'Max historical daily posts', unit: '/ day' },
       dailyAverageMaxFollowers: {
         title: 'Historical daily check max followers (0 = all)',
@@ -235,6 +253,10 @@ export const en: ExtensionMessages = {
         'Block textless image/meme-only replies in threads (strict)',
       blockDuplicateReplies:
         'Block copy-paste duplicate replies from different accounts in the same thread',
+      blockBlueReplySpam:
+        'Filter low-follower personal Blue-verified reply-guys (media reactions, filler one-liners, ≥ 50/day accounts)',
+      blockAllLowFollowerBlueReplies:
+        'Strict mode: filter all replies from personal Blue-verified accounts below follower threshold',
       protectOfficialGrok:
         'Protect official @grok replies from high-frequency & reply-spam rules',
       blockShortMentions:
@@ -259,6 +281,8 @@ export const en: ExtensionMessages = {
       bioLink: (followers) => `< ${followers} followers bio-link funnel`,
       pureMedia: 'No-text media replies',
       duplicateReplies: 'Duplicate replies',
+      blueReplySpam: (followers) => `< ${followers} followers Blue reply-guys`,
+      blueReplyStrict: (followers) => `All < ${followers} Blue replies`,
       grokProtectOfficial: 'Protect official @grok',
       grokShortMentions: (weight, cjkApprox) =>
         `Short @grok summons ≤ ${weight} wt (~${cjkApprox} CJK chars)`,
@@ -318,10 +342,13 @@ export const en: ExtensionMessages = {
         for_you: 'For You timeline',
         following: 'Following timeline',
         lists: 'Lists timeline',
+        communities: 'Communities',
+        explore: 'Explore / Trends',
         reply: 'Replies',
         search: 'Search',
         profile: 'Profile',
         bookmarks: 'Bookmarks',
+        notifications: 'Notifications',
       },
       followersLabel: 'Author followers',
       likesLabel: 'Post likes',
@@ -336,6 +363,7 @@ export const en: ExtensionMessages = {
       toggleSelfThread: 'Author self-thread',
       toggleOwnPost: 'On your own post',
       toggleQuoteTweet: 'Quote Tweet',
+      toggleBlueVerified: 'Personal Blue ✓',
       emptyPrompt:
         'Enter sample text, bio link, or quoted text above to preview the live decision.',
       pausedHint: 'Master filter switch is currently paused.',
@@ -453,6 +481,8 @@ export const en: ExtensionMessages = {
     onlyRepliesPill: 'Replies only',
     excludeWordsPill: (count) => `${count} excluded`,
     excludeWordsTooltip: (words) => `Except when containing: ${words}`,
+    userExcludedWordsLabel: 'Local exceptions:',
+    removeExcludeWordAria: (word) => `Remove exception word ${word}`,
     enableItemAria: (pattern) => `Toggle keyword ${pattern}`,
     editItemAria: (pattern) => `Edit ${pattern}`,
     deleteItemAria: (pattern) => `Delete ${pattern}`,
@@ -810,6 +840,7 @@ export const en: ExtensionMessages = {
       search: 'Search',
       profile: 'Profile',
       bookmarks: 'Bookmarks',
+      notifications: 'Notifications',
     },
     suspectedFilterLabel: 'Suspected false positives',
     suspectedFilterTooltip:
@@ -923,8 +954,11 @@ export const en: ExtensionMessages = {
     undoBtn: (seconds) => `Undo (${seconds}s)`,
     localPill: (stage) => `Local · ${stage}`,
     nativeXPill: (stage) => `X · ${stage}`,
+    nativeXMutedPill: (stage) => `X Mute · ${stage}`,
     communityPill: (stage) => `Community · ${stage}`,
+    timedLocalOnlyPill: 'Timed · Local only',
     selectReasonAria: 'Select block reason',
+    selectDurationAria: 'Select mute duration',
     retryNativeX: 'Retry X sync',
     retryCommunity: 'Retry community report',
     toastRegionAria: 'Block operation status',
@@ -948,6 +982,14 @@ export const en: ExtensionMessages = {
     syncNativeTitle: 'Sync native X block',
     syncNativeDesc:
       'Automatically block on X after the undo window closes when using quick block.',
+    syncNativeModeTitle: 'Sync native X action on block',
+    syncNativeModeDesc:
+      'Choose whether quick blocking stays local-only, mutes quietly on X, or blocks on X after the undo window.',
+    syncNativeModes: {
+      none: 'Local only',
+      mute: 'X Mute',
+      block: 'X Block',
+    },
     crowdReportTitle: 'Share block reports with community',
     crowdReportDesc:
       'Submits hashed reporter ID, account age, and target UID; stays strictly local when off.',
@@ -1029,6 +1071,7 @@ export const en: ExtensionMessages = {
         exemptFollowers: 'Protect follower replies',
         profileSceneBadgeOnly: 'Profile badges only',
         syncNativeXBlock: 'Sync native X block',
+        nativeXSyncMode: 'Native X sync mode',
         enableCrowdReport: 'Community sharing',
         enableCloudKeywords: 'Public keyword packs',
         customApiBaseUrl: 'Service endpoint',
@@ -1136,6 +1179,14 @@ export const en: ExtensionMessages = {
     disableItemTitle: 'Disable this matched item and restore matching posts',
     itemDisabledToast: 'Item disabled — matching posts restored.',
     itemDisableFailedToast: 'Could not disable this item. Please try again.',
+    addExcludeBtn: '+ Exclude word',
+    addExcludeTitle:
+      'Add an exception word so posts containing it skip this keyword rule',
+    excludeInputPlaceholder: 'Exception word (e.g. tutorial)',
+    saveExcludeBtn: 'Add',
+    excludeAddedToast: (word) =>
+      `Added exception "${word}" — matching posts restored.`,
+    excludeAddFailedToast: 'Could not add exception word.',
   },
   onboarding: {
     title: 'Quick Setup',

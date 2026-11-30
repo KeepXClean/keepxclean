@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.3.0',
+    downloadCta: 'Get v0.4.0',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Deterministic local filtering directly against X GraphQL responses. No separate registration, < 1ms execution, official @grok protection, duplicate-reply defense, 10-language public packs, offline rule packs, and optional cross-device sync.',
-    ctaDownload: 'Download Release (v0.3.0)',
-    ctaPrimary: 'Download Release (v0.3.0)',
+    ctaDownload: 'Download Release (v0.4.0)',
+    ctaPrimary: 'Download Release (v0.4.0)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.3.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
+        'KeepXClean v0.4.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -230,6 +230,30 @@ export const en: TranslationDictionary = {
         desc: 'Test custom rules locally in <1ms, add plain-text exclude words without complex regex, and review suspected false-positive intercepts in 1 click.',
       },
     },
+    v040Highlights: {
+      badge: 'New in v0.4.0',
+      title: 'Blue Reply-Guy Defense, X Card Scanning & Timed Mute',
+      blueReplyDefense: {
+        tag: 'Blue Reply-Guy Filter',
+        title: 'Personal Blue-Verified Impression Farmer Defense',
+        desc: 'Catches low-follower personal Blue accounts spamming textless reactions, canned filler replies, and >=50/day reply floods—while exempting Business/Gov orgs, nested replies, and followers.',
+      },
+      cardAndScene: {
+        tag: 'Card Preview & 7 Scenes',
+        title: 'X Card Link/Text Scanning, Notifications & Communities',
+        desc: 'Extracts hidden card_url, vanity domains, and preview copy without inflating reply length; adds Notifications safe mode, /quotes routing fix, and Communities & Explore scene modes.',
+      },
+      timedMute: {
+        tag: '24h · 7d · 30d · Local-Only',
+        title: 'Auto-Expiring Timed Mute for Keywords, Domains & Accounts',
+        desc: 'Temporarily mute event spoilers, trending domains, or noisy accounts with automatic alarm cleanup—strictly isolated locally so temporary mutes never sync to X or crowd reports.',
+      },
+      inlineExcludeAndSync: {
+        tag: 'Inline + Exclude & X Mute',
+        title: '1-Click Inline Exclude Words & 3-Way Native X Sync',
+        desc: 'Add exception words directly on any folded bar across custom, built-in cloud, and offline pack rules, and choose Local-Only, X Native Mute, or X Native Block sync.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture & Security',
@@ -288,10 +312,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.3.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.4.0 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.3.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.4.0) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -360,7 +384,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.3.0 (.zip)',
+    releaseZip: 'Release v0.4.0 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

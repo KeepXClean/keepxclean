@@ -375,6 +375,8 @@ describe('KeepXClean v0.3.0 Extension Migration, Schema, UI & Sync Suite', () =>
       for_you: 'strip',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -998,6 +1000,8 @@ describe('KeepXClean v0.3.0 Extension Migration, Schema, UI & Sync Suite', () =>
       for_you: 'strip',
       following: 'inherit',
       lists: 'collapse',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });

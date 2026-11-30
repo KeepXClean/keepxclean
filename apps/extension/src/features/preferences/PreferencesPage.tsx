@@ -5,7 +5,9 @@ import {
   detectRuntimeLanguage,
   resolveEnabledCloudLangGroups,
   resolveLocale,
+  resolveNativeXSyncMode,
   type FilterConfig,
+  type NativeXSyncMode,
   type UILocaleSetting,
   type UIThemeSetting,
 } from '@keepxclean/shared';
@@ -253,6 +255,11 @@ function ImportConfigDialog({
       if (value === 'dark') return m.preferences.themeDark;
       if (value === 'system') return m.preferences.themeSystem;
       return m.preferences.themeLight;
+    }
+    if (key === 'nativeXSyncMode') {
+      const mode: NativeXSyncMode =
+        value === 'mute' || value === 'block' ? value : 'none';
+      return m.preferences.syncNativeModes[mode];
     }
     if (typeof value === 'boolean') {
       return value ? m.common.on : m.common.off;
@@ -787,12 +794,8 @@ export function PreferencesPage() {
     [config.customApiBaseUrl]
   );
   const browserLocaleLabel = resolveBrowserLocaleLabel();
+  const nativeSyncMode = resolveNativeXSyncMode(config);
   const settings = [
-    {
-      key: 'syncNativeXBlock',
-      title: m.preferences.syncNativeTitle,
-      desc: m.preferences.syncNativeDesc,
-    },
     {
       key: 'enableCrowdReport',
       title: m.preferences.crowdReportTitle,
@@ -859,6 +862,27 @@ export function PreferencesPage() {
         </Setting>
       </Panel>
       <Panel title={m.preferences.syncPanelTitle}>
+        <Setting
+          title={m.preferences.syncNativeModeTitle}
+          description={m.preferences.syncNativeModeDesc}
+        >
+          <Segmented<NativeXSyncMode>
+            label={m.preferences.syncNativeModeTitle}
+            value={nativeSyncMode}
+            options={(['none', 'mute', 'block'] as const).map((mode) => ({
+              value: mode,
+              label: m.preferences.syncNativeModes[mode],
+            }))}
+            onChange={(nextMode) => {
+              if (nextMode !== nativeSyncMode) {
+                perform({
+                  type: 'config.patch',
+                  patch: { nativeXSyncMode: nextMode },
+                });
+              }
+            }}
+          />
+        </Setting>
         {settings.map((setting) => (
           <Setting
             key={setting.key}

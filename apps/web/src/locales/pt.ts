@@ -16,7 +16,7 @@ export const pt: TranslationDictionary = {
     faq: 'Perguntas',
     privacy: 'Privacidade',
     github: 'GitHub',
-    downloadCta: 'Obter v0.3.0',
+    downloadCta: 'Obter v0.4.0',
     addToChrome: 'Adicionar ao Chrome',
     cwsBadge: 'Em análise na Chrome Web Store',
     cwsReviewBadge: 'Em análise na Chrome Web Store',
@@ -32,8 +32,8 @@ export const pt: TranslationDictionary = {
     headlineHighlight: 'nas respostas e no feed do X',
     subheadline:
       'Filtragem determinística local sobre as respostas GraphQL do X em < 1ms. Proteção oficial do @grok, bloqueio de respostas repetidas, pacotes públicos em 10 idiomas, pacotes offline e sincronização opcional sem permissões novas.',
-    ctaDownload: 'Baixar versão (v0.3.0)',
-    ctaPrimary: 'Baixar versão (v0.3.0)',
+    ctaDownload: 'Baixar versão (v0.4.0)',
+    ctaPrimary: 'Baixar versão (v0.4.0)',
     ctaStore: 'Adicionar ao Chrome',
     ctaSecondary: 'Ver código no GitHub',
     ctaGitHub: 'Ver código no GitHub',
@@ -83,7 +83,7 @@ export const pt: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.3.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
+        'KeepXClean v0.4.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -230,6 +230,30 @@ export const pt: TranslationDictionary = {
         desc: 'Teste regras localmente em <1ms colando um texto, adicione palavras de exclusão sem regex complexo e filtre possíveis falsos positivos em 1 clique.',
       },
     },
+    v040Highlights: {
+      badge: 'Novidades da v0.4.0',
+      title: 'Defesa contra spam Blue, inspeção de X Cards e silêncio temporário',
+      blueReplyDefense: {
+        tag: 'Filtro de spam Blue',
+        title: 'Defesa contra fazendas de impressões Blue pessoais',
+        desc: 'Filtra contas Blue pessoais de poucos seguidores que enviam mídia sem texto, frases genéricas ou >=50 respostas/dia, preservando contas corporativas/governamentais e conversas reais.',
+      },
+      cardAndScene: {
+        tag: 'Cartões de link · 7 cenas',
+        title: 'Varredura de X Cards, proteção em Notificações e Comunidades',
+        desc: 'Extrai domínios ocultos e títulos de cartões sem inflar o tamanho da resposta; adiciona modo seguro em Notificações, corrige /quotes e inclui cenas Comunidades e Explorar.',
+      },
+      timedMute: {
+        tag: '24h · 7d · 30d · Só local',
+        title: 'Silenciamento temporário com expiração automática',
+        desc: 'Silencie spoilers, domínios ou contas por tempo limitado com limpeza automática; silenciamentos temporários ficam isolados localmente sem acionar o X ou relatórios comunitários.',
+      },
+      inlineExcludeAndSync: {
+        tag: '+ Exceção direta · Silenciar X',
+        title: 'Palavras de exceção em 1 clique e sincronização X em 3 modos',
+        desc: 'Adicione exceções direto na barra recolhida para palavras próprias, 45 regras públicas e pacotes offline, escolhendo entre Somente local, Silenciar no X ou Bloquear no X.',
+      },
+    },
   },
   architecture: {
     badge: 'Arquitetura Local-First',
@@ -288,10 +312,10 @@ export const pt: TranslationDictionary = {
     sectionDesc:
       'Baixar arquivo ZIP · Descompactar pasta · Ativar Modo de desenvolvedor no Chrome e carregar.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.3.0 · Pronto para limpar',
+    readyStatus: 'KeepXClean v0.4.0 · Pronto para limpar',
     step1Title: 'Passo 1: Baixar o pacote (.zip)',
     step1Desc:
-      'Baixe o arquivo keepxclean (v0.3.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
+      'Baixe o arquivo keepxclean (v0.4.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
     step1Action: 'Baixar arquivo ZIP',
     step2Title: 'Passo 2: Ativar o Modo de desenvolvedor',
     step2Desc:
@@ -360,7 +384,7 @@ export const pt: TranslationDictionary = {
     install: 'Guia de Instalação',
     faq: 'Perguntas Frequentes',
     githubRepo: 'Repositório no GitHub',
-    releaseZip: 'Versão v0.3.0 (.zip)',
+    releaseZip: 'Versão v0.4.0 (.zip)',
     statsApi: 'API de Estatísticas',
     issues: 'Rastreador de Problemas',
     privacyPolicy: 'Política de Privacidade (Bilíngue)',

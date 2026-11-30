@@ -16,7 +16,7 @@ export const zhTW: TranslationDictionary = {
     faq: '常見問答',
     privacy: '隱私權政策',
     github: 'GitHub 原始碼',
-    downloadCta: '取得 v0.3.0',
+    downloadCta: '取得 v0.4.0',
     addToChrome: '新增至 Chrome',
     cwsBadge: 'Chrome 商店審核中',
     cwsReviewBadge: 'Chrome 商店審核中',
@@ -32,8 +32,8 @@ export const zhTW: TranslationDictionary = {
     headlineHighlight: 'X 時間軸與留言區',
     subheadline:
       '直接解析 X 自身 GraphQL 回應，在瀏覽器本機以 <1ms 確定性執行。新增官方 @grok 保護、同貼複讀水軍攔截、10 語種公共詞庫包、離線規則包與可選跨裝置同步，零新增擴充權限。',
-    ctaDownload: '下載 GitHub 發布版 (v0.3.0)',
-    ctaPrimary: '下載 GitHub 發布版 (v0.3.0)',
+    ctaDownload: '下載 GitHub 發布版 (v0.4.0)',
+    ctaPrimary: '下載 GitHub 發布版 (v0.4.0)',
     ctaStore: '新增至 Chrome',
     ctaSecondary: '查看 GitHub 原始碼',
     ctaGitHub: '查看 GitHub 原始碼',
@@ -83,7 +83,7 @@ export const zhTW: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.3.0 正式發布！採用本地優先架構，<1ms 確定性規則比對，新增官方 @grok 保護、同貼複讀去重與 10 語種公共詞庫包，零新增權限。',
+        'KeepXClean v0.4.0 正式發布！採用本地優先架構，<1ms 確定性規則比對，新增官方 @grok 保護、同貼複讀去重與 10 語種公共詞庫包，零新增權限。',
       time: '2小時前',
       replies: '142',
       reposts: '389',
@@ -230,6 +230,30 @@ export const zhTW: TranslationDictionary = {
         desc: '貼上文字即可於 <1ms 本機預覽命中與豁免結果；自訂關鍵字支援排除詞（例外詞），攔截歷史支援一鍵篩出疑似誤傷紀錄。',
       },
     },
+    v040Highlights: {
+      badge: 'v0.4.0 全新進化',
+      title: '藍標搶評水軍治理、外連卡片掃描與定時靜默',
+      blueReplyDefense: {
+        tag: '藍標搶評治理',
+        title: '個人低粉藍標水軍與無字梗圖精準攔截',
+        desc: '於標準/嚴格檔自動摺疊低粉個人藍標的無字配圖搶評、罐頭水評與日發 ≥50 則洗版回覆，同時嚴格豁免金標/灰標機構、樓中樓追問與追蹤互動。',
+      },
+      cardAndScene: {
+        tag: '外連卡片 · 7 大分場景',
+        title: 'X Card 網域文案補齊、通知保護與社群/探索場景',
+        desc: '擷取外連卡片隱藏跳轉網域與標題摘要且不虛增留言字數；新增通知頁僅去廣告安全模式、修正引用列表誤判，並支援社群與探索獨立分場景。',
+      },
+      timedMute: {
+        tag: '24h · 7d · 30d · 純本機',
+        title: '關鍵字、外連網域與帳號全觸點定時靜默',
+        desc: '賽事劇透、短期熱點詞或吵鬧帳號支援自動到期清理，且臨時靜默帳號強制保持純本機隔離，絕不誤觸原生 X 操作或上報社群。',
+      },
+      inlineExcludeAndSync: {
+        tag: '內聯例外詞 · 原生靜音',
+        title: '摺疊條一鍵新增例外詞 & 原生 X 靜音/封鎖三選一',
+        desc: '展開摺疊條即可對自訂關鍵字、45 條公共詞包與離線規則包一鍵新增本機例外詞並即時復原；原生同步支援僅本機、同步 X 靜音或同步 X 封鎖。',
+      },
+    },
   },
   architecture: {
     badge: '本地優先架構',
@@ -288,10 +312,10 @@ export const zhTW: TranslationDictionary = {
     sectionDesc:
       '下載 Release 壓縮包 · 本地解壓 · 開啟 Chrome 開發人員模式載入未打包項目。',
     copyTooltip: '複製 chrome://extensions',
-    readyStatus: 'KeepXClean v0.3.0 · 就緒可用',
+    readyStatus: 'KeepXClean v0.4.0 · 就緒可用',
     step1Title: '第一步：下載發布套件 (.zip)',
     step1Desc:
-      '從 GitHub Releases 下載最新的 keepxclean-v0.3.0.zip 並解壓縮至本地固定資料夾。',
+      '從 GitHub Releases 下載最新的 keepxclean-v0.4.0.zip 並解壓縮至本地固定資料夾。',
     step1Action: '下載發布套件 (.zip)',
     step2Title: '第二步：開啟擴充功能開發者模式',
     step2Desc:
@@ -360,7 +384,7 @@ export const zhTW: TranslationDictionary = {
     install: '安裝指南',
     faq: '常見問答',
     githubRepo: 'GitHub 倉庫',
-    releaseZip: '發布套件 v0.3.0 (.zip)',
+    releaseZip: '發布套件 v0.4.0 (.zip)',
     statsApi: '社群防線 API',
     issues: '問題反饋',
     privacyPolicy: '隱私權政策（雙語）',

@@ -6,7 +6,10 @@ import {
   RefreshCw,
   UserRoundCheck,
 } from 'lucide-react';
-import { isSuspectedFalsePositiveLog } from '@keepxclean/shared';
+import {
+  isSuspectedFalsePositiveLog,
+  type TimedMutePreset,
+} from '@keepxclean/shared';
 import { formatCount, useI18n } from '../../i18n';
 import { openOptions } from '../../services/client';
 import { defaultStats } from '../../services/model';
@@ -23,6 +26,10 @@ import {
   Setting,
   Switch,
 } from '../../ui/components';
+import {
+  computeExpiresAt,
+  TIMED_MUTE_PRESETS,
+} from '../../ui/timedMute';
 import { Presets, Presentation, rulePatch } from '../rules/RulesPage';
 import { SyncStatus } from '../preferences/PreferencesPage';
 import { whitelistLog } from '../history/HistoryPage';
@@ -41,6 +48,8 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
   } = data!;
   const [keyword, setKeyword] = useState(''),
     [exemptBigV, setExemptBigV] = useState(false),
+    [durationPreset, setDurationPreset] =
+      useState<TimedMutePreset>('permanent'),
     [needsReloadHint, setNeedsReloadHint] = useState(false),
     [message, setMessage] = useState(''),
     [adding, setAdding] = useState(false);
@@ -55,6 +64,7 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
     setAdding(true);
     setMessage('');
     try {
+      const expiresAt = computeExpiresAt(durationPreset);
       await mutate({
         type: 'keyword.save',
         item: {
@@ -64,6 +74,7 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
           enabled: true,
           scopes: ['text', 'bio'],
           ...(exemptBigV ? { maxFollowersExempt: 20000 } : {}),
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
         },
       });
       setKeyword('');
@@ -229,7 +240,7 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
               <Plus size={15} />
             </Button>
           </form>
-          <div className="row between">
+          <div className="row between wrap" style={{ gap: 6 }}>
             <label
               className="check-label small muted"
               style={{ fontSize: 12, gap: 6 }}
@@ -241,6 +252,25 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
               />
               {m.quick.exempt20kLabel}
             </label>
+            <div
+              className="reason-options"
+              role="group"
+              aria-label={m.common.timedMuteLabel}
+              data-kxc-quick-duration="true"
+              style={{ marginTop: 0 }}
+            >
+              {TIMED_MUTE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  data-kxc-duration={preset}
+                  aria-pressed={durationPreset === preset}
+                  onClick={() => setDurationPreset(preset)}
+                >
+                  {m.common.timedMute[preset]}
+                </button>
+              ))}
+            </div>
           </div>
           {message && (
             <div className="row between" role="status">

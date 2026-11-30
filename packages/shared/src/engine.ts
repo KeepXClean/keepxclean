@@ -1,4 +1,8 @@
 import {
+  BLUE_REPLY_SPAM_DAILY_RATE_THRESHOLD,
+  BLUE_REPLY_SPAM_MIN_STATUSES_FOR_RATE,
+  BLUE_REPLY_SPAM_SHORT_EXTRA_WEIGHT,
+  BLUE_REPLY_SPAM_SHORT_MIN_FLOOR,
   DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
   HIGH_FOLLOWER_VOTE_MULTIPLIER,
@@ -28,6 +32,7 @@ import {
 } from './presets';
 import {
   type AccountListEntry,
+  type BlockReasonTag,
   type CloudKeywordLangGroup,
   type CrowdBlockSnapshot,
   type DomainRuleItem,
@@ -166,6 +171,7 @@ interface CompiledKeywordEntry {
   scopesTuple: KeywordMatchScope[];
   onlyInReplies: boolean;
   maxFollowersExempt: number;
+  expiresAt: number;
   langGroup: CloudKeywordLangGroup;
   packCategory: string | undefined;
   excludeWordsRef: string[] | undefined;
@@ -209,6 +215,7 @@ interface CompiledDomainEntry {
   enabled: boolean;
   onlyInReplies: boolean;
   maxFollowersExempt: number;
+  expiresAt: number;
 }
 
 interface CompiledDomainIndex {
@@ -242,6 +249,9 @@ const ALNUM_CHAR_RE = /[\p{L}\p{N}]/u;
 export const NON_REPLY_DECORATION_CHAR_RE = /[^\p{P}\p{S}\s\uFE0E\uFE0F\u200D]/u;
 export const LOW_EFFORT_REPLY_PREFIX_RE =
   /^(?:this|so\s+true|true|agreed|facts|real|nice|great\s+post|great|good\s+project|lfg|gm|gn|bullish|interesting|wow|amazing|100%|exactly|exact|well\s+said|spot\s+on|沙发|顶|好贴|好文|太强了|牛逼|支持|码住|mark|插眼|同感|确实|学到了)/i;
+
+const BLUE_IMPRESSION_FILLER_RE =
+  /^(?:couldn['’]?t\s+agree\s+more|underrated\s+(?:take|post|thread)|this\s+right\s+here|louder\s+for\s+the\s+people(?:\s+in\s+the\s+back)?|bookmarking\s+this|thanks\s+for\s+sharing(?:\s+this)?|big\s+w|huge\s+w|so\s+based|based\s+take|real\s+af|facts\s+only|先赞后看|前排围观|前排插眼|火钳刘明|说得太好了支持|强烈赞同)[.!！。~～\s]*$/i;
 
 const HIGH_RISK_BIO_LINK_RE =
   /(?:^|[^a-z0-9-])(?:t\.me\/|telegram\.me\/|wa\.me\/|whatsapp\.com\/|allmylinks\.com\/|onlyfans\.com|fansly\.com|mym\.fans|candfans|fantia\.jp\/fanclubs|stripchat|chaturbate|line\.me\/ti\/)/i;
@@ -739,6 +749,7 @@ function getCompiledKeywordList(items: KeywordRuleItem[]): CompiledKeywordList {
         !scopesEqual(item.scopes, e.rawScopesTuple) ||
         Boolean(item.onlyInReplies) !== e.onlyInReplies ||
         (item.maxFollowersExempt ?? 0) !== e.maxFollowersExempt ||
+        (item.expiresAt ?? 0) !== e.expiresAt ||
         (item.langGroup ?? 'universal') !== e.langGroup ||
         item.packCategory !== e.packCategory ||
         item.excludeWords !== e.excludeWordsRef ||
@@ -795,6 +806,10 @@ function getCompiledKeywordList(items: KeywordRuleItem[]): CompiledKeywordList {
       scopesTuple,
       onlyInReplies: Boolean(item?.onlyInReplies),
       maxFollowersExempt: item?.maxFollowersExempt ?? 0,
+      expiresAt:
+        typeof item?.expiresAt === 'number' && Number.isFinite(item.expiresAt)
+          ? item.expiresAt
+          : 0,
       langGroup,
       packCategory: item?.packCategory,
       excludeWordsRef: item?.excludeWords,
@@ -937,7 +952,8 @@ function getCompiledDomainIndex(items: DomainRuleItem[]): CompiledDomainIndex {
         item.domain !== e.rawDomain ||
         item.id !== e.id ||
         Boolean(item.onlyInReplies) !== e.onlyInReplies ||
-        (item.maxFollowersExempt ?? 0) !== e.maxFollowersExempt
+        (item.maxFollowersExempt ?? 0) !== e.maxFollowersExempt ||
+        (item.expiresAt ?? 0) !== e.expiresAt
       ) {
         valid = false;
         break;
@@ -964,6 +980,10 @@ function getCompiledDomainIndex(items: DomainRuleItem[]): CompiledDomainIndex {
       enabled,
       onlyInReplies: Boolean(item?.onlyInReplies),
       maxFollowersExempt: item?.maxFollowersExempt ?? 0,
+      expiresAt:
+        typeof item?.expiresAt === 'number' && Number.isFinite(item.expiresAt)
+          ? item.expiresAt
+          : 0,
     };
     entries[i] = entry;
     if (enabled && ruleDomain) {
@@ -1734,7 +1754,13 @@ class TweetMatchContext {
         const authorBioUrls = Array.isArray(author.bioUrls)
           ? author.bioUrls
           : [];
-        const text = this.isPureRtText ? '' : (tweet.text ?? '');
+        const baseText = this.isPureRtText ? '' : (tweet.text ?? '');
+        const cardText = this.isPureRtText ? '' : (tweet.cardText ?? '');
+        const text = cardText
+          ? baseText
+            ? `${baseText}\n${cardText}`
+            : cardText
+          : baseText;
         const primaryUrls = this.getPrimaryUrls();
         const urlStr =
           primaryUrls.length === 0 && authorBioUrls.length === 0
@@ -1761,7 +1787,13 @@ class TweetMatchContext {
           this.kwRt = null;
         } else {
           const rtBioUrls = Array.isArray(rt.bioUrls) ? rt.bioUrls : [];
-          const rtText = this.getEffectiveRtText();
+          const baseRtText = this.getEffectiveRtText();
+          const rtCardText = tweet.retweetedCardText ?? '';
+          const rtText = rtCardText
+            ? baseRtText
+              ? `${baseRtText}\n${rtCardText}`
+              : rtCardText
+            : baseRtText;
           const rtUrls = this.getRtUrls();
           const urlStr =
             rtUrls.length === 0 && rtBioUrls.length === 0
@@ -1801,11 +1833,18 @@ class TweetMatchContext {
           qt.name || qt.screenName
             ? `${qt.name ?? ''} @${qt.screenName ?? ''}`
             : '';
+        const baseQtText = tweet.quotedText ?? '';
+        const qtCardText = tweet.quotedCardText ?? '';
+        const qtText = qtCardText
+          ? baseQtText
+            ? `${baseQtText}\n${qtCardText}`
+            : qtCardText
+          : baseQtText;
         this.kwQt = {
           slot: 'qt',
           author: qt,
           targets: {
-            text: tweet.quotedText ?? '',
+            text: qtText,
             bio: qt.bio ?? '',
             name: nameTarget,
             url: urlStr,
@@ -1916,6 +1955,8 @@ interface MatchListOptions {
   enabledLangGroups?: Set<CloudKeywordLangGroup> | null;
   skipPrimaryPackCategories?: ReadonlySet<string> | null;
   primaryClicheDesensitizedText?: string;
+  extraExcludeWordsById?: Record<string, string[]> | null;
+  nowMs?: number;
   onExcludeWordPrevented?: () => void;
 }
 
@@ -1947,9 +1988,18 @@ function matchKeywordList(
     enabledLangGroups,
     skipPrimaryPackCategories,
     primaryClicheDesensitizedText,
+    extraExcludeWordsById,
+    nowMs = Date.now(),
     onExcludeWordPrevented,
   } = options;
   const isThirdPartyReplyContext = ctx.isThirdPartyReplyContext;
+  const hasExtraExcludeMatch = (entryId: string, rawTarget: string): boolean => {
+    if (!extraExcludeWordsById) return false;
+    const extraWords = getOwnValue(extraExcludeWordsById, entryId);
+    if (!Array.isArray(extraWords) || extraWords.length === 0) return false;
+    const extraRe = compileExcludeWordsRegex(extraWords);
+    return Boolean(extraRe && extraRe.test(rawTarget));
+  };
 
   if (compiled.usePreFilter) {
     const hitChunks = new Uint8Array(compiled.totalChunks);
@@ -1995,6 +2045,7 @@ function matchKeywordList(
 
     for (let i = 0; i < activeEntries.length; i++) {
       const entry = activeEntries[i]!;
+      if (entry.expiresAt > 0 && entry.expiresAt <= nowMs) continue;
       if (disabledIds?.has(entry.id)) continue;
       if (enabledLangGroups && !enabledLangGroups.has(entry.langGroup)) continue;
       if (entry.onlyInReplies && !isThirdPartyReplyContext) continue;
@@ -2044,7 +2095,10 @@ function matchKeywordList(
           ) {
             continue;
           }
-          if (entry.excludeRegex && entry.excludeRegex.test(rawTarget)) {
+          if (
+            (entry.excludeRegex && entry.excludeRegex.test(rawTarget)) ||
+            hasExtraExcludeMatch(entry.id, rawTarget)
+          ) {
             onExcludeWordPrevented?.();
             continue;
           }
@@ -2062,6 +2116,7 @@ function matchKeywordList(
 
   for (let i = 0; i < activeEntries.length; i++) {
     const entry = activeEntries[i]!;
+    if (entry.expiresAt > 0 && entry.expiresAt <= nowMs) continue;
     if (disabledIds?.has(entry.id)) continue;
     if (enabledLangGroups && !enabledLangGroups.has(entry.langGroup)) continue;
     if (entry.onlyInReplies && !isThirdPartyReplyContext) continue;
@@ -2095,7 +2150,10 @@ function matchKeywordList(
         ) {
           continue;
         }
-        if (entry.excludeRegex && entry.excludeRegex.test(rawTarget)) {
+        if (
+          (entry.excludeRegex && entry.excludeRegex.test(rawTarget)) ||
+          hasExtraExcludeMatch(entry.id, rawTarget)
+        ) {
           onExcludeWordPrevented?.();
           continue;
         }
@@ -2135,7 +2193,7 @@ function matchDomainList(
   const compiled = getCompiledDomainIndex(items);
   if (compiled.activeCount === 0) return null;
 
-  const { disabledIds } = options;
+  const { disabledIds, nowMs = Date.now() } = options;
   const isThirdPartyReplyContext = ctx.isThirdPartyReplyContext;
 
   let best: {
@@ -2165,6 +2223,7 @@ function matchDomainList(
           for (let b = 0; b < bucket.length; b++) {
             const rule = bucket[b]!;
             if (best && rule.index >= best.itemIndex) break;
+            if (rule.expiresAt > 0 && rule.expiresAt <= nowMs) continue;
             if (disabledIds?.has(rule.id)) continue;
             if (rule.onlyInReplies && !isThirdPartyReplyContext) continue;
             if (
@@ -2701,7 +2760,8 @@ export function evaluateAuthorProfile(
   author: ExtractedAuthor,
   config: FilterConfig,
   crowdSnapshot?: CrowdBlockSnapshot | null,
-  viewerUid?: string
+  viewerUid?: string,
+  nowMs?: number
 ): {
   riskBadges: string[];
   primaryReason?: string;
@@ -2738,11 +2798,14 @@ export function evaluateAuthorProfile(
   const msg = getEngineMessages(locale);
   const reasonLabels = getBlockReasonLabels(locale);
 
-  // 1. Local blocklist
+  const effectiveNowMs =
+    typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+
+  // 1. Local blocklist (skip expired timed mutes)
   const localEntry = author.restId
     ? getOwnValue(config.localBlocklistUids, author.restId)
     : undefined;
-  if (localEntry) {
+  if (localEntry && (!localEntry.expiresAt || localEntry.expiresAt > effectiveNowMs)) {
     const tagLabel = localEntry.tag
       ? getOwnValue(reasonLabels, localEntry.tag)
       : undefined;
@@ -2832,7 +2895,9 @@ function resolveSceneModeKey(tweet: ExtractedTweet): SceneModeKey | undefined {
     if (
       tweet.timelineFeed === 'for_you' ||
       tweet.timelineFeed === 'following' ||
-      tweet.timelineFeed === 'lists'
+      tweet.timelineFeed === 'lists' ||
+      tweet.timelineFeed === 'communities' ||
+      tweet.timelineFeed === 'explore'
     ) {
       return tweet.timelineFeed;
     }
@@ -2863,6 +2928,10 @@ function evaluateTweetCore(
     typeof options?.viewerUid === 'string' && options.viewerUid.length > 0
       ? options.viewerUid
       : undefined;
+  const nowMs =
+    typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs)
+      ? options.nowMs
+      : Date.now();
 
   const sceneKey = resolveSceneModeKey(tweet);
   const sceneOverride: SceneModeOverride = sceneKey
@@ -2873,7 +2942,7 @@ function evaluateTweetCore(
       ? sceneOverride
       : config.interceptionMode;
 
-  // 0. Always strip Promoted Ads silently (never leave collapsed ad placeholders; always enforced even on Bookmarks / scene bypass)
+  // 0. Always strip Promoted Ads silently (never leave collapsed ad placeholders; always enforced even on Bookmarks / Notifications / scene bypass)
   if (tweet.isPromoted && config.rules.hidePromotedAds.enabled) {
     return {
       blocked: true,
@@ -2885,9 +2954,13 @@ function evaluateTweetCore(
     };
   }
 
-  // 0.5 Bookmarks scene: never hide or collapse saved posts (ads already stripped above)
+  // 0.5 Bookmarks & Notifications scenes: never hide or collapse saved posts or @mentions (ads already stripped above)
   if (tweet.scene === 'bookmarks') {
     exemptionSink?.add('bookmarks_scene');
+    return { blocked: false, action: 'allow', riskBadges: [] };
+  }
+  if (tweet.scene === 'notifications') {
+    exemptionSink?.add('notifications_scene');
     return { blocked: false, action: 'allow', riskBadges: [] };
   }
 
@@ -2927,16 +3000,21 @@ function evaluateTweetCore(
     return { blocked: false, action: 'allow', riskBadges: [] };
   }
 
-  // 2. Explicit Local Blocklist overrides "exemptFollowing" and scene bypass (checks author, retweetedAuthor, and quotedAuthor)
+  // 2. Explicit Local Blocklist overrides "exemptFollowing" and scene bypass (checks author, retweetedAuthor, and quotedAuthor; skips expired timed mutes)
   const localCandidates = [author, tweet.retweetedAuthor, tweet.quotedAuthor];
-  const blockedLocalTarget = localCandidates.find(
-    (u) =>
-      u?.restId &&
-      (u === author ||
-        (!getOwnValue(config.whitelistUids, u.restId) &&
-          u.restId !== viewerUid)) &&
-      Boolean(getOwnValue(config.localBlocklistUids, u.restId))
-  );
+  const blockedLocalTarget = localCandidates.find((u) => {
+    if (!u?.restId) return false;
+    if (
+      u !== author &&
+      (getOwnValue(config.whitelistUids, u.restId) || u.restId === viewerUid)
+    ) {
+      return false;
+    }
+    const localEntry = getOwnValue(config.localBlocklistUids, u.restId);
+    return Boolean(
+      localEntry && (!localEntry.expiresAt || localEntry.expiresAt > nowMs)
+    );
+  });
 
   if (blockedLocalTarget) {
     const entry = getOwnValue(
@@ -3123,7 +3201,7 @@ function evaluateTweetCore(
 
   const profileEval = isFollowedAuthor
     ? { riskBadges: [] as string[] }
-    : evaluateAuthorProfile(author, config, crowdSnapshot, viewerUid);
+    : evaluateAuthorProfile(author, config, crowdSnapshot, viewerUid, nowMs);
   const riskBadges = [...profileEval.riskBadges];
 
   let triggeredRuleId: TriggeredRuleId | undefined;
@@ -3370,6 +3448,7 @@ function evaluateTweetCore(
       includePrimary: true,
       includeRt: includeCustomRt,
       includeQt: includeCustomQt,
+      nowMs,
       onExcludeWordPrevented,
     });
     if (userHit) {
@@ -3417,6 +3496,7 @@ function evaluateTweetCore(
         includePrimary: true,
         includeRt: includeCustomRt,
         includeQt: includeCustomQt,
+        nowMs,
       }
     );
     if (domainHit) {
@@ -3568,7 +3648,11 @@ function evaluateTweetCore(
           const cand = entryCand.author;
           if (!cand.restId) continue;
           const entry = uidMap.get(cand.restId);
-          if (entry && !disabledSet?.has(entry.uid)) {
+          if (
+            entry &&
+            !disabledSet?.has(entry.uid) &&
+            (!entry.expiresAt || entry.expiresAt > nowMs)
+          ) {
             trigger(
               'rule_pack',
               msg.rulePackAccountReason(pack.name),
@@ -3596,6 +3680,7 @@ function evaluateTweetCore(
           includeRt: includeAutoRt,
           includeQt: includeAutoQt,
           disabledIds: disabledSet,
+          nowMs,
         });
         if (packDomainHit) {
           const scopeLabel =
@@ -3650,6 +3735,8 @@ function evaluateTweetCore(
           includeRt: includeAutoRt,
           includeQt: includeAutoQt,
           disabledIds: disabledSet,
+          extraExcludeWordsById: pack.keywordExcludeWords ?? null,
+          nowMs,
           onExcludeWordPrevented,
         });
         if (packKwHit) {
@@ -3725,6 +3812,8 @@ function evaluateTweetCore(
         enabledLangGroups,
         skipPrimaryPackCategories,
         primaryClicheDesensitizedText,
+        extraExcludeWordsById: config.cloudKeywordExcludeWords ?? null,
+        nowMs,
         onExcludeWordPrevented,
       });
       if (cloudHit) {
@@ -3998,6 +4087,90 @@ function evaluateTweetCore(
             { label: msg.evidence.weightedLength, value: exactWeightedLen },
             { label: msg.evidence.minThreshold, value: r.minWeightedLength },
           ]);
+        }
+      }
+    }
+
+    // Personal Blue-Verified Impression-Farming Reply Defense (strictly top-level, non-institutional, non-exempted)
+    const blueMaxFollowers = r.blueReplyMaxFollowers ?? 2000;
+    if (
+      !triggeredRuleId &&
+      !softReplyExempt &&
+      !institutionalVerified &&
+      Boolean(author.isBlueVerified) &&
+      blueMaxFollowers > 0 &&
+      author.followersCount < blueMaxFollowers
+    ) {
+      if (r.blockAllLowFollowerBlueReplies) {
+        trigger('reply_spam', msg.replyBlueStrictReason, [
+          { label: msg.evidence.followers, value: author.followersCount },
+          {
+            label: msg.evidence.blueFollowersThreshold,
+            value: blueMaxFollowers,
+          },
+        ]);
+      } else if (r.blockBlueReplySpam) {
+        const blueShortMin = Math.max(
+          r.minWeightedLength + BLUE_REPLY_SPAM_SHORT_EXTRA_WEIGHT,
+          BLUE_REPLY_SPAM_SHORT_MIN_FLOOR
+        );
+        if (
+          cleanedReply.length === 0 &&
+          Boolean(tweet.hasMedia) &&
+          tweetUrls.length === 0
+        ) {
+          trigger('reply_spam', msg.replyBlueMediaReason, [
+            { label: msg.evidence.followers, value: author.followersCount },
+            {
+              label: msg.evidence.blueFollowersThreshold,
+              value: blueMaxFollowers,
+            },
+          ]);
+        } else if (cleanedReply.length > 0 || tweetUrls.length > 0) {
+          const startIdx = getFirstNonDecorIdx();
+          const blueBoundedLen =
+            startIdx === -1
+              ? 0
+              : computeWeightedTextLengthBounded(
+                  cleanedReply,
+                  blueShortMin,
+                  startIdx
+                );
+          if (
+            getIsPureEmoji() ||
+            getIsLowEffort() ||
+            blueBoundedLen < blueShortMin ||
+            (cleanedReply.length <= 48 &&
+              BLUE_IMPRESSION_FILLER_RE.test(getDesensitizedReply().trim()))
+          ) {
+            trigger('reply_spam', msg.replyBlueWaterReason, [
+              { label: msg.evidence.followers, value: author.followersCount },
+              {
+                label: msg.evidence.blueFollowersThreshold,
+                value: blueMaxFollowers,
+              },
+              { label: msg.evidence.weightedLength, value: blueBoundedLen },
+              { label: msg.evidence.minThreshold, value: blueShortMin },
+            ]);
+          }
+        }
+        if (
+          !triggeredRuleId &&
+          author.statusesCount >= BLUE_REPLY_SPAM_MIN_STATUSES_FOR_RATE &&
+          author.dailyTweetRate >= BLUE_REPLY_SPAM_DAILY_RATE_THRESHOLD
+        ) {
+          trigger(
+            'reply_spam',
+            msg.replyBlueHighRateReason(Math.round(author.dailyTweetRate)),
+            [
+              { label: msg.evidence.followers, value: author.followersCount },
+              {
+                label: msg.evidence.dailyRate,
+                value: Math.round(author.dailyTweetRate * 10) / 10,
+              },
+              { label: msg.evidence.totalTweets, value: author.statusesCount },
+            ]
+          );
         }
       }
     }
@@ -4507,12 +4680,17 @@ export function evaluateDryRun(
       ? { createdAtMs: input.createdAtMs }
       : {}),
     text,
+    ...(input?.cardText ? { cardText: input.cardText } : {}),
     ...(effectiveRetweetedText !== undefined
       ? { retweetedText: effectiveRetweetedText }
+      : {}),
+    ...(input?.retweetedCardText
+      ? { retweetedCardText: input.retweetedCardText }
       : {}),
     ...(input?.quotedText !== undefined
       ? { quotedText: input.quotedText }
       : {}),
+    ...(input?.quotedCardText ? { quotedCardText: input.quotedCardText } : {}),
     ...(input?.lang ? { lang: input.lang } : {}),
     hasMedia: Boolean(input?.hasMedia ?? false),
     urls,
@@ -4545,7 +4723,10 @@ export function evaluateDryRun(
     undefined,
     false,
     undefined,
-    { viewerUid },
+    {
+      viewerUid,
+      ...(input?.nowMs !== undefined ? { nowMs: input.nowMs } : {}),
+    },
     exemptionSet
   );
 
@@ -4561,5 +4742,206 @@ export function evaluateDryRun(
     extractedTweet,
     activeExemptions,
     exemptionDescriptions,
+  };
+}
+
+const OBJECTIVE_CROWD_TAGS = new Set<BlockReasonTag>([
+  'spam',
+  'nsfw',
+  'scam',
+  'ad',
+  'bot',
+]);
+
+function mapCategoryOrIdToObjectiveTag(
+  packCategory?: string,
+  itemId?: string
+): BlockReasonTag {
+  const cat = (packCategory ?? '').toLowerCase();
+  const idLower = (itemId ?? '').toLowerCase();
+  if (cat === 'scam' || idLower.includes('scam') || idLower.includes('trojan') || idLower.includes('gambling') || idLower.includes('blackmarket')) {
+    return 'scam';
+  }
+  if (cat === 'nsfw' || idLower.includes('nsfw')) {
+    return 'nsfw';
+  }
+  return 'spam';
+}
+
+/**
+ * Dual-track objective tag inference for v0.4.0 crowd reporting:
+ * - Returns an objective tag (`scam` / `nsfw` / `bot` / `spam` / `ad`) ONLY when an item was caught by an objective rule;
+ * - Returns `'other'` for un-intercepted posts, `local_blocklist`, and `language_filter` so subjective/language preferences never pollute `crowdBlock`.
+ */
+export function inferObjectiveBlockTag(
+  decision?: InterceptionDecision | null,
+  crowdSnapshot?: CrowdBlockSnapshot | null,
+  config?: FilterConfig | null
+): BlockReasonTag {
+  if (
+    !decision ||
+    (!decision.blocked && decision.action !== 'badge_only') ||
+    !decision.ruleId
+  ) {
+    return 'other';
+  }
+
+  switch (decision.ruleId) {
+    case 'local_blocklist':
+    case 'language_filter':
+      return 'other';
+    case 'impersonation':
+      return 'scam';
+    case 'promoted_ad':
+      return 'ad';
+    case 'high_frequency_daily':
+    case 'high_frequency_window':
+    case 'account_quality':
+    case 'grok_filter':
+      return 'bot';
+    case 'reply_spam':
+    case 'engagement_bait':
+    case 'tag_spam':
+    case 'domain_filter':
+      return 'spam';
+    case 'crowd_block': {
+      const hitUid = decision.evidence?.find((ev) => ev.key === 'hit_uid')?.value;
+      const uidStr = hitUid !== undefined ? String(hitUid) : '';
+      const entry = uidStr
+        ? getOwnValue(crowdSnapshot?.counts, uidStr)
+        : undefined;
+      if (entry?.t && OBJECTIVE_CROWD_TAGS.has(entry.t)) {
+        return entry.t;
+      }
+      return 'spam';
+    }
+    case 'cloud_keyword': {
+      const targetId = decision.matchedTarget?.id;
+      const list = getMergedCloudKeywords(crowdSnapshot?.cloudKeywords);
+      const item = targetId ? list.find((k) => k.id === targetId) : undefined;
+      return mapCategoryOrIdToObjectiveTag(item?.packCategory, targetId);
+    }
+    case 'keyword': {
+      const targetId = decision.matchedTarget?.id;
+      const item = targetId
+        ? config?.rules?.keywords?.items?.find((k) => k.id === targetId)
+        : undefined;
+      return mapCategoryOrIdToObjectiveTag(item?.packCategory, targetId);
+    }
+    case 'rule_pack': {
+      const packId = decision.matchedTarget?.packId;
+      const itemId = decision.matchedTarget?.id;
+      const pack = packId
+        ? config?.installedPacks?.find((p) => p.id === packId)
+        : undefined;
+      const kw = itemId
+        ? pack?.keywords?.find((k) => k.id === itemId)
+        : undefined;
+      if (kw) {
+        return mapCategoryOrIdToObjectiveTag(kw.packCategory, itemId);
+      }
+      const blockedAcc = itemId
+        ? pack?.blockedUids?.find((u) => u.uid === itemId)
+        : undefined;
+      if (blockedAcc?.tag && OBJECTIVE_CROWD_TAGS.has(blockedAcc.tag)) {
+        return blockedAcc.tag;
+      }
+      return 'spam';
+    }
+    default:
+      return 'other';
+  }
+}
+
+/**
+ * Pure helper that removes expired Timed Mute entries (`expiresAt <= nowMs`) across
+ * custom keywords, custom domains, and `localBlocklistUids`.
+ */
+export function pruneExpiredConfigItems(
+  config: FilterConfig,
+  nowMs = Date.now()
+): { nextConfig: FilterConfig; prunedCount: number; earliestNextExpiry?: number } {
+  let prunedCount = 0;
+  let earliestNextExpiry: number | undefined;
+
+  const trackNext = (expiresAt?: number) => {
+    if (
+      typeof expiresAt === 'number' &&
+      Number.isFinite(expiresAt) &&
+      expiresAt > nowMs
+    ) {
+      if (earliestNextExpiry === undefined || expiresAt < earliestNextExpiry) {
+        earliestNextExpiry = expiresAt;
+      }
+    }
+  };
+
+  const origKeywords = config.rules.keywords.items;
+  const nextKeywords = origKeywords.filter((item) => {
+    if (
+      typeof item.expiresAt === 'number' &&
+      Number.isFinite(item.expiresAt) &&
+      item.expiresAt <= nowMs
+    ) {
+      prunedCount += 1;
+      return false;
+    }
+    trackNext(item.expiresAt);
+    return true;
+  });
+
+  const origDomains = config.rules.domainFilter.items;
+  const nextDomains = origDomains.filter((item) => {
+    if (
+      typeof item.expiresAt === 'number' &&
+      Number.isFinite(item.expiresAt) &&
+      item.expiresAt <= nowMs
+    ) {
+      prunedCount += 1;
+      return false;
+    }
+    trackNext(item.expiresAt);
+    return true;
+  });
+
+  const origBlack = config.localBlocklistUids;
+  const nextBlack: Record<string, AccountListEntry> = {};
+  for (const uid of Object.keys(origBlack)) {
+    const entry = getOwnValue(origBlack, uid);
+    if (!entry) continue;
+    if (
+      typeof entry.expiresAt === 'number' &&
+      Number.isFinite(entry.expiresAt) &&
+      entry.expiresAt <= nowMs
+    ) {
+      prunedCount += 1;
+      continue;
+    }
+    trackNext(entry.expiresAt);
+    nextBlack[uid] = entry;
+  }
+
+  if (prunedCount === 0) {
+    return { nextConfig: config, prunedCount: 0, earliestNextExpiry };
+  }
+
+  return {
+    nextConfig: {
+      ...config,
+      localBlocklistUids: nextBlack,
+      rules: {
+        ...config.rules,
+        keywords: {
+          ...config.rules.keywords,
+          items: nextKeywords,
+        },
+        domainFilter: {
+          ...config.rules.domainFilter,
+          items: nextDomains,
+        },
+      },
+    },
+    prunedCount,
+    earliestNextExpiry,
   };
 }

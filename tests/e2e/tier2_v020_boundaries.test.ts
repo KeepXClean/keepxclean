@@ -1351,6 +1351,8 @@ describe('Tier 2 (v0.2.0): Boundary, Corner & Negative Cases (M01 – M12)', () 
         for_you: 'strip',
         following: 'bypass',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'collapse',
         search: 'inherit',
       } as const;

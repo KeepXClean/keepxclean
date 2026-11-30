@@ -11,6 +11,7 @@ import {
   getBlockReasonLabels,
   type AccountListEntry,
   type BlockReasonTag,
+  type TimedMutePreset,
 } from '@keepxclean/shared';
 import { formatCount, formatDateTime, useI18n } from '../../i18n';
 import { command } from '../../services/client';
@@ -26,12 +27,18 @@ import {
   Modal,
   Page,
   Panel,
+  perform,
   Pill,
   ReloadXButton,
   SearchBox,
   Tabs,
   usePagination,
 } from '../../ui/components';
+import {
+  computeExpiresAt,
+  ExpiryPill,
+  TimedMuteSelector,
+} from '../../ui/timedMute';
 import { useHashQuery } from '../../ui/useHashQuery';
 import { ImportWizard } from './ImportWizard';
 
@@ -56,6 +63,8 @@ function AccountEditor({
     [name, setName] = useState(''),
     [reason, setReason] = useState(''),
     [tag, setTag] = useState<BlockReasonTag>('other'),
+    [durationPreset, setDurationPreset] =
+      useState<TimedMutePreset>('permanent'),
     [error, setError] = useState(''),
     [pending, setPending] = useState(false);
 
@@ -67,6 +76,8 @@ function AccountEditor({
         type: 'account.resolve',
         query,
       });
+      const expiresAt =
+        list === 'black' ? computeExpiresAt(durationPreset) : undefined;
       const entry = validateAccount({
         uid: resolved.uid,
         screenName: resolved.screenName,
@@ -74,6 +85,7 @@ function AccountEditor({
         avatarUrl: resolved.avatarUrl,
         reason: reason.trim() || undefined,
         ...(list === 'black' ? { tag } : {}),
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
         addedAt: Date.now(),
       });
       await mutate({ type: 'account.save', list, entry });
@@ -135,23 +147,32 @@ function AccountEditor({
           />
         </Field>
         {list === 'black' && (
-          <div>
-            <span className="field-label">
-              {m.accounts.editor.categoryLabel}
-            </span>
-            <div className="reason-options" style={{ marginTop: 0 }}>
-              {Object.entries(reasonLabels).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={tag === k}
-                  onClick={() => setTag(k as BlockReasonTag)}
-                >
-                  {label}
-                </button>
-              ))}
+          <>
+            <div>
+              <span className="field-label">
+                {m.accounts.editor.categoryLabel}
+              </span>
+              <div className="reason-options" style={{ marginTop: 0 }}>
+                {Object.entries(reasonLabels).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={tag === k}
+                    onClick={() => setTag(k as BlockReasonTag)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+            <div>
+              <span className="field-label">{m.common.timedMuteLabel}</span>
+              <TimedMuteSelector
+                value={durationPreset}
+                onChange={setDurationPreset}
+              />
+            </div>
+          </>
         )}
         <div className="detail-grid">
           <Field label={m.accounts.editor.displayNameLabel}>
@@ -465,6 +486,24 @@ export function AccountsPage() {
                             )}
                             {entry.protected && (
                               <Pill>{m.accounts.highFollowerShieldPill}</Pill>
+                            )}
+                            {tab === 'black' && (
+                              <ExpiryPill
+                                expiresAt={entry.expiresAt}
+                                onMakePermanent={() => {
+                                  const {
+                                    expiresAt: _exp,
+                                    count: _count,
+                                    protected: _prot,
+                                    ...restEntry
+                                  } = entry;
+                                  perform({
+                                    type: 'account.save',
+                                    list: 'black',
+                                    entry: restEntry,
+                                  });
+                                }}
+                              />
                             )}
                             {entry.reason && (
                               <span className="small muted">{entry.reason}</span>

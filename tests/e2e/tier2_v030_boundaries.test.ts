@@ -2918,21 +2918,21 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
   // F19: v0.2.0 -> v0.3.0 Migration Idempotency & Security Boundaries (5 Tests)
   // =========================================================================
   describe('F19: Preset Upgrade Migration Boundaries', () => {
-    it('T2-V3-F19-01: Already-migrated presetVersion=3 config with user-customized threshold is NOT overwritten on re-validation', async () => {
+    it('T2-V3-F19-01: Already-migrated CURRENT_PRESET_VERSION config with user-customized threshold is NOT overwritten on re-validation', async () => {
       const { validateConfig } = await requireModule<{
         validateConfig: (raw: unknown) => Shared.FilterConfig;
       }>('apps/extension/src/services/validation.ts', 'extension validation');
 
-      const alreadyV3 = Shared.createDefaultConfig('standard');
-      alreadyV3.presetVersion = 3;
-      alreadyV3.rules.highFrequency.maxDailyTweets = 999;
+      const alreadyCurrent = Shared.createDefaultConfig('standard');
+      alreadyCurrent.presetVersion = Shared.CURRENT_PRESET_VERSION;
+      alreadyCurrent.rules.highFrequency.maxDailyTweets = 999;
 
-      const revalidated = validateConfig(alreadyV3);
-      expect(revalidated.presetVersion).toBe(3);
+      const revalidated = validateConfig(alreadyCurrent);
+      expect(revalidated.presetVersion).toBe(4);
       expect(revalidated.rules.highFrequency.maxDailyTweets).toBe(999);
     });
 
-    it('T2-V3-F19-02: Numeric presetVersion=2 (< CURRENT_PRESET_VERSION=3) triggers upgrade to v0.3.0 preset defaults', async () => {
+    it('T2-V3-F19-02: Numeric presetVersion=2 (< CURRENT_PRESET_VERSION) triggers upgrade to current preset defaults', async () => {
       const { validateConfig } = await requireModule<{
         validateConfig: (raw: unknown) => Shared.FilterConfig;
       }>('apps/extension/src/services/validation.ts', 'extension validation');
@@ -2942,7 +2942,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
         presetVersion: 2,
       };
       const upgraded = validateConfig(v2Cfg);
-      expect(upgraded.presetVersion).toBe(3);
+      expect(upgraded.presetVersion).toBe(4);
       expect(upgraded.rules.highFrequency.maxDailyTweets).toBe(80);
       expect(upgraded.rules.highFrequency.maxTopLevelRepliesPerAuthor).toBe(3);
     });
@@ -3005,7 +3005,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
         const migrated = bgGuard.chromeEnv.localStore[
           Shared.STORAGE_KEYS.CONFIG
         ] as Shared.FilterConfig;
-        expect(migrated.presetVersion).toBe(3);
+        expect(migrated.presetVersion).toBe(4);
         expect(migrated.rules.highFrequency.maxDailyTweets).toBe(150);
         expect(bgGuard.chromeEnv.localStore.kxc_pre_ui_config_backup).toEqual(
           preExistingBackup
@@ -3204,6 +3204,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
     });
 
     it('T2-V3-F21-04: Zero stale 0.1.2 or 0.2.0 version strings across all 7 web release CTA/focalTweet/install/footer fields while sampleData.ts preserves historical v0.2.0 comment', async () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       const sampleSrc = requireFile('apps/web/src/components/HeroSandbox/sampleData.ts');
       expect(sampleSrc).toContain('v0.2.0');
 
@@ -3223,16 +3224,17 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
           dict.footer?.releaseZip,
         ]) {
           const str = String(val ?? '');
-          expect(str).toContain('0.3.0');
+          expect(str).toContain(rootVer);
           expect(str).not.toContain('0.2.0');
           expect(str).not.toContain('0.1.2');
         }
       }
     });
 
-    it('T2-V3-F21-05: apps/web/tests/config.test.ts passes AST positive version assertion check for v0.3.0 with zero stale 0.1.2 hits', () => {
+    it('T2-V3-F21-05: apps/web/tests/config.test.ts passes AST positive version assertion check for CURRENT_VERSION with zero stale 0.1.2 hits', () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       const src = requireFile('apps/web/tests/config.test.ts');
-      expect(src).toContain('v0.3.0');
+      expect(src).toContain(`v${rootVer}`);
       const astRes = validateVersionTestFileNoStale012(src, 'apps/web/tests/config.test.ts');
       expect(astRes.valid).toBe(true);
       expect(astRes.staleHits).toEqual([]);

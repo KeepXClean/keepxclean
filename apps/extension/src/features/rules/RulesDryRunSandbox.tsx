@@ -19,19 +19,25 @@ export type SandboxSceneOption =
   | 'for_you'
   | 'following'
   | 'lists'
+  | 'communities'
+  | 'explore'
   | 'reply'
   | 'search'
   | 'profile'
-  | 'bookmarks';
+  | 'bookmarks'
+  | 'notifications';
 
 const SANDBOX_SCENE_KEYS: readonly SandboxSceneOption[] = [
   'for_you',
   'following',
   'lists',
+  'communities',
+  'explore',
   'reply',
   'search',
   'profile',
   'bookmarks',
+  'notifications',
 ] as const;
 
 const DEFAULT_FOLLOWERS = '120';
@@ -49,6 +55,10 @@ function mapSceneOption(option: SandboxSceneOption): {
       return { scene: 'timeline', timelineFeed: 'following' };
     case 'lists':
       return { scene: 'timeline', timelineFeed: 'lists' };
+    case 'communities':
+      return { scene: 'timeline', timelineFeed: 'communities' };
+    case 'explore':
+      return { scene: 'timeline', timelineFeed: 'explore' };
     case 'reply':
       return { scene: 'reply' };
     case 'search':
@@ -57,6 +67,8 @@ function mapSceneOption(option: SandboxSceneOption): {
       return { scene: 'profile' };
     case 'bookmarks':
       return { scene: 'bookmarks' };
+    case 'notifications':
+      return { scene: 'notifications' };
   }
 }
 
@@ -95,6 +107,7 @@ export function RulesDryRunSandbox({
   const [selfThread, setSelfThread] = useState(false);
   const [ownPost, setOwnPost] = useState(false);
   const [quoteTweet, setQuoteTweet] = useState(false);
+  const [blueVerified, setBlueVerified] = useState(false);
 
   const isDirty =
     sampleText !== '' ||
@@ -110,7 +123,8 @@ export function RulesDryRunSandbox({
     trustedThread ||
     selfThread ||
     ownPost ||
-    quoteTweet;
+    quoteTweet ||
+    blueVerified;
 
   function resetAll() {
     setSampleText('');
@@ -127,6 +141,7 @@ export function RulesDryRunSandbox({
     setSelfThread(false);
     setOwnPost(false);
     setQuoteTweet(false);
+    setBlueVerified(false);
   }
 
   const hasContent =
@@ -155,6 +170,7 @@ export function RulesDryRunSandbox({
       dailyTweetRate: parsedDailyRate,
       statusesCount: Math.max(200, Math.ceil(parsedDailyRate * 60)),
       authorBio: bio,
+      isBlueVerified: blueVerified,
       following,
       followedBy,
       isNestedReply: nestedReply,
@@ -189,6 +205,7 @@ export function RulesDryRunSandbox({
     selfThread,
     ownPost,
     quoteTweet,
+    blueVerified,
     quotedText,
     config,
     snapshot,
@@ -274,6 +291,18 @@ export function RulesDryRunSandbox({
       label: s.toggleQuoteTweet,
       active: quoteTweet,
       onToggle: () => setQuoteTweet((v) => !v),
+    },
+    {
+      id: 'blueVerified',
+      label: s.toggleBlueVerified,
+      active: blueVerified,
+      onToggle: () => {
+        setBlueVerified((prev) => {
+          const next = !prev;
+          if (next && sceneOption === 'for_you') setSceneOption('reply');
+          return next;
+        });
+      },
     },
   ];
 

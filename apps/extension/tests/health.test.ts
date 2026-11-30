@@ -50,17 +50,29 @@ afterEach(() => {
 });
 
 describe('local X GraphQL parse health self-check (F15)', () => {
-  it('matches only the 4 core GraphQL operations and rejects lookalikes and query spoofing', () => {
+  it('matches only the 6 core GraphQL operations and rejects lookalikes and query spoofing', () => {
     expect(CORE_GRAPHQL_OPS).toEqual([
       'HomeTimeline',
       'HomeLatestTimeline',
       'TweetDetail',
       'SearchTimeline',
+      'ListLatestTweetsTimeline',
+      'CommunityTweetsTimeline',
     ]);
     expect(detectCoreGraphqlOp(HOME_URL)).toBe('HomeTimeline');
     expect(detectCoreGraphqlOp(LATEST_URL)).toBe('HomeLatestTimeline');
     expect(detectCoreGraphqlOp(DETAIL_URL)).toBe('TweetDetail');
     expect(detectCoreGraphqlOp(SEARCH_URL)).toBe('SearchTimeline');
+    expect(
+      detectCoreGraphqlOp(
+        'https://x.com/i/api/graphql/xyz/ListLatestTweetsTimeline?variables=%7B%7D'
+      )
+    ).toBe('ListLatestTweetsTimeline');
+    expect(
+      detectCoreGraphqlOp(
+        'https://x.com/i/api/graphql/xyz/CommunityTweetsTimeline?variables=%7B%7D'
+      )
+    ).toBe('CommunityTweetsTimeline');
     expect(
       detectCoreGraphqlOp('https://x.com/i/api/graphql/xyz/hometimeline')
     ).toBe('HomeTimeline');

@@ -16,7 +16,7 @@ export const ja: TranslationDictionary = {
     faq: 'よくある質問',
     privacy: 'プライバシーポリシー',
     github: 'GitHub ソース',
-    downloadCta: 'v0.3.0 を入手',
+    downloadCta: 'v0.4.0 を入手',
     addToChrome: 'Chrome に追加',
     cwsBadge: 'Chrome Web Store 審査中',
     cwsReviewBadge: 'Chrome Web Store 審査中',
@@ -32,8 +32,8 @@ export const ja: TranslationDictionary = {
     headlineHighlight: 'X のタイムラインとリプライ欄を取り戻す',
     subheadline:
       'X の GraphQL レスポンスをブラウザ内で 1ms 未満で決定論的に処理。公式 @grok 保護、同一スレッドのコピペ連投対策、10言語パブリック辞書パック、オフラインルールパック、任意の同期機能を追加権限ゼロで提供します。',
-    ctaDownload: 'GitHub リリース版 (v0.3.0) をダウンロード',
-    ctaPrimary: 'GitHub リリース版 (v0.3.0) をダウンロード',
+    ctaDownload: 'GitHub リリース版 (v0.4.0) をダウンロード',
+    ctaPrimary: 'GitHub リリース版 (v0.4.0) をダウンロード',
     ctaStore: 'Chrome に追加',
     ctaSecondary: 'GitHub でソースを見る',
     ctaGitHub: 'GitHub でソースを見る',
@@ -83,7 +83,7 @@ export const ja: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.3.0 をリリースしました！ローカルファースト・1ms 未満の決定論的エンジンに、公式 @grok 保護、重複リプライ対策、10言語辞書パックを追加権限ゼロで搭載。',
+        'KeepXClean v0.4.0 をリリースしました！ローカルファースト・1ms 未満の決定論的エンジンに、公式 @grok 保護、重複リプライ対策、10言語辞書パックを追加権限ゼロで搭載。',
       time: '2時間前',
       replies: '142',
       reposts: '389',
@@ -230,6 +230,30 @@ export const ja: TranslationDictionary = {
         desc: 'テキストを貼り付けて1ms未満で判定と免除理由をローカル検証。除外ワード設定や履歴の「誤判定の疑い」ワンクリック抽出にも対応します。',
       },
     },
+    v040Highlights: {
+      badge: 'v0.4.0 の新機能',
+      title: '青バッジ・インプレゾンビ対策、Card解析＆期間限定ミュート',
+      blueReplyDefense: {
+        tag: 'インプレゾンビ対策',
+        title: '少フォロワー個人青バッジの定型リプライ・画像反応を抑制',
+        desc: '少フォロワー個人青バッジによる無言メディア反応、定型相槌、日50件超の連投リプライを自動折りたたみ。企業・政府の公式認証や会話ツリーは保護します。',
+      },
+      cardAndScene: {
+        tag: 'Card解析・7シーン制御',
+        title: 'X Card リンク/見出し検査、通知保護＆コミュニティ対応',
+        desc: 'リンクカードの隠れドメインやタイトルを抽出しつつリプライ文字数は水増しせず判定。通知タブの広告のみ除去モード、引用一覧修正、コミュニティ/話題タブ別設定を追加。',
+      },
+      timedMute: {
+        tag: '24時間 · 7日 · 30日',
+        title: 'キーワード・外部ドメイン・アカウントの期間限定ミュート',
+        desc: 'ネタバレ防止や一時的な話題を自動で期限切れ削除。一時ミュートしたアカウントは端末内のみに厳格隔離され、X側やコミュニティ通報へ送信されません。',
+      },
+      inlineExcludeAndSync: {
+        tag: 'その場で除外語・Xミュート',
+        title: '折りたたみバーから直接「+除外語」＆ X連携3モード選択',
+        desc: 'カスタム・共通45ルール・オフラインパックのどれでも折りたたみバーから即座に除外ワードを追加可能。X連携はローカルのみ・Xミュート・Xブロックから選べます。',
+      },
+    },
   },
   architecture: {
     badge: 'ローカルファースト設計',
@@ -288,10 +312,10 @@ export const ja: TranslationDictionary = {
     sectionDesc:
       'リリース ZIP を入手 · 解凍 · Chrome 拡張機能管理画面でデベロッパーモード有効化。',
     copyTooltip: 'chrome://extensions をコピー',
-    readyStatus: 'KeepXClean v0.3.0 · 準備完了',
+    readyStatus: 'KeepXClean v0.4.0 · 準備完了',
     step1Title: 'ステップ 1: 配布パッケージ (.zip) をダウンロード',
     step1Desc:
-      'GitHub Releases から最新の keepxclean-v0.3.0.zip をダウンロードし、任意のフォルダに解凍します。',
+      'GitHub Releases から最新の keepxclean-v0.4.0.zip をダウンロードし、任意のフォルダに解凍します。',
     step1Action: 'リリース版 ZIP を入手',
     step2Title: 'ステップ 2: デベロッパーモードを有効化',
     step2Desc:
@@ -360,7 +384,7 @@ export const ja: TranslationDictionary = {
     install: 'インストールガイド',
     faq: 'よくある質問',
     githubRepo: 'GitHub リポジトリ',
-    releaseZip: '最新リリース v0.3.0 (.zip)',
+    releaseZip: '最新リリース v0.4.0 (.zip)',
     statsApi: 'コミュニティ統計 API',
     issues: '問題報告・Issue',
     privacyPolicy: 'プライバシーポリシー（日英）',

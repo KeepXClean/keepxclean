@@ -415,7 +415,7 @@ describe('Suite 1 — F1 Real-Timestamp Extraction & Out-of-Order SlidingWindowT
 
 describe('Suite 2 — F2 Dual-Track highFrequency Config, Presets & maxTopLevelRepliesPerAuthor', () => {
   it('configures v0.3.0 preset thresholds, dailyAverageEnabled, dailyAverageExemptReplies, and dailyAverageMaxFollowers', () => {
-    expect(CURRENT_PRESET_VERSION).toBe(3);
+    expect(CURRENT_PRESET_VERSION).toBeGreaterThanOrEqual(3);
     expect(PRESET_DEFINITIONS.light.rules.highFrequency).toMatchObject({
       dailyAverageEnabled: true,
       dailyAverageExemptReplies: true,
@@ -439,12 +439,12 @@ describe('Suite 2 — F2 Dual-Track highFrequency Config, Presets & maxTopLevelR
     });
 
     const cfg = createDefaultConfig('standard');
-    expect(cfg.presetVersion).toBe(3);
+    expect(cfg.presetVersion).toBeGreaterThanOrEqual(3);
     expect(cfg.exemptFollowers).toBe(true);
     expect(cfg.sceneModes?.lists).toBe('inherit');
 
     const upgraded = applyPresetToConfig({ ...cfg, presetVersion: 2 }, 'strict');
-    expect(upgraded.presetVersion).toBe(3);
+    expect(upgraded.presetVersion).toBe(CURRENT_PRESET_VERSION);
     expect(upgraded.rules.highFrequency.maxDailyTweets).toBe(80);
     expect(upgraded.rules.highFrequency.maxTopLevelRepliesPerAuthor).toBe(3);
 

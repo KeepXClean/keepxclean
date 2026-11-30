@@ -2981,11 +2981,12 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       expect(qtDry.activeExemptions).toContain('substantive_quote');
     });
 
-    it('T1-V3-F18-04: getDryRunExemptionLabels defines all 19 DryRunExemptionKey labels across all 10 supported locales', () => {
-      const all19Keys: Shared.DryRunExemptionKey[] = [
+    it('T1-V3-F18-04: getDryRunExemptionLabels defines all 20 DryRunExemptionKey labels across all 10 supported locales', () => {
+      const all20Keys: Shared.DryRunExemptionKey[] = [
         'viewer_self',
         'whitelist',
         'bookmarks_scene',
+        'notifications_scene',
         'scene_bypass',
         'followed_author',
         'follower_reply',
@@ -3005,8 +3006,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       ];
       for (const locale of Shared.SUPPORTED_LOCALES) {
         const labels = Shared.getDryRunExemptionLabels(locale);
-        expect(Object.keys(labels).sort()).toEqual([...all19Keys].sort());
-        for (const k of all19Keys) {
+        expect(Object.keys(labels).sort()).toEqual([...all20Keys].sort());
+        for (const k of all20Keys) {
           expect(labels[k].trim().length).toBeGreaterThan(0);
         }
       }
@@ -3074,11 +3075,11 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
   // F19: v0.2.0 -> v0.3.0 Preset Upgrade Migration (6 Tests)
   // =========================================================================
   describe('F19: v0.2.0 -> v0.3.0 Preset Upgrade Migration', () => {
-    it('T1-V3-F19-01: createDefaultConfig and applyPresetToConfig stamp presetVersion=3, exemptFollowers=true, and sceneModes.lists="inherit"', () => {
+    it('T1-V3-F19-01: createDefaultConfig and applyPresetToConfig stamp CURRENT_PRESET_VERSION, exemptFollowers=true, and sceneModes.lists="inherit"', () => {
       for (const preset of ['light', 'standard', 'strict'] as const) {
         const cfg = Shared.createDefaultConfig(preset);
         expect(cfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
-        expect(cfg.presetVersion).toBe(3);
+        expect(cfg.presetVersion).toBe(4);
         expect(cfg.exemptFollowers).toBe(true);
         expect(cfg.sceneModes?.lists).toBe('inherit');
       }
@@ -3086,12 +3087,12 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       const base = Shared.createDefaultConfig('standard');
       base.presetVersion = undefined;
       const applied = Shared.applyPresetToConfig(base, 'strict');
-      expect(applied.presetVersion).toBe(3);
+      expect(applied.presetVersion).toBe(4);
       expect(applied.rules.highFrequency.maxDailyTweets).toBe(80);
       expect(applied.sceneModes?.lists).toBe('inherit');
     });
 
-    it('T1-V3-F19-02: validateConfig auto-upgrades pre-v0.3.0 light, standard, and strict configs to v0.3.0 anti-false-positive thresholds', async () => {
+    it('T1-V3-F19-02: validateConfig auto-upgrades pre-v0.3.0 light, standard, and strict configs to v0.3.0+ anti-false-positive thresholds', async () => {
       const { validateConfig } = await requireModule<{
         validateConfig: (raw: unknown) => Shared.FilterConfig;
       }>('apps/extension/src/services/validation.ts', 'extension validation');
@@ -3105,7 +3106,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       for (const preset of ['light', 'standard', 'strict'] as const) {
         const legacy = createLegacyV020ConfigFixture(preset);
         const migrated = validateConfig(legacy);
-        expect(migrated.presetVersion).toBe(3);
+        expect(migrated.presetVersion).toBe(4);
         expect(migrated.preset).toBe(preset);
         expect(migrated.rules.highFrequency.maxDailyTweets).toBe(
           expectedByPreset[preset].maxDailyTweets
@@ -3146,6 +3147,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         for_you: 'strip',
         following: 'bypass',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });
@@ -3156,7 +3159,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       expect(migrated.onboardingDismissed).toBe(true);
     });
 
-    it('T1-V3-F19-04: Pre-v0.3.0 custom preset config preserves user custom rule thresholds untouched while stamping presetVersion=3', async () => {
+    it('T1-V3-F19-04: Pre-v0.3.0 custom preset config preserves user custom rule thresholds untouched while stamping CURRENT_PRESET_VERSION', async () => {
       const { validateConfig } = await requireModule<{
         validateConfig: (raw: unknown) => Shared.FilterConfig;
       }>('apps/extension/src/services/validation.ts', 'extension validation');
@@ -3165,7 +3168,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       const migrated = validateConfig(legacyCustom);
 
       expect(migrated.preset).toBe('custom');
-      expect(migrated.presetVersion).toBe(3);
+      expect(migrated.presetVersion).toBe(4);
       expect(migrated.rules.highFrequency.maxDailyTweets).toBe(37);
       expect(migrated.rules.highFrequency.slidingWindowMaxTweets).toBe(5);
       expect(migrated.rules.replySpam.minWeightedLength).toBe(7);
@@ -3173,7 +3176,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       expect(migrated.rules.highFrequency.dailyAverageExemptReplies).toBe(true);
     });
 
-    it('T1-V3-F19-05: initializeStorage backs up raw v0.2.0 config to kxc_pre_ui_config_backup and persists migrated v0.3.0 config', async () => {
+    it('T1-V3-F19-05: initializeStorage backs up raw v0.2.0 config to kxc_pre_ui_config_backup and persists migrated config', async () => {
       const legacyStandard = createLegacyV020ConfigFixture('standard');
       const bg = await bootBackgroundHarness({
         local: {
@@ -3187,7 +3190,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         const persisted = bg.chromeEnv.localStore[
           Shared.STORAGE_KEYS.CONFIG
         ] as Shared.FilterConfig;
-        expect(persisted.presetVersion).toBe(3);
+        expect(persisted.presetVersion).toBe(4);
         expect(persisted.rules.highFrequency.maxDailyTweets).toBe(150);
         expect(persisted.whitelistUids['8800222']).toBeDefined();
 
@@ -3218,7 +3221,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         expect(syncRes.ok).toBe(true);
 
         const { config: synced } = reconstructCloudSyncPayload(bg.chromeEnv.syncStore);
-        expect(synced.presetVersion).toBe(3);
+        expect(synced.presetVersion).toBe(4);
         expect(synced.exemptFollowers).toBe(false);
         expect(synced.sceneModes?.lists).toBe('inherit');
         expect(synced.whitelistUids).toBeUndefined();
@@ -3339,8 +3342,9 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
   // =========================================================================
   // F21: keepxclean.com (apps/web) 10-Locale Sync & Local 0.3.0 Alignment (5 Tests)
   // =========================================================================
-  describe('F21: keepxclean.com 10-Locale Sync & Local 0.3.0 Alignment', () => {
-    it('T1-V3-F21-01: All 5 workspace package.json manifests declare 0.3.0 and apps/web/src/config.ts exports CURRENT_VERSION === "v0.3.0"', async () => {
+  describe('F21: keepxclean.com 10-Locale Sync & Local Version Alignment', () => {
+    it('T1-V3-F21-01: All 5 workspace package.json manifests align and apps/web/src/config.ts exports matching CURRENT_VERSION', async () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       for (const rel of [
         'package.json',
         'packages/shared/package.json',
@@ -3349,17 +3353,18 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         'apps/web/package.json',
       ]) {
         const pkg = JSON.parse(requireFile(rel)) as { version?: string };
-        expect({ rel, version: pkg.version }).toEqual({ rel, version: '0.3.0' });
+        expect({ rel, version: pkg.version }).toEqual({ rel, version: rootVer });
       }
 
       const webCfg = await requireModule<{ CURRENT_VERSION?: string }>(
         'apps/web/src/config.ts',
         'web config'
       );
-      expect(webCfg.CURRENT_VERSION).toBe('v0.3.0');
+      expect(webCfg.CURRENT_VERSION).toBe(`v${rootVer}`);
     });
 
-    it('T1-V3-F21-02: All 10 apps/web/src/locales/*.ts dictionaries have 100% key parity and show 0.3.0 across all 7 release CTA/version fields', async () => {
+    it('T1-V3-F21-02: All 10 apps/web/src/locales/*.ts dictionaries have 100% key parity and show current release version across all 7 release CTA/version fields', async () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       const webLocales = await requireModule<{
         getDictionary: (loc: string) => Record<string, any>;
       }>('apps/web/src/locales/index.ts', 'web locales');
@@ -3379,7 +3384,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
           dict.install?.step1Desc,
           dict.footer?.releaseZip,
         ]) {
-          expect(String(val ?? '')).toContain('0.3.0');
+          expect(String(val ?? '')).toContain(rootVer);
         }
       }
     });
@@ -3410,7 +3415,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       ).toBe(true);
     });
 
-    it('T1-V3-F21-04: HeroSandbox, ArchitectureFlow, and FaqAccordion reflect v0.3.0 while preserving 10/7/3 replies, 2/5/7/1 sandbox counts, and CWS ID', async () => {
+    it('T1-V3-F21-04: HeroSandbox, ArchitectureFlow, and FaqAccordion reflect CURRENT_VERSION while preserving 10/7/3 replies, 2/5/7/1 sandbox counts, and CWS ID', async () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       const { getSandboxData } = await requireModule<{ getSandboxData: (loc: string) => any }>(
         'apps/web/src/components/HeroSandbox/sampleData.ts',
         'HeroSandbox sampleData'
@@ -3423,7 +3429,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       }>('apps/web/src/locales/index.ts', 'web locales');
 
       const enSandbox = getSandboxData('en');
-      expect(enSandbox.originalPost.content).toContain('v0.3.0');
+      expect(enSandbox.originalPost.content).toContain(`v${rootVer}`);
       expect(enSandbox.replies).toHaveLength(10);
       const noisy = enSandbox.replies.filter((r: any) => Boolean(r.filterReason));
       const clean = enSandbox.replies.filter((r: any) => !r.filterReason);
@@ -3480,13 +3486,15 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       expect(JSON.stringify(faqItems[2])).toContain(CWS_EXTENSION_ID);
     });
 
-    it('T1-V3-F21-05: CHANGELOG.md contains ## [0.3.0] section and Chrome Web Store SUBMISSION_GUIDE.md aligns to 0.3.0', () => {
+    it('T1-V3-F21-05: CHANGELOG.md contains current and historical release sections and Chrome Web Store SUBMISSION_GUIDE.md aligns to current version', () => {
+      const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
       const changelog = requireFile('CHANGELOG.md');
+      expect(changelog).toContain(`## [${rootVer}]`);
       expect(changelog).toMatch(/^##\s*\[0\.3\.0\]/m);
       expect(changelog).toMatch(/^##\s*\[0\.2\.0\]/m);
 
       const cwsGuide = requireFile('release/chrome-web-store/SUBMISSION_GUIDE.md');
-      expect(cwsGuide).toContain('0.3.0');
+      expect(cwsGuide).toContain(rootVer);
     });
   });
 

@@ -1019,7 +1019,9 @@ describe('real local Wrangler D1 migration 0004 + push + list round-trip', () =>
                 pattern: 'updated-ja-pattern',
                 isRegex: false,
                 scopes: ['bio'],
+                excludeWords: ['safe-bio-phrase', 'Safe-Bio-Phrase'],
                 langGroup: 'ja',
+                packCategory: 'cliche',
                 note: 'updated note',
                 enabled: true,
               },
@@ -1044,6 +1046,32 @@ describe('real local Wrangler D1 migration 0004 + push + list round-trip', () =>
         );
         expect(push2.exitCode, push2Err.join('\n')).toBe(0);
         expect(push2Out.join('\n')).toContain('Synced 1 cloud keyword rule(s)');
+
+        const rawSelectV040 = spawnSync(
+          process.execPath,
+          [
+            wranglerBin,
+            'd1',
+            'execute',
+            DATABASE_NAME,
+            '--local',
+            '--config',
+            DEFAULT_WRANGLER_CONFIG,
+            '--persist-to',
+            persistDir,
+            '--yes',
+            '--json',
+            '--command',
+            "SELECT exclude_words, pack_category FROM cloud_keywords WHERE id = 'hotfix-ja-tricky';",
+          ],
+          { cwd: SERVER_DIR, encoding: 'utf8', shell: false }
+        );
+        expect(rawSelectV040.status, rawSelectV040.stderr).toBe(0);
+        const [v040Row] = parseWranglerD1Json(rawSelectV040.stdout);
+        expect(v040Row).toMatchObject({
+          exclude_words: JSON.stringify(['safe-bio-phrase']),
+          pack_category: 'cliche',
+        });
 
         const list2Out: string[] = [];
         const list2 = await runCli(

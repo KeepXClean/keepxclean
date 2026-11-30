@@ -9,6 +9,7 @@ import {
   Share2,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   MAX_RULE_PACK_BYTES,
@@ -879,6 +880,39 @@ export function PacksTab({
                                     )}
                                   </Pill>
                                 )}
+                                {(
+                                  pack.keywordExcludeWords?.[k.id] ?? []
+                                ).map((word) => (
+                                  <Pill
+                                    key={word}
+                                    kind="neutral"
+                                    data-kxc-user-exclude-chip={word}
+                                    title={m.keywords.excludeWordsTooltip(word)}
+                                  >
+                                    <span>-{word}</span>
+                                    <button
+                                      type="button"
+                                      className="collapse-btn"
+                                      style={{ padding: '0 2px' }}
+                                      aria-label={m.keywords.removeExcludeWordAria(
+                                        word
+                                      )}
+                                      onClick={() =>
+                                        perform({
+                                          type: 'target.removeExclude',
+                                          target: {
+                                            kind: 'pack_item',
+                                            id: k.id,
+                                            packId: pack.id,
+                                          },
+                                          word,
+                                        })
+                                      }
+                                    >
+                                      <X size={11} />
+                                    </button>
+                                  </Pill>
+                                ))}
                                 {k.note && (
                                   <span className="small muted ellipsis">
                                     {k.note}

@@ -2094,6 +2094,8 @@ describe('Tier 3 (v0.2.0): Pairwise Cross-Feature Combinations (30 Tests)', () =
         for_you: 'strip',
         following: 'bypass',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });

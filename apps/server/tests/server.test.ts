@@ -2171,4 +2171,45 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       await fetchFreshSnapshot();
     }
   });
+
+  it('compiles v0.4.0 exclude_words and pack_category from D1 cloud_keywords into snapshot and merges built-in excludeWords', async () => {
+    try {
+      await db.batch([
+        db.prepare(
+          `INSERT OR REPLACE INTO cloud_keywords
+           (id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, updated_at, lang_group, exclude_words, pack_category)
+           VALUES ('cloud-cliche-trivia-1', '(冷知识)', 1, '["text"]', 0, 20000, 'builtin override', 1, 1700000000000, 'zh', '["国家地理冷知识"]', 'cliche')`
+        ),
+        db.prepare(
+          `INSERT OR REPLACE INTO cloud_keywords
+           (id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, updated_at, lang_group, exclude_words, pack_category)
+           VALUES ('hotfix-v040-cliche', '(逆天套话测试)', 1, '["text"]', 0, 20000, 'dynamic cliche rule', 1, 1700000000000, 'zh', '["正当引用逆天套话测试"]', 'cliche')`
+        ),
+      ]);
+
+      const snap = await fetchFreshSnapshot();
+      const builtinRule = snap.cloudKeywords.find(
+        (k) => k.id === 'cloud-cliche-trivia-1'
+      );
+      expect(builtinRule?.excludeWords).toContain('国家地理冷知识');
+      expect(builtinRule?.packCategory).toBe('cliche');
+
+      const dynamicRule = snap.cloudKeywords.find(
+        (k) => k.id === 'hotfix-v040-cliche'
+      );
+      expect(dynamicRule).toMatchObject({
+        id: 'hotfix-v040-cliche',
+        langGroup: 'zh',
+        packCategory: 'cliche',
+        excludeWords: ['正当引用逆天套话测试'],
+      });
+    } finally {
+      await db
+        .prepare(
+          "DELETE FROM cloud_keywords WHERE id IN ('cloud-cliche-trivia-1', 'hotfix-v040-cliche')"
+        )
+        .run();
+      await fetchFreshSnapshot();
+    }
+  });
 });

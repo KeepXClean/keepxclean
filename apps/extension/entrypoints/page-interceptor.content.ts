@@ -163,6 +163,7 @@ export default defineContentScript({
         enableCloudKeywords: config.enableCloudKeywords,
         enabledCloudLangGroups: config.enabledCloudLangGroups,
         disabledCloudKeywordIds: config.disabledCloudKeywordIds,
+        cloudKeywordExcludeWords: config.cloudKeywordExcludeWords,
         rules: config.rules,
         installedPacks: config.installedPacks,
         snapshotCounts: snapshot.counts,
@@ -623,6 +624,7 @@ export default defineContentScript({
         ![
           'GET_VIEWER',
           'NATIVE_BLOCK_USER',
+          'NATIVE_MUTE_USER',
           'FETCH_EXISTING_BLOCKS',
           'RESOLVE_USER_HANDLE',
         ].includes(command)
@@ -677,7 +679,7 @@ export default defineContentScript({
         return;
       }
       if (
-        command === 'NATIVE_BLOCK_USER' &&
+        (command === 'NATIVE_BLOCK_USER' || command === 'NATIVE_MUTE_USER') &&
         (!/^\d{1,25}$/.test(targetUid ?? '') || !expectedViewer)
       ) {
         reply({ ok: false, error: bm.unconfirmedTarget, code: 'UNCONFIRMED' });
@@ -746,18 +748,22 @@ export default defineContentScript({
           return;
         }
         const isBlock = command === 'NATIVE_BLOCK_USER';
+        const isMute = command === 'NATIVE_MUTE_USER';
+        const isWriteUserAction = isBlock || isMute;
         const path = isBlock
           ? '/i/api/1.1/blocks/create.json'
-          : `/i/api/1.1/blocks/ids.json?stringify_ids=true&count=5000&cursor=${encodeURIComponent(cursor ?? '-1')}`;
+          : isMute
+            ? '/i/api/1.1/mutes/users/create.json'
+            : `/i/api/1.1/blocks/ids.json?stringify_ids=true&count=5000&cursor=${encodeURIComponent(cursor ?? '-1')}`;
         const response = await origFetch.call(
           window,
           `${location.origin}${path}`,
           {
-            method: isBlock ? 'POST' : 'GET',
+            method: isWriteUserAction ? 'POST' : 'GET',
             headers,
             credentials: 'include',
             signal: controller.signal,
-            ...(isBlock
+            ...(isWriteUserAction
               ? { body: `user_id=${encodeURIComponent(targetUid)}` }
               : {}),
           }
@@ -779,6 +785,17 @@ export default defineContentScript({
             reply({
               ok: false,
               error: bm.blockUnconfirmed,
+              code: 'UNCONFIRMED',
+            });
+            return;
+          }
+          reply({ ok: true, viewerUid });
+        } else if (isMute) {
+          const returnedUid = String(data?.id_str ?? data?.id ?? '');
+          if (returnedUid !== targetUid || data?.muting !== true) {
+            reply({
+              ok: false,
+              error: bm.muteUnconfirmed,
               code: 'UNCONFIRMED',
             });
             return;

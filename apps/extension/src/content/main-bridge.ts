@@ -433,6 +433,7 @@ export function createMainBridge() {
       ![
         'GET_VIEWER',
         'NATIVE_BLOCK_USER',
+        'NATIVE_MUTE_USER',
         'FETCH_EXISTING_BLOCKS',
         'RESOLVE_USER_HANDLE',
       ].includes(message.action)

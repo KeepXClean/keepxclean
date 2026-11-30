@@ -122,6 +122,8 @@ describe('configuration contracts', () => {
       for_you: 'inherit',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -651,6 +653,8 @@ describe('configuration contracts', () => {
       for_you: 'inherit',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });
@@ -687,6 +691,8 @@ describe('configuration contracts', () => {
       for_you: 'strip',
       following: 'bypass',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     });

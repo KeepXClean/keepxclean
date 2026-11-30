@@ -3,6 +3,8 @@ export const CORE_GRAPHQL_OPS = [
   'HomeLatestTimeline',
   'TweetDetail',
   'SearchTimeline',
+  'ListLatestTweetsTimeline',
+  'CommunityTweetsTimeline',
 ] as const;
 
 export type CoreGraphqlOp = (typeof CORE_GRAPHQL_OPS)[number];
@@ -45,7 +47,7 @@ const CORE_OP_BY_LOWER = new Map<string, CoreGraphqlOp>(
 );
 
 const CORE_GRAPHQL_PATH_RE =
-  /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline|TweetDetail|SearchTimeline)\/?$/i;
+  /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline|TweetDetail|SearchTimeline|ListLatestTweetsTimeline|CommunityTweetsTimeline)\/?$/i;
 
 const SAFE_KEY_SEGMENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,49}$/;
 const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -340,6 +342,66 @@ export function normalizeParseHealth(raw: unknown): ParseHealthState {
   };
 }
 
+const CURATED_EMPTY_SAFE_OPS = new Set<CoreGraphqlOp>([
+  'ListLatestTweetsTimeline',
+  'CommunityTweetsTimeline',
+]);
+
+function isCursorEntryId(entryId: unknown): boolean {
+  return typeof entryId === 'string' && /^cursor[-_]/i.test(entryId);
+}
+
+function isLegitimatelyEmptyCuratedTimeline(payload: unknown): boolean {
+  if (!isPlainObject(payload)) return false;
+  let foundInstructions = false;
+  let budget = 200;
+
+  const inspectNode = (node: unknown, depth: number): boolean => {
+    if (budget-- <= 0 || depth > 8 || !isPlainObject(node)) return true;
+    const instProp = readOwnData(node, 'instructions');
+    if (!instProp.ok) return false;
+    if (Array.isArray(instProp.value)) {
+      if (!hasOnlyOwnDataProps(instProp.value)) return false;
+      foundInstructions = true;
+      for (const inst of instProp.value) {
+        if (!isPlainObject(inst)) continue;
+        const entriesProp = readOwnData(inst, 'entries');
+        if (!entriesProp.ok) return false;
+        if (Array.isArray(entriesProp.value)) {
+          if (!hasOnlyOwnDataProps(entriesProp.value)) return false;
+          for (const entry of entriesProp.value) {
+            if (!isPlainObject(entry)) return false;
+            const idProp = readOwnData(entry, 'entryId');
+            if (!idProp.ok || !isCursorEntryId(idProp.value)) {
+              return false;
+            }
+          }
+        }
+        const moduleItemsProp = readOwnData(inst, 'moduleItems');
+        if (!moduleItemsProp.ok) return false;
+        if (
+          Array.isArray(moduleItemsProp.value) &&
+          moduleItemsProp.value.length > 0
+        ) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (const key of Object.keys(node)) {
+      if (PROTO_KEYS.has(key)) return false;
+      const childProp = readOwnData(node, key);
+      if (!childProp.ok) return false;
+      if (isPlainObject(childProp.value)) {
+        if (!inspectNode(childProp.value, depth + 1)) return false;
+      }
+    }
+    return true;
+  };
+
+  return inspectNode(payload, 0) && foundInstructions;
+}
+
 export class ParseHealthTracker {
   private status: ParseHealthStatus = 'ok';
   private consecutiveZeroCount = 0;
@@ -430,6 +492,12 @@ export class ParseHealthTracker {
     if (
       !errorsProp.ok ||
       (Array.isArray(errorsProp.value) && errorsProp.value.length > 0)
+    ) {
+      return null;
+    }
+    if (
+      CURATED_EMPTY_SAFE_OPS.has(op) &&
+      isLegitimatelyEmptyCuratedTimeline(dataProp.value)
     ) {
       return null;
     }

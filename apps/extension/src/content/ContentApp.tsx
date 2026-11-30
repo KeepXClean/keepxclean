@@ -6,12 +6,15 @@ import {
   Download,
   UserRoundCheck,
 } from 'lucide-react';
-import type {
-  ExtractedAuthor,
-  FilterConfig,
-  InterceptionDecision,
-  MatchedTarget,
-  TriggeredRuleId,
+import {
+  inferObjectiveBlockTag,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  type BlockReasonTag,
+  type ExtractedAuthor,
+  type FilterConfig,
+  type InterceptionDecision,
+  type MatchedTarget,
+  type TriggeredRuleId,
 } from '@keepxclean/shared';
 import { formatCount, useI18n, type ExtensionMessages } from '../i18n';
 import { openOptions } from '../services/client';
@@ -185,7 +188,35 @@ export function isDisableableMatchedTarget(
   return false;
 }
 
-function block(author: ExtractedAuthor) {
+export function isExcludableMatchedTarget(
+  target?: MatchedTarget,
+  config?: FilterConfig
+): target is MatchedTarget {
+  if (
+    !target ||
+    typeof target !== 'object' ||
+    typeof target.id !== 'string' ||
+    !target.id.trim()
+  ) {
+    return false;
+  }
+  if (target.kind === 'keyword' || target.kind === 'cloud_keyword') {
+    return true;
+  }
+  if (target.kind === 'pack_item') {
+    if (typeof target.packId !== 'string' || !target.packId.trim()) {
+      return false;
+    }
+    if (!config?.installedPacks) {
+      return true;
+    }
+    const pack = config.installedPacks.find((p) => p.id === target.packId);
+    return Boolean(pack?.keywords?.some((k) => k.id === target.id));
+  }
+  return false;
+}
+
+function block(author: ExtractedAuthor, tag: BlockReasonTag = 'other') {
   perform({
     type: 'block.start',
     entry: {
@@ -193,7 +224,7 @@ function block(author: ExtractedAuthor) {
       screenName: author.screenName,
       name: author.name,
       avatarUrl: author.avatarUrl,
-      tag: 'other',
+      tag,
       addedAt: Date.now(),
     },
     followers: author.followersCount,
@@ -229,6 +260,16 @@ function hasOwnUid(
       uid &&
       NUMERIC_UID_RE.test(uid) &&
       Object.prototype.hasOwnProperty.call(map, uid)
+  );
+}
+function hasActiveBlockUid(
+  map: FilterConfig['localBlocklistUids'] | undefined,
+  uid: string | undefined
+): boolean {
+  if (!hasOwnUid(map, uid)) return false;
+  const entry = map![uid!];
+  return Boolean(
+    entry && (entry.expiresAt === undefined || entry.expiresAt > Date.now())
   );
 }
 function resolveActionTarget(
@@ -298,13 +339,18 @@ function Inline({
   item,
   open,
   onDisableTarget,
+  onAddExcludeTarget,
 }: {
   item: InlineItem;
   open: () => void;
   onDisableTarget: (target: MatchedTarget) => void;
+  onAddExcludeTarget: (target: MatchedTarget, word: string) => Promise<boolean>;
 }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const [addingExclude, setAddingExclude] = useState(false);
+  const [excludeDraft, setExcludeDraft] = useState('');
+  const [savingExclude, setSavingExclude] = useState(false);
   if (item.kind === 'nav')
     return (
       <button
@@ -352,8 +398,17 @@ function Inline({
           : undefined;
     const canManageTarget = Boolean(target && UID.test(target.restId));
     const isTargetBlocked = Boolean(
-      canManageTarget && data?.config.localBlocklistUids[target!.restId]
+      canManageTarget && hasActiveBlockUid(data?.config.localBlocklistUids, target!.restId)
     );
+    const ruleId = item.decision?.ruleId;
+    const objectiveTag = inferObjectiveBlockTag(
+      item.decision,
+      data?.snapshot,
+      data?.config
+    );
+    const canExcludeKeyword =
+      ruleId !== 'promoted_ad' &&
+      isExcludableMatchedTarget(item.decision?.matchedTarget, data?.config);
     const handle = item.author?.screenName || item.tweet?.author.screenName;
     const displayLabel =
       relationLabel && handle && target?.screenName
@@ -361,7 +416,6 @@ function Inline({
         : handle
           ? `@${handle}`
           : m.content.collapsedFallback;
-    const ruleId = item.decision?.ruleId;
 
     if (!item.expanded) {
       return (
@@ -431,6 +485,18 @@ function Inline({
                 {m.content.adjustRuleBtn}
               </button>
             )}
+            {canExcludeKeyword && (
+              <button
+                type="button"
+                className="collapse-btn"
+                data-kxc-action="add-exclude"
+                aria-expanded={addingExclude}
+                title={m.content.addExcludeTitle}
+                onClick={() => setAddingExclude((prev) => !prev)}
+              >
+                {m.content.addExcludeBtn}
+              </button>
+            )}
             {ruleId !== 'promoted_ad' &&
               isDisableableMatchedTarget(item.decision?.matchedTarget) && (
               <button
@@ -473,7 +539,7 @@ function Inline({
                     className="collapse-btn danger"
                     aria-label={m.content.blockTargetAria(target!.screenName)}
                     title={m.content.blockTargetTitle(target!.screenName)}
-                    onClick={() => block(target!)}
+                    onClick={() => block(target!, objectiveTag)}
                   >
                     {isSecondaryTarget
                       ? m.content.blockTargetSecondary(target!.screenName)
@@ -483,13 +549,71 @@ function Inline({
               ))}
           </div>
         </div>
+        {canExcludeKeyword && addingExclude && (
+          <form
+            className="collapse-exclude-form"
+            data-kxc-exclude-inline-form="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = excludeDraft.trim();
+              if (!trimmed || savingExclude || !item.decision?.matchedTarget) {
+                return;
+              }
+              setSavingExclude(true);
+              void onAddExcludeTarget(item.decision.matchedTarget, trimmed)
+                .then((ok) => {
+                  if (ok) {
+                    setExcludeDraft('');
+                    setAddingExclude(false);
+                  }
+                })
+                .finally(() => setSavingExclude(false));
+            }}
+          >
+            <input
+              autoFocus
+              className="collapse-exclude-input"
+              data-kxc-exclude-inline-input="true"
+              aria-label={m.content.excludeInputPlaceholder}
+              placeholder={m.content.excludeInputPlaceholder}
+              maxLength={MAX_KEYWORD_EXCLUDE_WORD_LENGTH}
+              value={excludeDraft}
+              onChange={(e) => setExcludeDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setAddingExclude(false);
+                  setExcludeDraft('');
+                }
+              }}
+            />
+            <button
+              type="submit"
+              className="collapse-btn primary-inline"
+              data-kxc-exclude-inline-submit="true"
+              disabled={savingExclude || !excludeDraft.trim()}
+            >
+              {m.content.saveExcludeBtn}
+            </button>
+            <button
+              type="button"
+              className="collapse-btn"
+              onClick={() => {
+                setAddingExclude(false);
+                setExcludeDraft('');
+              }}
+            >
+              {m.common.cancel}
+            </button>
+          </form>
+        )}
       </div>
     );
   }
   if (item.kind === 'profile' && item.author) {
     const author = item.author;
     const whitelisted = hasOwnUid(data?.config.whitelistUids, author.restId);
-    const localBlocked = hasOwnUid(
+    const localBlocked = hasActiveBlockUid(
       data?.config.localBlocklistUids,
       author.restId
     );
@@ -499,6 +623,12 @@ function Inline({
     const crowdCount =
       crowdEntry && crowdEntry.t !== 'other' ? crowdEntry.c : 0;
     const badges = item.badges ?? [];
+    const profilePreFillTag: BlockReasonTag =
+      crowdEntry && crowdEntry.c > 0 && crowdEntry.t && crowdEntry.t !== 'other'
+        ? crowdEntry.t
+        : badges.length > 0
+          ? 'spam'
+          : 'other';
     const hasCrowdBadge = Boolean(item.hasCrowdBadge);
     const createdHint = author.createdAt
       ? m.content.createdHint(
@@ -581,7 +711,7 @@ function Inline({
                 variant="ghost sm"
                 className="profile-block-btn"
                 aria-label={m.content.cleanThisAccountAria}
-                onClick={() => block(author)}
+                onClick={() => block(author, profilePreFillTag)}
               >
                 <Ban size={13} />
                 {m.content.blockBtn}
@@ -642,6 +772,28 @@ export function ContentApp({ controller }: { controller: DomController }) {
     }
   }
 
+  async function handleAddExcludeTarget(
+    target: MatchedTarget,
+    word: string
+  ): Promise<boolean> {
+    try {
+      await mutate({ type: 'target.addExclude', target, word });
+      setInlineNotice({
+        id: Date.now(),
+        kind: 'success',
+        text: m.content.excludeAddedToast(word),
+      });
+      return true;
+    } catch {
+      setInlineNotice({
+        id: Date.now(),
+        kind: 'error',
+        text: m.content.excludeAddFailedToast,
+      });
+      return false;
+    }
+  }
+
   return (
     <>
       <div
@@ -655,6 +807,7 @@ export function ContentApp({ controller }: { controller: DomController }) {
               item={item}
               open={() => setDrawer(true)}
               onDisableTarget={(target) => void handleDisableTarget(target)}
+              onAddExcludeTarget={handleAddExcludeTarget}
             />,
             item.container,
             item.id

@@ -1244,7 +1244,7 @@ describe('Tier 3: KeepXClean v0.3.0 Pairwise & 3-Way Cross-Feature Interactions'
     }
 
     const { config: syncedCfg } = reconstructCloudSyncPayload(exportedSyncStore);
-    expect(syncedCfg.presetVersion).toBe(3);
+    expect(syncedCfg.presetVersion).toBe(4);
     expect(syncedCfg.exemptFollowers).toBe(false);
     expect(syncedCfg.sceneModes?.lists).toBe('collapse');
     expect(syncedCfg.rules?.keywords?.items?.[0]?.excludeWords).toEqual([
@@ -1667,14 +1667,15 @@ describe('Tier 3: KeepXClean v0.3.0 Pairwise & 3-Way Cross-Feature Interactions'
       isTweetIntercepted: (tweet: any, state: any) => boolean;
     }>('apps/web/src/components/HeroSandbox/types.ts', 'HeroSandbox types');
 
-    expect(webCfg.CURRENT_VERSION).toBe('v0.3.0');
+    const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
+    expect(webCfg.CURRENT_VERSION).toBe(`v${rootVer}`);
     const enKeys = collectRecursiveKeys(webLocales.getDictionary('en'));
     for (const loc of Shared.SUPPORTED_LOCALES) {
       expect(collectRecursiveKeys(webLocales.getDictionary(loc))).toEqual(enKeys);
     }
 
     const sandbox = getSandboxData('zh-CN');
-    expect(sandbox.originalPost.content).toContain('v0.3.0');
+    expect(sandbox.originalPost.content).toContain(`v${rootVer}`);
     const grokReply = sandbox.replies.find(
       (r: any) => r.author.handle.toLowerCase().replace(/^@/, '') === 'grok'
     );
@@ -1693,7 +1694,8 @@ describe('Tier 3: KeepXClean v0.3.0 Pairwise & 3-Way Cross-Feature Interactions'
     ).toBe(false);
   });
 
-  it('T3-V3-28: F21 × F22 — Cross-repo v0.3.0 alignment across 5 package.json files, CHANGELOG.md, CWS _locales, wxt.config.ts & brand assets', () => {
+  it('T3-V3-28: F21 × F22 — Cross-repo version alignment across 5 package.json files, CHANGELOG.md, CWS _locales, wxt.config.ts & brand assets', () => {
+    const rootVer = (JSON.parse(requireFile('package.json')) as { version: string }).version;
     for (const rel of [
       'package.json',
       'packages/shared/package.json',
@@ -1701,9 +1703,9 @@ describe('Tier 3: KeepXClean v0.3.0 Pairwise & 3-Way Cross-Feature Interactions'
       'apps/server/package.json',
       'apps/web/package.json',
     ]) {
-      expect((JSON.parse(requireFile(rel)) as { version: string }).version).toBe('0.3.0');
+      expect((JSON.parse(requireFile(rel)) as { version: string }).version).toBe(rootVer);
     }
-    expect(requireFile('CHANGELOG.md')).toMatch(/^##\s*\[0\.3\.0\]/m);
+    expect(requireFile('CHANGELOG.md')).toContain(`## [${rootVer}]`);
 
     const logoVal = validateBrandLogoSvg(requireFile('apps/web/public/logo.svg'));
     expect(logoVal.valid).toBe(true);

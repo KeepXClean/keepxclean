@@ -1406,7 +1406,7 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       await clickEl(container.querySelector('.scene-modes-toggle'));
       await flushUi();
       const sceneRows = container.querySelectorAll('[data-scene-mode-row]');
-      expect(sceneRows).toHaveLength(5);
+      expect(sceneRows).toHaveLength(7);
 
       const forYouRow = container.querySelector(
         '[data-scene-mode-row="for_you"]'
@@ -1436,6 +1436,8 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
         for_you: 'inherit',
         following: 'inherit',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });

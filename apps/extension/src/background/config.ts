@@ -2,6 +2,8 @@ import {
   applyPresetToConfig,
   createDefaultConfig,
   isCloudKeywordLangGroup,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   resolveEnabledCloudLangGroups,
   validateRulePack,
   type FilterConfig,
@@ -62,6 +64,37 @@ function packHasItemId(
       pack.domains?.some((d) => d.id === id) ||
       pack.blockedUids?.some((u) => u.uid === id)
   );
+}
+
+function hasControlChars(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function normalizeSingleExcludeWord(raw: unknown, invalidMsg: string): string {
+  assert(typeof raw === 'string' && !hasControlChars(raw), invalidMsg);
+  const trimmed = raw.trim();
+  assert(
+    trimmed.length >= 1 && trimmed.length <= MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+    invalidMsg
+  );
+  return trimmed;
+}
+
+function appendExcludeWord(
+  existing: string[] | undefined,
+  word: string,
+  maxMsg: string
+): string[] {
+  const lower = word.toLowerCase();
+  if (existing?.some((w) => w.toLowerCase() === lower)) {
+    return [...existing];
+  }
+  assert((existing?.length ?? 0) < MAX_KEYWORD_EXCLUDE_WORDS, maxMsg);
+  return [...(existing ?? []), word];
 }
 
 export function buildOptionsUrl(
@@ -147,10 +180,12 @@ export function applyConfigCommand(
         'exemptFollowers',
         'profileSceneBadgeOnly',
         'syncNativeXBlock',
+        'nativeXSyncMode',
         'enableCrowdReport',
         'enableCloudKeywords',
         'enabledCloudLangGroups',
         'disabledCloudKeywordIds',
+        'cloudKeywordExcludeWords',
         'customApiBaseUrl',
         'onboardingDismissed',
       ]);
@@ -161,8 +196,22 @@ export function applyConfigCommand(
       for (const [k, v] of Object.entries(fields)) {
         if (k === 'enabledCloudLangGroups' && v === undefined) {
           delete next.enabledCloudLangGroups;
+        } else if (k === 'cloudKeywordExcludeWords' && v === undefined) {
+          delete next.cloudKeywordExcludeWords;
         } else if (v !== undefined) {
           (next as unknown as Record<string, unknown>)[k] = v;
+        }
+      }
+      if (hasOwn(fields, 'nativeXSyncMode') && fields.nativeXSyncMode !== undefined) {
+        if (typeof fields.nativeXSyncMode === 'string') {
+          next.syncNativeXBlock = fields.nativeXSyncMode === 'block';
+        }
+      } else if (
+        hasOwn(fields, 'syncNativeXBlock') &&
+        fields.syncNativeXBlock !== undefined
+      ) {
+        if (typeof fields.syncNativeXBlock === 'boolean') {
+          next.nativeXSyncMode = fields.syncNativeXBlock ? 'block' : 'none';
         }
       }
       if (sceneModes !== undefined) {
@@ -171,6 +220,8 @@ export function applyConfigCommand(
           for_you: 'inherit',
           following: 'inherit',
           lists: 'inherit',
+          communities: 'inherit',
+          explore: 'inherit',
           reply: 'inherit',
           search: 'inherit',
           ...next.sceneModes,
@@ -387,6 +438,109 @@ export function applyConfigCommand(
       }
       break;
     }
+    case 'target.addExclude': {
+      const target = record(command.target, 'target');
+      const kind = target.kind;
+      const id = typeof target.id === 'string' ? target.id.trim() : '';
+      assert(
+        id.length > 0 && id.length <= 200 && !isPrototypeKey(id),
+        e.invalidDisableTarget
+      );
+      const word = normalizeSingleExcludeWord(command.word, e.invalidExcludeWord);
+      const maxMsg = e.tooManyExcludeWords(MAX_KEYWORD_EXCLUDE_WORDS);
+      if (kind === 'keyword') {
+        const item = next.rules.keywords.items.find((x) => x.id === id);
+        assert(item, e.targetNotFound);
+        item.excludeWords = appendExcludeWord(item.excludeWords, word, maxMsg);
+      } else if (kind === 'cloud_keyword') {
+        const map = { ...(next.cloudKeywordExcludeWords ?? {}) };
+        map[id] = appendExcludeWord(map[id], word, maxMsg);
+        next.cloudKeywordExcludeWords = map;
+      } else if (kind === 'pack_item') {
+        const packId =
+          typeof target.packId === 'string' ? target.packId.trim() : '';
+        assert(
+          packId.length > 0 && packId.length <= 100 && !isPrototypeKey(packId),
+          e.invalidDisableTarget
+        );
+        const pack = (next.installedPacks ?? []).find((p) => p.id === packId);
+        assert(pack, e.packNotFound);
+        assert(
+          Boolean(pack.keywords?.some((k) => k.id === id)),
+          e.targetNotFound
+        );
+        const map = { ...(pack.keywordExcludeWords ?? {}) };
+        map[id] = appendExcludeWord(map[id], word, maxMsg);
+        pack.keywordExcludeWords = map;
+      } else {
+        throw new Error(e.invalidDisableTarget);
+      }
+      break;
+    }
+    case 'target.removeExclude': {
+      const target = record(command.target, 'target');
+      const kind = target.kind;
+      const id = typeof target.id === 'string' ? target.id.trim() : '';
+      assert(
+        id.length > 0 && id.length <= 200 && !isPrototypeKey(id),
+        e.invalidDisableTarget
+      );
+      const word = normalizeSingleExcludeWord(
+        command.word,
+        e.invalidExcludeWord
+      ).toLowerCase();
+      if (kind === 'keyword') {
+        const item = next.rules.keywords.items.find((x) => x.id === id);
+        assert(item, e.targetNotFound);
+        const filtered = (item.excludeWords ?? []).filter(
+          (w) => w.toLowerCase() !== word
+        );
+        if (filtered.length > 0) item.excludeWords = filtered;
+        else delete item.excludeWords;
+      } else if (kind === 'cloud_keyword') {
+        if (
+          next.cloudKeywordExcludeWords &&
+          hasOwn(next.cloudKeywordExcludeWords, id)
+        ) {
+          const filtered = (next.cloudKeywordExcludeWords[id] ?? []).filter(
+            (w) => w.toLowerCase() !== word
+          );
+          if (filtered.length > 0) {
+            next.cloudKeywordExcludeWords[id] = filtered;
+          } else {
+            delete next.cloudKeywordExcludeWords[id];
+          }
+          if (Object.keys(next.cloudKeywordExcludeWords).length === 0) {
+            delete next.cloudKeywordExcludeWords;
+          }
+        }
+      } else if (kind === 'pack_item') {
+        const packId =
+          typeof target.packId === 'string' ? target.packId.trim() : '';
+        assert(
+          packId.length > 0 && packId.length <= 100 && !isPrototypeKey(packId),
+          e.invalidDisableTarget
+        );
+        const pack = (next.installedPacks ?? []).find((p) => p.id === packId);
+        assert(pack, e.packNotFound);
+        if (pack.keywordExcludeWords && hasOwn(pack.keywordExcludeWords, id)) {
+          const filtered = (pack.keywordExcludeWords[id] ?? []).filter(
+            (w) => w.toLowerCase() !== word
+          );
+          if (filtered.length > 0) {
+            pack.keywordExcludeWords[id] = filtered;
+          } else {
+            delete pack.keywordExcludeWords[id];
+          }
+          if (Object.keys(pack.keywordExcludeWords).length === 0) {
+            delete pack.keywordExcludeWords;
+          }
+        }
+      } else {
+        throw new Error(e.invalidDisableTarget);
+      }
+      break;
+    }
     case 'pack.install': {
       let payload: RulePackPayload;
       try {
@@ -404,12 +558,26 @@ export function applyConfigCommand(
         const keptDisabled = existing.disabledItemIds?.filter((id) =>
           packHasItemId(payload, id)
         );
+        const keptKeywordExclude: Record<string, string[]> = {};
+        if (existing.keywordExcludeWords && payload.keywords) {
+          const kwIdSet = new Set(payload.keywords.map((k) => k.id));
+          for (const [id, words] of Object.entries(
+            existing.keywordExcludeWords
+          )) {
+            if (kwIdSet.has(id) && words.length > 0) {
+              keptKeywordExclude[id] = [...words];
+            }
+          }
+        }
         const updated: InstalledRulePack = {
           ...payload,
           enabled: existing.enabled,
           installedAt: Date.now(),
           ...(keptDisabled && keptDisabled.length > 0
             ? { disabledItemIds: keptDisabled }
+            : {}),
+          ...(Object.keys(keptKeywordExclude).length > 0
+            ? { keywordExcludeWords: keptKeywordExclude }
             : {}),
         };
         packs[existingIndex] = updated;
@@ -451,6 +619,9 @@ export function applyConfigCommand(
     }
     case 'account.save': {
       const entry = validateAccount(command.entry);
+      if (command.list === 'white') {
+        delete entry.expiresAt;
+      }
       delete next.localBlocklistUids[entry.uid];
       delete next.whitelistUids[entry.uid];
       next[command.list === 'white' ? 'whitelistUids' : 'localBlocklistUids'][

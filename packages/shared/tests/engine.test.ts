@@ -1270,7 +1270,8 @@ describe('KeepXClean Rule Engine', () => {
     expect(detectSceneFromUrl('SSR_RELAY', '/elonmusk')).toBe('profile');
     expect(detectSceneFromUrl('SSR_RELAY', '/elonmusk/likes')).toBe('profile');
     expect(detectSceneFromUrl('SSR_RELAY', '/home')).toBe('timeline');
-    expect(detectSceneFromUrl('SSR_RELAY', '/notifications')).toBe('timeline');
+    expect(detectSceneFromUrl('SSR_RELAY', '/messages')).toBe('timeline');
+    expect(detectSceneFromUrl('SSR_RELAY', '/notifications')).toBe('notifications');
     expect(
       detectSceneFromUrl('https://x.com/i/api/graphql/1/UserTweets', '/home')
     ).toBe('profile');

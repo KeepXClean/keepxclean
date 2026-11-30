@@ -7,9 +7,14 @@ import { fileURLToPath } from 'node:url';
 import {
   API_BASE_URL,
   CLOUD_KEYWORD_LANG_GROUPS,
+  CLOUD_KEYWORD_PACK_CATEGORIES,
   isCloudKeywordLangGroup,
+  isCloudKeywordPackCategory,
+  MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  MAX_KEYWORD_EXCLUDE_WORDS,
   MAX_RULE_PACK_REGEX_LENGTH,
   type CloudKeywordLangGroup,
+  type CloudKeywordPackCategory,
   type KeywordMatchScope,
   type KeywordRuleItem,
 } from '@keepxclean/shared';
@@ -36,7 +41,9 @@ const ALLOWED_RULE_KEYS = new Set<string>([
   'scopes',
   'onlyInReplies',
   'maxFollowersExempt',
+  'excludeWords',
   'langGroup',
+  'packCategory',
   'note',
   'enabled',
 ]);
@@ -393,6 +400,68 @@ export function validateManifest(input: unknown): CloudRulesManifest {
       langGroup = rawRule.langGroup;
     }
 
+    let packCategory: CloudKeywordPackCategory | undefined;
+    if (
+      rawRule.packCategory !== undefined &&
+      rawRule.packCategory !== null
+    ) {
+      if (!isCloudKeywordPackCategory(rawRule.packCategory)) {
+        throw new Error(
+          `${ruleLabel}: invalid "packCategory" (${String(rawRule.packCategory)}); allowed: ${CLOUD_KEYWORD_PACK_CATEGORIES.join(', ')}.`
+        );
+      }
+      packCategory = rawRule.packCategory;
+    }
+
+    let excludeWords: string[] | undefined;
+    if (
+      rawRule.excludeWords !== undefined &&
+      rawRule.excludeWords !== null
+    ) {
+      if (!Array.isArray(rawRule.excludeWords)) {
+        throw new Error(`${ruleLabel}: "excludeWords" must be an array of strings.`);
+      }
+      if (rawRule.excludeWords.length > MAX_KEYWORD_EXCLUDE_WORDS) {
+        throw new Error(
+          `${ruleLabel}: "excludeWords" exceeds maximum of ${MAX_KEYWORD_EXCLUDE_WORDS} entries.`
+        );
+      }
+      const cleanExcludes: string[] = [];
+      const seenLower = new Set<string>();
+      for (let exIdx = 0; exIdx < rawRule.excludeWords.length; exIdx++) {
+        const w = rawRule.excludeWords[exIdx];
+        if (typeof w !== 'string') {
+          throw new Error(
+            `${ruleLabel}: excludeWords[${exIdx}] must be a string.`
+          );
+        }
+        if (hasAsciiControlChar(w)) {
+          throw new Error(
+            `${ruleLabel}: excludeWords[${exIdx}] must not contain NUL or ASCII control characters.`
+          );
+        }
+        const trimmed = w.trim();
+        if (!trimmed) {
+          throw new Error(
+            `${ruleLabel}: excludeWords[${exIdx}] must be non-empty.`
+          );
+        }
+        if (trimmed.length > MAX_KEYWORD_EXCLUDE_WORD_LENGTH) {
+          throw new Error(
+            `${ruleLabel}: excludeWords[${exIdx}] exceeds maximum length of ${MAX_KEYWORD_EXCLUDE_WORD_LENGTH} characters.`
+          );
+        }
+        const lower = trimmed.toLowerCase();
+        if (!seenLower.has(lower)) {
+          seenLower.add(lower);
+          cleanExcludes.push(trimmed);
+        }
+      }
+      if (cleanExcludes.length > 0) {
+        excludeWords = cleanExcludes;
+      }
+    }
+
     const rawEnabled = rawRule.enabled;
     if (typeof rawEnabled !== 'boolean') {
       throw new Error(`${ruleLabel}: "enabled" must be a boolean.`);
@@ -451,7 +520,9 @@ export function validateManifest(input: unknown): CloudRulesManifest {
       scopes: dedupedScopes,
       onlyInReplies,
       ...(maxFollowersExempt !== undefined ? { maxFollowersExempt } : {}),
+      ...(excludeWords !== undefined ? { excludeWords } : {}),
       langGroup,
+      ...(packCategory !== undefined ? { packCategory } : {}),
       ...(note !== undefined ? { note } : {}),
       enabled: rawEnabled,
     });
@@ -546,10 +617,18 @@ export function buildSyncSql(
     const enabledSql = rule.enabled ? '1' : '0';
     const updatedAtSql = String(nowMs);
     const langGroupSql = sqlStringLiteral(rule.langGroup);
+    const excludeWordsSql =
+      rule.excludeWords && rule.excludeWords.length > 0
+        ? sqlStringLiteral(JSON.stringify(rule.excludeWords))
+        : 'NULL';
+    const packCategorySql =
+      rule.packCategory !== undefined
+        ? sqlStringLiteral(rule.packCategory)
+        : 'NULL';
 
     statements.push(
-      `INSERT INTO cloud_keywords (id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, updated_at, lang_group)\n` +
-        `VALUES (${idSql}, ${patternSql}, ${isRegexSql}, ${scopesSql}, ${onlyInRepliesSql}, ${maxFollowersSql}, ${noteSql}, ${enabledSql}, ${updatedAtSql}, ${langGroupSql})\n` +
+      `INSERT INTO cloud_keywords (id, pattern, is_regex, scopes, only_in_replies, max_followers_exempt, note, enabled, updated_at, lang_group, exclude_words, pack_category)\n` +
+        `VALUES (${idSql}, ${patternSql}, ${isRegexSql}, ${scopesSql}, ${onlyInRepliesSql}, ${maxFollowersSql}, ${noteSql}, ${enabledSql}, ${updatedAtSql}, ${langGroupSql}, ${excludeWordsSql}, ${packCategorySql})\n` +
         `ON CONFLICT(id) DO UPDATE SET\n` +
         `  pattern = excluded.pattern,\n` +
         `  is_regex = excluded.is_regex,\n` +
@@ -559,7 +638,9 @@ export function buildSyncSql(
         `  note = excluded.note,\n` +
         `  enabled = excluded.enabled,\n` +
         `  updated_at = excluded.updated_at,\n` +
-        `  lang_group = excluded.lang_group;`
+        `  lang_group = excluded.lang_group,\n` +
+        `  exclude_words = excluded.exclude_words,\n` +
+        `  pack_category = excluded.pack_category;`
     );
   }
 

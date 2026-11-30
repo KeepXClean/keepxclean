@@ -2,8 +2,10 @@ import type {
   CloudKeywordLangGroup,
   FilterRulesConfig,
   KeywordMatchScope,
+  NativeXSyncMode,
   SceneModeKey,
   SceneModeOverride,
+  TimedMutePreset,
   TriggeredRuleId,
   TweetScene,
 } from '@keepxclean/shared';
@@ -87,6 +89,13 @@ export interface ExtensionMessages {
     on: string;
     off: string;
     none: string;
+    timedMuteLabel: string;
+    timedMute: Record<TimedMutePreset, string>;
+    expiresInBadge: (remaining: string) => string;
+    expiredBadge: string;
+    remainingDays: (days: number) => string;
+    remainingHours: (hours: number) => string;
+    remainingMinutes: (mins: number) => string;
   };
   presets: {
     lightTitle: string;
@@ -153,6 +162,7 @@ export interface ExtensionMessages {
     fields: {
       minWeightedLength: { title: string; unit: string };
       bioLinkMaxFollowers: { title: string; unit: string };
+      blueReplyMaxFollowers: { title: string; unit: string };
       maxDailyTweets: { title: string; unit: string };
       dailyAverageMaxFollowers: { title: string; unit: string };
       slidingWindowHours: { title: string; unit: string };
@@ -170,6 +180,8 @@ export interface ExtensionMessages {
       blockBioLinkSpam: string;
       blockPureMediaReplies: string;
       blockDuplicateReplies: string;
+      blockBlueReplySpam: string;
+      blockAllLowFollowerBlueReplies: string;
       protectOfficialGrok: string;
       blockShortMentions: string;
       hideGrokReplies: string;
@@ -188,6 +200,8 @@ export interface ExtensionMessages {
       bioLink: (followers: string) => string;
       pureMedia: string;
       duplicateReplies: string;
+      blueReplySpam: (followers: string) => string;
+      blueReplyStrict: (followers: string) => string;
       grokProtectOfficial: string;
       grokShortMentions: (weight: number, cjkApprox: number) => string;
       grokHideReplies: string;
@@ -240,10 +254,13 @@ export interface ExtensionMessages {
         | 'for_you'
         | 'following'
         | 'lists'
+        | 'communities'
+        | 'explore'
         | 'reply'
         | 'search'
         | 'profile'
-        | 'bookmarks',
+        | 'bookmarks'
+        | 'notifications',
         string
       >;
       followersLabel: string;
@@ -259,6 +276,7 @@ export interface ExtensionMessages {
       toggleSelfThread: string;
       toggleOwnPost: string;
       toggleQuoteTweet: string;
+      toggleBlueVerified: string;
       emptyPrompt: string;
       pausedHint: string;
       statusAllow: string;
@@ -344,6 +362,8 @@ export interface ExtensionMessages {
     onlyRepliesPill: string;
     excludeWordsPill: (count: number) => string;
     excludeWordsTooltip: (words: string) => string;
+    userExcludedWordsLabel: string;
+    removeExcludeWordAria: (word: string) => string;
     enableItemAria: (pattern: string) => string;
     editItemAria: (pattern: string) => string;
     deleteItemAria: (pattern: string) => string;
@@ -719,8 +739,11 @@ export interface ExtensionMessages {
     undoBtn: (seconds: number) => string;
     localPill: (stage: string) => string;
     nativeXPill: (stage: string) => string;
+    nativeXMutedPill: (stage: string) => string;
     communityPill: (stage: string) => string;
+    timedLocalOnlyPill: string;
     selectReasonAria: string;
+    selectDurationAria: string;
     retryNativeX: string;
     retryCommunity: string;
     toastRegionAria: string;
@@ -741,6 +764,9 @@ export interface ExtensionMessages {
     syncPanelTitle: string;
     syncNativeTitle: string;
     syncNativeDesc: string;
+    syncNativeModeTitle: string;
+    syncNativeModeDesc: string;
+    syncNativeModes: Record<NativeXSyncMode, string>;
     crowdReportTitle: string;
     crowdReportDesc: string;
     cloudKeywordsTitle: string;
@@ -811,6 +837,7 @@ export interface ExtensionMessages {
         | 'exemptFollowers'
         | 'profileSceneBadgeOnly'
         | 'syncNativeXBlock'
+        | 'nativeXSyncMode'
         | 'enableCrowdReport'
         | 'enableCloudKeywords'
         | 'customApiBaseUrl',
@@ -905,6 +932,12 @@ export interface ExtensionMessages {
     disableItemTitle: string;
     itemDisabledToast: string;
     itemDisableFailedToast: string;
+    addExcludeBtn: string;
+    addExcludeTitle: string;
+    excludeInputPlaceholder: string;
+    saveExcludeBtn: string;
+    excludeAddedToast: (word: string) => string;
+    excludeAddFailedToast: string;
   };
   onboarding: {
     title: string;
@@ -1030,5 +1063,8 @@ export interface ExtensionMessages {
     cloudSyncFailed: (detail: string) => string;
     tooManyExcludeWords: (count: number) => string;
     invalidExcludeWord: string;
+    xMuteUnconfirmed: string;
+    invalidNativeSyncMode: string;
+    invalidMuteDuration: string;
   };
 }

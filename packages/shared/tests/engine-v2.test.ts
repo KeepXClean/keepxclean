@@ -1339,6 +1339,8 @@ describe('Engine v2 — F09 matchedTarget Completeness, F10–F11 Privacy Defaul
         for_you: 'inherit',
         following: 'inherit',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       });

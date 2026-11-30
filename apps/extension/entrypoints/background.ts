@@ -34,14 +34,18 @@ import {
 import {
   applyImport,
   cancelImport,
+  changeDuration,
   changeReason,
+  pruneTimedMutesAndSchedule,
   resolveAccount,
   resumeJobs,
   retryBlock,
   retryImport,
   runOperation,
+  scheduleNextTimedMuteAlarm,
   startBlock,
   startImport,
+  TIMED_MUTE_PRUNE_ALARM,
   undoBlock,
 } from '../src/background/jobs';
 import { getActiveErrors } from '../src/i18n/errors';
@@ -54,12 +58,16 @@ import {
 import { assert, record, UID } from '../src/services/validation';
 
 export default defineBackground(() => {
-  setOnConfigWrittenHook(() => scheduleCloudSyncPush());
+  setOnConfigWrittenHook((config) => {
+    scheduleCloudSyncPush();
+    scheduleNextTimedMuteAlarm(config);
+  });
 
   let initialized: Promise<void> | undefined;
   const ready = () =>
     initialized ??
     (initialized = initializeStorage()
+      .then(() => pruneTimedMutesAndSchedule())
       .then(resumeJobs)
       .catch((error) => {
         initialized = undefined;
@@ -101,8 +109,16 @@ export default defineBackground(() => {
     void setup().catch(() => undefined);
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === 'kxc-sync')
+    if (alarm.name === 'kxc-sync') {
       void refreshSnapshot().catch(() => undefined);
+      void ready()
+        .then(() => pruneTimedMutesAndSchedule())
+        .catch(() => undefined);
+    }
+    if (alarm.name === TIMED_MUTE_PRUNE_ALARM)
+      void ready()
+        .then(() => pruneTimedMutesAndSchedule())
+        .catch(() => undefined);
     if (alarm.name === CLOUD_SYNC_PUSH_ALARM)
       void ready()
         .then(() => flushCloudSyncPush())
@@ -153,6 +169,8 @@ export default defineBackground(() => {
       case 'cloudKeyword.customize':
       case 'cloudLangGroup.toggle':
       case 'target.disable':
+      case 'target.addExclude':
+      case 'target.removeExclude':
       case 'pack.install':
       case 'pack.toggle':
       case 'pack.uninstall':
@@ -260,6 +278,8 @@ export default defineBackground(() => {
         );
       case 'block.reason':
         return changeReason(action.id, action.tag);
+      case 'block.duration':
+        return changeDuration(action.id, action.duration);
       case 'block.undo':
         return undoBlock(action.id);
       case 'block.retry':

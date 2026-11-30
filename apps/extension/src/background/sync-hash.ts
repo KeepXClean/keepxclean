@@ -23,6 +23,7 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'enableCloudKeywords',
   'enabledCloudLangGroups',
   'disabledCloudKeywordIds',
+  'cloudKeywordExcludeWords',
   'rules',
   'installedPacks',
 ] as const;
@@ -32,6 +33,12 @@ const V030_HIGH_FREQ_NEW_FIELDS = [
   'dailyAverageExemptReplies',
   'dailyAverageMaxFollowers',
   'maxTopLevelRepliesPerAuthor',
+] as const;
+
+const V040_REPLY_SPAM_NEW_FIELDS = [
+  'blockBlueReplySpam',
+  'blueReplyMaxFollowers',
+  'blockAllLowFollowerBlueReplies',
 ] as const;
 
 const syncHashTextEncoder = new TextEncoder();
@@ -461,6 +468,8 @@ export function extractSyncedPayload(
         for_you: 'inherit',
         following: 'inherit',
         lists: 'inherit',
+        communities: 'inherit',
+        explore: 'inherit',
         reply: 'inherit',
         search: 'inherit',
       }
@@ -475,6 +484,14 @@ export function extractSyncedPayload(
       ? { enabledCloudLangGroups: [...config.enabledCloudLangGroups] }
       : {}),
     disabledCloudKeywordIds: [...config.disabledCloudKeywordIds],
+    ...(config.cloudKeywordExcludeWords &&
+    Object.keys(config.cloudKeywordExcludeWords).length > 0
+      ? {
+          cloudKeywordExcludeWords: structuredClone(
+            config.cloudKeywordExcludeWords
+          ),
+        }
+      : {}),
     rules: structuredClone(config.rules),
     installedPacks: structuredClone(config.installedPacks ?? []),
   };
@@ -556,18 +573,7 @@ export async function computePreMigrationSyncedHashes(
     canonicalCandidates.add(canonicalJson(rawV020Payload));
 
     // 2. Schema-normalized pre-applyPresetToConfig shapes (covers partial v0.2.0 configs
-    //    as well as presetVersion: 1|2 or exemptFollowers pre-upgrade payloads)
-    const normalizedV020 = extractSyncedPayload(
-      prePresetValidated
-    ) as unknown as Record<string, unknown>;
-    delete normalizedV020.presetVersion;
-    delete normalizedV020.exemptFollowers;
-    if (
-      !hasRawSceneModes ||
-      !Object.prototype.hasOwnProperty.call(cleanRaw.sceneModes, 'lists')
-    ) {
-      delete (normalizedV020.sceneModes as Record<string, unknown>).lists;
-    }
+    //    as well as presetVersion: 1|2|3 pre-upgrade payloads)
     const rawRules =
       typeof cleanRaw.rules === 'object' && cleanRaw.rules !== null
         ? (cleanRaw.rules as Record<string, unknown>)
@@ -577,6 +583,61 @@ export async function computePreMigrationSyncedHashes(
       rawRules.highFrequency !== null
         ? (rawRules.highFrequency as Record<string, unknown>)
         : {};
+    const rawReplySpam =
+      typeof rawRules.replySpam === 'object' && rawRules.replySpam !== null
+        ? (rawRules.replySpam as Record<string, unknown>)
+        : {};
+
+    const stripV040Additions = (payloadObj: Record<string, unknown>) => {
+      const sm = payloadObj.sceneModes as Record<string, unknown> | undefined;
+      if (sm) {
+        if (
+          !hasRawSceneModes ||
+          !Object.prototype.hasOwnProperty.call(
+            cleanRaw.sceneModes,
+            'communities'
+          )
+        ) {
+          delete sm.communities;
+        }
+        if (
+          !hasRawSceneModes ||
+          !Object.prototype.hasOwnProperty.call(cleanRaw.sceneModes, 'explore')
+        ) {
+          delete sm.explore;
+        }
+      }
+      const normReplySpam = (payloadObj.rules as Record<string, unknown>)
+        ?.replySpam as Record<string, unknown> | undefined;
+      if (normReplySpam) {
+        for (const field of V040_REPLY_SPAM_NEW_FIELDS) {
+          if (!Object.prototype.hasOwnProperty.call(rawReplySpam, field)) {
+            delete normReplySpam[field];
+          }
+        }
+      }
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          cleanRaw,
+          'cloudKeywordExcludeWords'
+        )
+      ) {
+        delete payloadObj.cloudKeywordExcludeWords;
+      }
+    };
+
+    const normalizedV020 = extractSyncedPayload(
+      prePresetValidated
+    ) as unknown as Record<string, unknown>;
+    stripV040Additions(normalizedV020);
+    delete normalizedV020.presetVersion;
+    delete normalizedV020.exemptFollowers;
+    if (
+      !hasRawSceneModes ||
+      !Object.prototype.hasOwnProperty.call(cleanRaw.sceneModes, 'lists')
+    ) {
+      delete (normalizedV020.sceneModes as Record<string, unknown>).lists;
+    }
     const normHf = (normalizedV020.rules as Record<string, unknown>)
       .highFrequency as Record<string, unknown>;
     for (const field of V030_HIGH_FREQ_NEW_FIELDS) {
@@ -586,7 +647,16 @@ export async function computePreMigrationSyncedHashes(
     }
     canonicalCandidates.add(canonicalJson(normalizedV020));
 
-    // 3. Pre-applyPresetToConfig 15-key payload (with stored presetVersion 1|2 if present)
+    // 3a. Exact v0.3.0 (presetVersion: 3) pre-migration payload shape
+    const normalizedV030 = extractSyncedPayload(
+      prePresetValidated
+    ) as unknown as Record<string, unknown>;
+    stripV040Additions(normalizedV030);
+    normalizedV030.presetVersion =
+      typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 3;
+    canonicalCandidates.add(canonicalJson(normalizedV030));
+
+    // 3b. Pre-applyPresetToConfig current-schema payload (with stored presetVersion if present)
     const prePresetPayload = extractSyncedPayload(
       prePresetValidated
     ) as unknown as Record<string, unknown>;

@@ -92,6 +92,7 @@ async function main() {
     await import('./tier1_features.test');
     await import('./tier1_v020_features.test');
     await import('./tier1_v030_features.test');
+    await import('./tier1_v040_features.test');
   }
   if (!args.tier || args.tier === 2) {
     await import('./tier2_boundaries.test');

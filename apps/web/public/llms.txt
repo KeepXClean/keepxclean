@@ -1,0 +1,23 @@
+# KeepXClean
+
+> Open-source, local-first Manifest V3 browser extension that filters spam, reply bots, low-follower Blue-verified impression farmers, lookalike impersonators, external scam cards, engagement bait, and promoted ads on X (`x.com`) in under 1 ms — with zero account login, zero telemetry, and 10 native UI languages.
+
+KeepXClean evaluates tweet payloads already delivered to your browser via X's own GraphQL streams directly on your device (`< 1 ms` per tweet). Extension permissions are strictly `storage` and `alarms`. Optional X native actions (local-only, X Mute, or X Block), optional salted SHA-256 community crowd-blocking, and optional `chrome.storage.sync` rule synchronization all default to OFF.
+
+## Core Pages & Distribution
+
+- [Official Website & Interactive Sandbox](https://keepxclean.com/): Live in-browser X timeline/reply filter simulator, 4-pillar capability showcase, architecture overview, and FAQ in 10 languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `pt`, `fr`, `de`, `ru`).
+- [Chrome Web Store Listing](https://chromewebstore.google.com/detail/keepxclean/plngcinmibjmkjjpfjemhfabjfjjkhhd): Official 1-click install for Chrome, Edge, Brave, Arc, and Chromium desktop browsers (`plngcinmibjmkjjpfjemhfabjfjjkhhd`).
+- [GitHub Repository (MIT License)](https://github.com/KeepXClean/keepxclean): Full monorepo source code (`packages/shared`, `apps/extension`, `apps/server`, `apps/web`), 5-tier E2E suite, and release `.zip` packages.
+- [GitHub Releases](https://github.com/KeepXClean/keepxclean/releases/latest): Auditable Chrome and Firefox MV3 release builds and changelog.
+- [Bilingual Privacy Policy](https://keepxclean.com/privacy/): Complete English and Simplified Chinese privacy disclosures covering local storage, X session boundaries, and optional pseudonymous crowd reporting.
+- [Extended Technical Reference (`llms-full.txt`)](https://keepxclean.com/llms-full.txt): Deep-dive documentation of KeepXClean's rule engine, anti-false-positive exemptions, X Card parsing, Timed Mute, inline Exclude Words, and security model.
+
+## Key Capabilities (`v0.4.0`)
+
+- **Deterministic `< 1 ms` Local GraphQL Engine**: Inspects `HomeTimeline`, `HomeLatestTimeline`, `TweetDetail`, `SearchTimeline`, `TweetQuotes`, `ListLatestTweetsTimeline`, and `CommunityTweetsTimeline` in memory without extra X API polling.
+- **Personal Blue-Verified Reply-Guy Defense**: Catches low-follower personal Blue-verified textless reaction gifs, canned one-liners, and `>= 50/day` chronic reply farmers while exempting `Business`/`Government` institutional accounts, nested replies, followers, and trusted conversation threads.
+- **X Card Link & Copy Extraction**: Extracts hidden destination domains, `vanity_url`, titles, and descriptions from legacy and `unified_card` previews without inflating reply length scores.
+- **Timed Mute (`24h` / `7d` / `30d` / `Permanent`)**: Auto-expiring keywords, domains, and account mutes with strict device-local privacy isolation (temporary mutes never sync to X or report to the community).
+- **Inline `+ Exclude Word` & Dry-Run Triage**: One-click plain-text exception words directly from expanded folded bars across custom keywords, 45 built-in 10-language public rules, and offline `.kxc-pack.json` packs.
+- **Per-Scene Controls & Safe Modes**: Independent `inherit` / `collapse` / `strip` / `bypass` overrides across `For You`, `Following`, `Lists`, `Communities`, `Explore`, `Replies`, and `Search`, plus ad-only safe modes on `/i/bookmarks` and `/notifications`.

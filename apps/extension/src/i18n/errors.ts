@@ -26,6 +26,9 @@ export interface V2ErrorMessages {
   cloudSyncFailed: (detail: string) => string;
   tooManyExcludeWords: (count: number) => string;
   invalidExcludeWord: string;
+  xMuteUnconfirmed: string;
+  invalidNativeSyncMode: string;
+  invalidMuteDuration: string;
 }
 
 export type ErrorMessages = ExtensionMessages['errors'] & V2ErrorMessages;
@@ -173,6 +176,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `Exclude words cannot exceed ${count} items per keyword`,
     invalidExcludeWord:
       'Exclude word must be 1–200 characters without control characters',
+    xMuteUnconfirmed: 'X did not confirm the mute result',
+    invalidNativeSyncMode: 'Invalid X native sync mode',
+    invalidMuteDuration: 'Invalid timed mute duration',
   },
   'zh-CN': {
     contextInvalidated: '扩展刚刚已更新，请刷新当前 X 页面后继续使用',
@@ -279,6 +285,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncFailed: (detail) => `跨设备同步失败：${detail}`,
     tooManyExcludeWords: (count) => `单条关键词的排除词最多支持 ${count} 个`,
     invalidExcludeWord: '排除词长度须为 1–200 个字符且不能包含控制字符',
+    xMuteUnconfirmed: 'X 未确认静音结果',
+    invalidNativeSyncMode: '无效的 X 原生同步方式',
+    invalidMuteDuration: '无效的限时静音时长',
   },
   'zh-TW': {
     contextInvalidated: '擴充功能剛剛已更新，請重新整理目前 X 頁面後繼續使用',
@@ -385,6 +394,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     cloudSyncFailed: (detail) => `跨裝置同步失敗：${detail}`,
     tooManyExcludeWords: (count) => `單條關鍵字的排除詞最多支援 ${count} 個`,
     invalidExcludeWord: '排除詞長度須為 1–200 個字元且不能包含控制字元',
+    xMuteUnconfirmed: 'X 未確認靜音結果',
+    invalidNativeSyncMode: '無效的 X 原生同步方式',
+    invalidMuteDuration: '無效的限時靜音時長',
   },
   ja: {
     contextInvalidated:
@@ -525,6 +537,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `除外語は 1 件あたり最大 ${count} 個まで設定できます`,
     invalidExcludeWord:
       '除外語は制御文字を含まない 1〜200 文字で入力してください',
+    xMuteUnconfirmed: 'X 側でミュート結果を確認できませんでした',
+    invalidNativeSyncMode: '無効な X ネイティブ同期モードです',
+    invalidMuteDuration: '無効な期間限定ミュートの期間です',
   },
   ko: {
     contextInvalidated:
@@ -665,6 +680,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `제외어는 키워드당 최대 ${count}개까지 입력할 수 있습니다`,
     invalidExcludeWord:
       '제외어는 제어 문자를 제외한 1~200자 이내여야 합니다',
+    xMuteUnconfirmed: 'X에서 뮤트 결과를 확인하지 못했습니다',
+    invalidNativeSyncMode: '유효하지 않은 X 기본 동기화 모드입니다',
+    invalidMuteDuration: '유효하지 않은 기간 한정 뮤트 기간입니다',
   },
   es: {
     contextInvalidated:
@@ -810,6 +828,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `Las palabras excluidas no pueden superar ${count} elementos por regla`,
     invalidExcludeWord:
       'Cada palabra excluida debe tener entre 1 y 200 caracteres sin caracteres de control',
+    xMuteUnconfirmed: 'X no confirmó el resultado del silencio',
+    invalidNativeSyncMode: 'Modo de sincronización nativa de X no válido',
+    invalidMuteDuration: 'Duración de silencio temporal no válida',
   },
   pt: {
     contextInvalidated:
@@ -955,6 +976,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `As palavras de exceção não podem exceder ${count} itens por regra`,
     invalidExcludeWord:
       'Cada palavra de exceção deve ter de 1 a 200 caracteres sem caracteres de controle',
+    xMuteUnconfirmed: 'O X não confirmou o resultado do silenciamento',
+    invalidNativeSyncMode: 'Modo de sincronização nativa do X inválido',
+    invalidMuteDuration: 'Duração de silenciamento temporário inválida',
   },
   fr: {
     contextInvalidated:
@@ -1099,6 +1123,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `Les mots exclus ne peuvent pas dépasser ${count} éléments par règle`,
     invalidExcludeWord:
       'Chaque mot exclu doit contenir de 1 à 200 caractères sans caractères de contrôle',
+    xMuteUnconfirmed: 'X n’a pas confirmé le résultat du masquage',
+    invalidNativeSyncMode: 'Mode de synchronisation native X invalide',
+    invalidMuteDuration: 'Durée de masquage temporaire invalide',
   },
   de: {
     contextInvalidated:
@@ -1243,6 +1270,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `Maximal ${count} Ausnahmewörter pro Wortfilter erlaubt`,
     invalidExcludeWord:
       'Ausnahmewort muss 1–200 Zeichen lang sein und darf keine Steuerzeichen enthalten',
+    xMuteUnconfirmed: 'X hat die Stummschaltung nicht bestätigt',
+    invalidNativeSyncMode: 'Ungültiger X-Synchronisierungsmodus',
+    invalidMuteDuration: 'Ungültige Dauer für zeitbegrenzte Stummschaltung',
   },
   ru: {
     contextInvalidated:
@@ -1385,6 +1415,9 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `Максимум ${count} слов-исключений на одно правило`,
     invalidExcludeWord:
       'Слово-исключение должно содержать от 1 до 200 символов без управляющих знаков',
+    xMuteUnconfirmed: 'X не подтвердил игнорирование аккаунта',
+    invalidNativeSyncMode: 'Недопустимый режим нативной синхронизации X',
+    invalidMuteDuration: 'Недопустимая длительность временной блокировки',
   },
 };
 

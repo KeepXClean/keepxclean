@@ -67,6 +67,8 @@ const SCENE_MODE_ORDER: SceneModeKey[] = [
   'for_you',
   'following',
   'lists',
+  'communities',
+  'explore',
   'reply',
   'search',
 ];
@@ -99,6 +101,19 @@ export function summarizeRule(
         );
       if (r.blockPureMediaReplies) parts.push(m.rules.summary.pureMedia);
       if (r.blockDuplicateReplies) parts.push(m.rules.summary.duplicateReplies);
+      if (r.blockAllLowFollowerBlueReplies) {
+        parts.push(
+          m.rules.summary.blueReplyStrict(
+            formatCount(r.blueReplyMaxFollowers ?? 2000, locale)
+          )
+        );
+      } else if (r.blockBlueReplySpam) {
+        parts.push(
+          m.rules.summary.blueReplySpam(
+            formatCount(r.blueReplyMaxFollowers ?? 2000, locale)
+          )
+        );
+      }
       return parts.length
         ? parts.join(' · ')
         : m.rules.summary.enabledSelectItems;
@@ -372,6 +387,14 @@ export function RulesPage() {
         step: 50,
         max: 5000,
       },
+      {
+        field: 'blueReplyMaxFollowers',
+        title: m.rules.fields.blueReplyMaxFollowers.title,
+        unit: m.rules.fields.blueReplyMaxFollowers.unit,
+        min: 0,
+        step: 100,
+        max: 20000,
+      },
     ],
     grokFilter: [
       {
@@ -484,6 +507,14 @@ export function RulesPage() {
       {
         field: 'blockDuplicateReplies',
         title: m.rules.fields.blockDuplicateReplies,
+      },
+      {
+        field: 'blockBlueReplySpam',
+        title: m.rules.fields.blockBlueReplySpam,
+      },
+      {
+        field: 'blockAllLowFollowerBlueReplies',
+        title: m.rules.fields.blockAllLowFollowerBlueReplies,
       },
     ],
     grokFilter: [
@@ -679,6 +710,8 @@ export function RulesPage() {
                               for_you: 'inherit',
                               following: 'inherit',
                               lists: 'inherit',
+                              communities: 'inherit',
+                              explore: 'inherit',
                               reply: 'inherit',
                               search: 'inherit',
                             },
@@ -779,7 +812,7 @@ export function RulesPage() {
                           <NumberField
                             key={field.field}
                             label={field.title}
-                            value={Number(values[field.field])}
+                            value={Number(values[field.field] ?? 0)}
                             min={field.min}
                             step={field.step}
                             sliderMax={field.max}

@@ -1,7 +1,11 @@
 import {
   Activity,
+  BadgeCheck,
   BarChart3,
+  Clock,
+  Filter,
   Globe,
+  Link2,
   MessageCircle,
   Package,
   Quote,
@@ -21,8 +25,32 @@ export interface BentoGridProps {
 export function BentoGrid({ className = '' }: BentoGridProps) {
   const { t } = useI18n();
   const bento = t.bento;
+  const v040 = bento.v040Highlights;
   const v030 = bento.v030Highlights;
   const highlights = bento.v020Highlights;
+
+  const v040Cards = [
+    {
+      id: 'blue-reply-defense',
+      icon: <BadgeCheck size={18} aria-hidden="true" />,
+      ...v040.blueReplyDefense,
+    },
+    {
+      id: 'card-and-scene',
+      icon: <Link2 size={18} aria-hidden="true" />,
+      ...v040.cardAndScene,
+    },
+    {
+      id: 'timed-mute',
+      icon: <Clock size={18} aria-hidden="true" />,
+      ...v040.timedMute,
+    },
+    {
+      id: 'inline-exclude-and-sync',
+      icon: <Filter size={18} aria-hidden="true" />,
+      ...v040.inlineExcludeAndSync,
+    },
+  ];
 
   const v030Cards = [
     {
@@ -83,6 +111,33 @@ export function BentoGrid({ className = '' }: BentoGridProps) {
         <HonestStatusCard />
         <ProfileBadgeCard />
         <LangFilterCard />
+      </div>
+
+      <div
+        className="bento-highlights-section"
+        data-testid="bento-v040-highlights"
+      >
+        <div className="bento-highlights-header">
+          <span className="m5-badge">{v040.badge}</span>
+          <h3 className="bento-highlights-title">{v040.title}</h3>
+        </div>
+
+        <div className="bento-highlights-grid">
+          {v040Cards.map((card) => (
+            <article
+              key={card.id}
+              className="bento-highlight-card"
+              data-testid={`bento-highlight-${card.id}`}
+            >
+              <div className="bento-highlight-top">
+                <span className="bento-highlight-icon">{card.icon}</span>
+                <span className="bento-highlight-tag">{card.tag}</span>
+              </div>
+              <h4 className="bento-highlight-card-title">{card.title}</h4>
+              <p className="bento-highlight-card-desc">{card.desc}</p>
+            </article>
+          ))}
+        </div>
       </div>
 
       <div

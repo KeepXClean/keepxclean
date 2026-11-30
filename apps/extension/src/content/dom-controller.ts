@@ -100,8 +100,15 @@ const VALID_TWEET_SCENES = new Set<string>([
   'search',
   'profile',
   'bookmarks',
+  'notifications',
 ]);
-const VALID_TIMELINE_FEEDS = new Set<string>(['for_you', 'following', 'lists']);
+const VALID_TIMELINE_FEEDS = new Set<string>([
+  'for_you',
+  'following',
+  'lists',
+  'communities',
+  'explore',
+]);
 
 function isStringArray(value: unknown): value is string[] {
   if (
@@ -176,8 +183,11 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     isOptionalString(value.tweetId) &&
     isOptionalNumber(value.createdAtMs) &&
     typeof value.text === 'string' &&
+    isOptionalString(value.cardText) &&
     isOptionalString(value.retweetedText) &&
+    isOptionalString(value.retweetedCardText) &&
     isOptionalString(value.quotedText) &&
+    isOptionalString(value.quotedCardText) &&
     isOptionalString(value.lang) &&
     isOptionalBoolean(value.hasMedia) &&
     isOptionalBoolean(value.isPromoted) &&
@@ -649,6 +659,20 @@ export class DomController {
       }
     }
     const quickAnchor = resolveQuickAnchor(article);
+    const existingBlockEntry =
+      author &&
+      this.config &&
+      Object.prototype.hasOwnProperty.call(
+        this.config.localBlocklistUids,
+        author.restId
+      )
+        ? this.config.localBlocklistUids[author.restId]
+        : undefined;
+    const isActivelyBlocked = Boolean(
+      existingBlockEntry &&
+        (existingBlockEntry.expiresAt === undefined ||
+          existingBlockEntry.expiresAt > Date.now())
+    );
     const canQuickBlock = Boolean(
       this.config.enabled &&
         !decision?.blocked &&
@@ -658,7 +682,7 @@ export class DomController {
         /^\d{1,25}$/.test(author.restId) &&
         author.restId !== this.viewerUid &&
         !this.config.whitelistUids[author.restId] &&
-        !this.config.localBlocklistUids[author.restId]
+        !isActivelyBlocked
     );
     if (!canQuickBlock || !quickAnchor) {
       if (record.quick) {

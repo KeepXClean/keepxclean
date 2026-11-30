@@ -8,10 +8,168 @@
       name="description"
       content="Local-first browser extension that filters spam, reply bots, engagement bait, and ads on X (Twitter) with transparent rules and optional community blocklists."
     />
+    <link rel="canonical" href="https://keepxclean.com/" />
+
+    <!-- Multilingual hreflang alternates -->
+    <link rel="alternate" hreflang="x-default" href="https://keepxclean.com/" />
+    <link rel="alternate" hreflang="en" href="https://keepxclean.com/?lang=en" />
+    <link rel="alternate" hreflang="zh-CN" href="https://keepxclean.com/?lang=zh-CN" />
+    <link rel="alternate" hreflang="zh-TW" href="https://keepxclean.com/?lang=zh-TW" />
+    <link rel="alternate" hreflang="ja" href="https://keepxclean.com/?lang=ja" />
+    <link rel="alternate" hreflang="ko" href="https://keepxclean.com/?lang=ko" />
+    <link rel="alternate" hreflang="es" href="https://keepxclean.com/?lang=es" />
+    <link rel="alternate" hreflang="pt" href="https://keepxclean.com/?lang=pt" />
+    <link rel="alternate" hreflang="fr" href="https://keepxclean.com/?lang=fr" />
+    <link rel="alternate" hreflang="de" href="https://keepxclean.com/?lang=de" />
+    <link rel="alternate" hreflang="ru" href="https://keepxclean.com/?lang=ru" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="KeepXClean" />
+    <meta
+      property="og:title"
+      content="KeepXClean — High-Signal Timeline &amp; Reply Filter for X"
+    />
+    <meta
+      property="og:description"
+      content="Deterministic &lt; 1 ms local GraphQL filter for X: blocks reply bots, low-follower Blue reply-guys, impersonators, scam link cards, and ads with zero account login and zero telemetry."
+    />
+    <meta property="og:url" content="https://keepxclean.com/" />
+    <meta property="og:image" content="https://keepxclean.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="KeepXClean — Open-source local-first timeline and reply filter extension for X"
+    />
+
+    <!-- X / Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@linheitu" />
+    <meta name="twitter:creator" content="@linheitu" />
+    <meta
+      name="twitter:title"
+      content="KeepXClean — High-Signal Timeline &amp; Reply Filter for X"
+    />
+    <meta
+      name="twitter:description"
+      content="Deterministic &lt; 1 ms local GraphQL filter for X: blocks reply bots, low-follower Blue reply-guys, impersonators, scam link cards, and ads with zero account login and zero telemetry."
+    />
+    <meta name="twitter:image" content="https://keepxclean.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="KeepXClean — Open-source local-first timeline and reply filter extension for X"
+    />
+
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-256.png" />
+
+    <!-- Structured Data (SoftwareApplication + FAQPage) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://keepxclean.com/#website",
+            "url": "https://keepxclean.com/",
+            "name": "KeepXClean",
+            "description": "Local-first, open-source browser extension that filters spam, reply bots, Blue-verified impression farmers, impersonators, external scam cards, and promoted ads on X (Twitter) in under 1 ms.",
+            "inLanguage": [
+              "en",
+              "zh-CN",
+              "zh-TW",
+              "ja",
+              "ko",
+              "es",
+              "pt",
+              "fr",
+              "de",
+              "ru"
+            ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://keepxclean.com/#software",
+            "name": "KeepXClean",
+            "url": "https://keepxclean.com/",
+            "image": "https://keepxclean.com/og-image.png",
+            "applicationCategory": "BrowserApplication",
+            "operatingSystem": "Chrome, Microsoft Edge, Brave, Arc, Firefox (Desktop)",
+            "softwareVersion": "0.4.0",
+            "license": "https://github.com/KeepXClean/keepxclean/blob/main/LICENSE",
+            "downloadUrl": "https://chromewebstore.google.com/detail/keepxclean/plngcinmibjmkjjpfjemhfabjfjjkhhd",
+            "codeRepository": "https://github.com/KeepXClean/keepxclean",
+            "sameAs": [
+              "https://chromewebstore.google.com/detail/keepxclean/plngcinmibjmkjjpfjemhfabjfjjkhhd",
+              "https://github.com/KeepXClean/keepxclean",
+              "https://x.com/linheitu"
+            ],
+            "author": {
+              "@type": "Person",
+              "name": "linmo",
+              "url": "https://x.com/linheitu"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "featureList": [
+              "Deterministic < 1 ms local X GraphQL response filtering",
+              "Personal Blue-verified reply-guy and duplicate-reply spam filtering",
+              "X Card external link domain and card preview text inspection",
+              "Timed Mute (24h, 7d, 30d, or Permanent) for keywords, domains, and accounts",
+              "Inline + Exclude Word false-positive recovery across custom, cloud, and offline packs",
+              "10-language public keyword packs (45 built-in rules) and offline .kxc-pack.json rule packs",
+              "Per-scene modes for For You, Following, Lists, Communities, Explore, Replies, and Search plus Bookmarks & Notifications safe modes",
+              "Zero account login, zero telemetry, Manifest V3 (storage + alarms permissions only)"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://keepxclean.com/#faq-schema",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does KeepXClean access my X account passwords, tokens, or private messages?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X and never sent to KeepXClean servers."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Will running KeepXClean slow down my browser or timeline scrolling?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. KeepXClean runs a deterministic local rule engine in under 1 ms per tweet without cloud AI calls or background DOM scraping, keeping timeline scrolling smooth at 60/120 FPS."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where can I install KeepXClean, and which browsers are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "KeepXClean is available on the Chrome Web Store (Extension ID: plngcinmibjmkjjpfjemhfabjfjjkhhd) for Chrome, Edge, Brave, Arc, and other Chromium desktop browsers, with auditable open-source builds on GitHub Releases."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do Timed Mute, Inline Exclude Words, and Native X Mute/Block Sync work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Keywords, external domains, and blocked accounts can be muted for 24h, 7d, 30d, or permanently (temporary mutes stay strictly device-local). Expanded folded bars let you add an inline Exclude Word in one click, and optional X sync lets you choose Local-only, X Mute, or X Block."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

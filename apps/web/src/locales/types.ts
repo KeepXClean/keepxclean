@@ -207,6 +207,15 @@ export interface BentoV030HighlightsTranslations {
   dryRunTriage: BentoHighlightItem;
 }
 
+export interface BentoV040HighlightsTranslations {
+  badge: string;
+  title: string;
+  blueReplyDefense: BentoHighlightItem;
+  cardAndScene: BentoHighlightItem;
+  timedMute: BentoHighlightItem;
+  inlineExcludeAndSync: BentoHighlightItem;
+}
+
 export interface BentoTranslations {
   badge: string;
   title: string;
@@ -219,6 +228,7 @@ export interface BentoTranslations {
   card4: BentoCard4Translations;
   v020Highlights: BentoV020HighlightsTranslations;
   v030Highlights: BentoV030HighlightsTranslations;
+  v040Highlights: BentoV040HighlightsTranslations;
 }
 
 export interface ArchitectureTranslations {

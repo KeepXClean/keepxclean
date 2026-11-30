@@ -33,6 +33,8 @@ const FORBIDDEN_PACK_KEYS = new Set([
   'localBlocklistUids',
   'customApiBaseUrl',
   'syncNativeXBlock',
+  'nativeXSyncMode',
+  'cloudKeywordExcludeWords',
   'enableCrowdReport',
   'enableSync',
   'enableCloudKeywords',
@@ -6382,6 +6384,19 @@ function validateKeywordItem(
     if (cat) clean.packCategory = cat;
   }
 
+  if (raw.expiresAt !== undefined) {
+    if (
+      typeof raw.expiresAt !== 'number' ||
+      !Number.isInteger(raw.expiresAt) ||
+      raw.expiresAt <= 0
+    ) {
+      throw new Error(
+        `keywords[${idx}].expiresAt must be a positive integer timestamp`
+      );
+    }
+    clean.expiresAt = raw.expiresAt;
+  }
+
   return { item: clean, regexCostWeight };
 }
 
@@ -6438,6 +6453,19 @@ function validateDomainItem(raw: unknown, idx: number): DomainRuleItem {
     }
     const note = raw.note.trim();
     if (note) clean.note = note;
+  }
+
+  if (raw.expiresAt !== undefined) {
+    if (
+      typeof raw.expiresAt !== 'number' ||
+      !Number.isInteger(raw.expiresAt) ||
+      raw.expiresAt <= 0
+    ) {
+      throw new Error(
+        `domains[${idx}].expiresAt must be a positive integer timestamp`
+      );
+    }
+    clean.expiresAt = raw.expiresAt;
   }
 
   return clean;
@@ -6524,6 +6552,19 @@ function validateBlockedUidItem(raw: unknown, idx: number): AccountListEntry {
       }
       clean.avatarUrl = avatarUrl;
     }
+  }
+
+  if (raw.expiresAt !== undefined) {
+    if (
+      typeof raw.expiresAt !== 'number' ||
+      !Number.isInteger(raw.expiresAt) ||
+      raw.expiresAt <= 0
+    ) {
+      throw new Error(
+        `blockedUids[${idx}].expiresAt must be a positive integer timestamp`
+      );
+    }
+    clean.expiresAt = raw.expiresAt;
   }
 
   return clean;

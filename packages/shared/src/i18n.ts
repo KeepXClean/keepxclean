@@ -301,6 +301,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Exempted: your own post or reply (viewerUid)',
     whitelist: 'Exempted: account is on your explicit allowlist',
     bookmarks_scene: 'Exempted: Bookmarks scene only strips promoted ads',
+    notifications_scene:
+      'Exempted: Notifications scene only strips promoted ads',
     scene_bypass: 'Exempted: scene mode is set to Bypass',
     followed_author: 'Exempted: account you follow',
     follower_reply: 'Exempted: link-free reply from a follower',
@@ -322,6 +324,7 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: '已豁免：本人发布的推文或回复',
     whitelist: '已豁免：账号位于本地白名单',
     bookmarks_scene: '已豁免：书签页默认免拦（仅去推广广告）',
+    notifications_scene: '已豁免：通知页默认免拦（仅去推广广告）',
     scene_bypass: '已豁免：当前场景已设为免拦放行',
     followed_author: '已豁免：你已关注的账号',
     follower_reply: '已豁免：关注你的粉丝无外链互动',
@@ -343,6 +346,7 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: '已豁免：本人發布的推文或回覆',
     whitelist: '已豁免：帳號位於本地白名單',
     bookmarks_scene: '已豁免：書籤頁預設免攔（僅去推廣廣告）',
+    notifications_scene: '已豁免：通知頁預設免攔（僅去推廣廣告）',
     scene_bypass: '已豁免：目前場景已設為免攔放行',
     followed_author: '已豁免：你已跟隨的帳號',
     follower_reply: '已豁免：跟隨你的粉絲無外鏈互動',
@@ -364,6 +368,7 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: '除外：自分のポスト・返信（viewerUid）',
     whitelist: '除外：ホワイトリスト登録アカウント',
     bookmarks_scene: '除外：ブックマーク画面はプロモ広告のみ除去',
+    notifications_scene: '除外：通知画面はプロモ広告のみ除去',
     scene_bypass: '除外：対象シーンがスルー設定',
     followed_author: '除外：フォロー中のアカウント',
     follower_reply: '除外：フォロワーからの外部リンクなし返信',
@@ -385,6 +390,7 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: '예외 적용: 내가 작성한 게시물/답글',
     whitelist: '예외 적용: 허용 목록(화이트리스트) 계정',
     bookmarks_scene: '예외 적용: 북마크 화면은 프로모션 광고만 숨김',
+    notifications_scene: '예외 적용: 알림 화면은 프로모션 광고만 숨김',
     scene_bypass: '예외 적용: 현재 화면 모드가 통과(Bypass)로 설정됨',
     followed_author: '예외 적용: 내가 팔로우하는 계정',
     follower_reply: '예외 적용: 나를 팔로우하는 사용자의 링크 없는 답글',
@@ -406,6 +412,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Exento: tu propia publicación o respuesta',
     whitelist: 'Exento: cuenta en tu lista blanca',
     bookmarks_scene: 'Exento: Guardados solo oculta anuncios promocionados',
+    notifications_scene:
+      'Exento: Notificaciones solo oculta anuncios promocionados',
     scene_bypass: 'Exento: escena configurada en modo omitir',
     followed_author: 'Exento: cuenta que sigues',
     follower_reply: 'Exento: respuesta sin enlaces de un seguidor',
@@ -427,6 +435,7 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Isento: sua própria publicação ou resposta',
     whitelist: 'Isento: conta na sua lista de permissões',
     bookmarks_scene: 'Isento: Itens salvos remove apenas anúncios',
+    notifications_scene: 'Isento: Notificações remove apenas anúncios',
     scene_bypass: 'Isento: cena configurada para ignorar filtros',
     followed_author: 'Isento: conta que você segue',
     follower_reply: 'Isento: resposta sem links de um seguidor',
@@ -448,6 +457,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Exempté : votre propre publication ou réponse',
     whitelist: 'Exempté : compte dans votre liste blanche',
     bookmarks_scene: 'Exempté : les Signets retirent uniquement les publicités',
+    notifications_scene:
+      'Exempté : les Notifications retirent uniquement les publicités',
     scene_bypass: 'Exempté : scène configurée en contournement',
     followed_author: 'Exempté : compte que vous suivez',
     follower_reply: 'Exempté : réponse sans lien d’un abonné',
@@ -469,6 +480,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Ausgenommen: eigener Beitrag oder eigene Antwort',
     whitelist: 'Ausgenommen: Konto auf deiner Positivliste',
     bookmarks_scene: 'Ausgenommen: Lesezeichen entfernen nur Werbeanzeigen',
+    notifications_scene:
+      'Ausgenommen: Mitteilungen entfernen nur Werbeanzeigen',
     scene_bypass: 'Ausgenommen: Szenenmodus auf Durchlassen gesetzt',
     followed_author: 'Ausgenommen: Konto, dem du folgst',
     follower_reply: 'Ausgenommen: linkfreie Antwort eines Followers',
@@ -490,6 +503,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     viewer_self: 'Исключение: ваш собственный пост или ответ',
     whitelist: 'Исключение: аккаунт в белом списке',
     bookmarks_scene: 'Исключение: в Закладках скрывается только реклама',
+    notifications_scene:
+      'Исключение: в Уведомлениях скрывается только реклама',
     scene_bypass: 'Исключение: для раздела включён пропуск фильтров',
     followed_author: 'Исключение: вы читаете этот аккаунт',
     follower_reply: 'Исключение: ответ подписчика без внешних ссылок',
@@ -1249,6 +1264,10 @@ export interface EngineMessages {
   grokShortMentionReason: string;
   grokHiddenReplyReason: string;
   replyDuplicateReason: string;
+  replyBlueMediaReason: string;
+  replyBlueWaterReason: string;
+  replyBlueHighRateReason: (rate: number) => string;
+  replyBlueStrictReason: string;
   domainFilterReason: (scopeLabel: string, domain: string) => string;
   rulePackKeywordReason: (
     packName: string,
@@ -1282,6 +1301,7 @@ export interface EngineMessages {
     authorFollowers: string;
     followers: string;
     bioLinkThreshold: string;
+    blueFollowersThreshold: string;
     weightedLength: string;
     minThreshold: string;
     maxThreshold: string;
@@ -1329,6 +1349,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Short @grok summon reply',
     grokHiddenReplyReason: 'Hidden @grok reply',
     replyDuplicateReason: 'Duplicate copy-paste reply in thread',
+    replyBlueMediaReason:
+      'Low-follower Blue-verified textless media reply farming',
+    replyBlueWaterReason:
+      'Low-follower Blue-verified short filler reply farming',
+    replyBlueHighRateReason: (r) =>
+      `Low-follower Blue-verified chronic reply spammer (${r}/day)`,
+    replyBlueStrictReason:
+      'Unfollowed low-follower Blue-verified top-level reply',
     domainFilterReason: (s, d) => `${s} matched blocked domain "${d}"`,
     rulePackKeywordReason: (pk, s, p) => `Rule pack "${pk}": ${s} matched "${p}"`,
     rulePackDomainReason: (pk, s, d) => `Rule pack "${pk}": ${s} matched domain "${d}"`,
@@ -1354,6 +1382,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Reply author followers',
       followers: 'Followers',
       bioLinkThreshold: 'Bio-link limit',
+      blueFollowersThreshold: 'Blue-reply follower limit',
       weightedLength: 'Weighted length',
       minThreshold: 'Minimum required',
       maxThreshold: 'Max allowed length',
@@ -1398,6 +1427,10 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: '评论区 @grok 短召唤回复',
     grokHiddenReplyReason: '已隐藏 @grok 回复',
     replyDuplicateReason: '同贴重复复读水军回复',
+    replyBlueMediaReason: '低粉个人蓝标无文字纯配图抢评',
+    replyBlueWaterReason: '低粉个人蓝标短水评赚分成抢楼',
+    replyBlueHighRateReason: (r) => `低粉个人蓝标高频抢评水军 (日均 ${r} 条)`,
+    replyBlueStrictReason: '陌生低粉个人蓝标首层抢评',
     domainFilterReason: (s, d) => `${s}命中屏蔽域名「${d}」`,
     rulePackKeywordReason: (pk, s, p) => `规则包「${pk}」：${s}命中「${p}」`,
     rulePackDomainReason: (pk, s, d) => `规则包「${pk}」：${s}命中域名「${d}」`,
@@ -1423,6 +1456,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: '当前账号粉丝',
       followers: '粉丝数',
       bioLinkThreshold: '外链门槛',
+      blueFollowersThreshold: '蓝标抢评粉丝门槛',
       weightedLength: '加权长度',
       minThreshold: '最低门槛',
       maxThreshold: '最大允许长度',
@@ -1467,6 +1501,10 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: '回覆區 @grok 短召喚回覆',
     grokHiddenReplyReason: '已隱藏 @grok 回覆',
     replyDuplicateReason: '同貼重複洗版回覆',
+    replyBlueMediaReason: '低粉個人藍標無文字純配圖搶評',
+    replyBlueWaterReason: '低粉個人藍標短水評賺分潤搶樓',
+    replyBlueHighRateReason: (r) => `低粉個人藍標高頻搶評水軍 (日均 ${r} 則)`,
+    replyBlueStrictReason: '陌生低粉個人藍標首層搶評',
     domainFilterReason: (s, d) => `${s}命中封鎖網域「${d}」`,
     rulePackKeywordReason: (pk, s, p) => `規則包「${pk}」：${s}命中「${p}」`,
     rulePackDomainReason: (pk, s, d) => `規則包「${pk}」：${s}命中網域「${d}」`,
@@ -1492,6 +1530,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: '目前帳號粉絲',
       followers: '粉絲數',
       bioLinkThreshold: '外鏈門檻',
+      blueFollowersThreshold: '藍標搶評粉絲門檻',
       weightedLength: '加權長度',
       minThreshold: '最低門檻',
       maxThreshold: '最大允許長度',
@@ -1536,6 +1575,11 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: '返信欄の短い @grok 呼び出し',
     grokHiddenReplyReason: '@grok の返信を非表示',
     replyDuplicateReason: '同スレッド内の重複コピペ返信',
+    replyBlueMediaReason: '低フォロワー青バッジの無言メディア連投（インプレ稼ぎ）',
+    replyBlueWaterReason: '低フォロワー青バッジの短文・定型リプ（インプレ稼ぎ）',
+    replyBlueHighRateReason: (r) =>
+      `低フォロワー青バッジの高頻度インプレ稼ぎ (日平均 ${r} 件)`,
+    replyBlueStrictReason: '未フォローの低フォロワー青バッジによる直リプ',
     domainFilterReason: (s, d) => `${s}がブロック対象ドメイン「${d}」に一致`,
     rulePackKeywordReason: (pk, s, p) => `ルールパック「${pk}」: ${s}が「${p}」に一致`,
     rulePackDomainReason: (pk, s, d) => `ルールパック「${pk}」: ${s}がドメイン「${d}」に一致`,
@@ -1561,6 +1605,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: '返信者のフォロワー数',
       followers: 'フォロワー数',
       bioLinkThreshold: 'リンク判定上限',
+      blueFollowersThreshold: '青バッジ判定フォロワー上限',
       weightedLength: '重み付き文字長',
       minThreshold: '最小しきい値',
       maxThreshold: '最大許容長',
@@ -1605,6 +1650,11 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: '답글창 짧은 @grok 호출',
     grokHiddenReplyReason: '숨겨진 @grok 답글',
     replyDuplicateReason: '동일 스레드 중복 복붙 답글',
+    replyBlueMediaReason: '저팔로워 블루 인증 무텍스트 이미지 도배 답글',
+    replyBlueWaterReason: '저팔로워 블루 인증 초단문 수익성 도배 답글',
+    replyBlueHighRateReason: (r) =>
+      `저팔로워 블루 인증 고빈도 도배 답글 (일평균 ${r}건)`,
+    replyBlueStrictReason: '미팔로우 저팔로워 블루 인증 1차 답글',
     domainFilterReason: (s, d) => `${s} 차단 도메인 "${d}" 일치`,
     rulePackKeywordReason: (pk, s, p) => `규칙 팩 "${pk}": ${s} "${p}" 일치`,
     rulePackDomainReason: (pk, s, d) => `규칙 팩 "${pk}": ${s} 도메인 "${d}" 일치`,
@@ -1630,6 +1680,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: '현재 계정 팔로워',
       followers: '팔로워 수',
       bioLinkThreshold: '외부 링크 기준',
+      blueFollowersThreshold: '블루 답글 팔로워 상한',
       weightedLength: '가중 길이',
       minThreshold: '최소 기준',
       maxThreshold: '최대 허용 길이',
@@ -1675,6 +1726,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Mención breve a @grok en respuestas',
     grokHiddenReplyReason: 'Respuesta de @grok oculta',
     replyDuplicateReason: 'Respuesta duplicada en el mismo hilo',
+    replyBlueMediaReason:
+      'Respuesta Blue de pocos seguidores solo con imagen/video',
+    replyBlueWaterReason:
+      'Respuesta Blue breve de relleno para alcance',
+    replyBlueHighRateReason: (r) =>
+      `Cuenta Blue masiva en respuestas (${r} posts/día)`,
+    replyBlueStrictReason:
+      'Respuesta directa de cuenta Blue no seguida con pocos seguidores',
     domainFilterReason: (s, d) => `${s} coincide con el dominio bloqueado "${d}"`,
     rulePackKeywordReason: (pk, s, p) => `Paquete "${pk}": ${s} coincide con "${p}"`,
     rulePackDomainReason: (pk, s, d) => `Paquete "${pk}": ${s} coincide con dominio "${d}"`,
@@ -1700,6 +1759,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Seguidores del autor',
       followers: 'Seguidores',
       bioLinkThreshold: 'Límite enlaces bio',
+      blueFollowersThreshold: 'Límite seguidores Blue',
       weightedLength: 'Longitud ponderada',
       minThreshold: 'Mínimo requerido',
       maxThreshold: 'Longitud máx. permitida',
@@ -1745,6 +1805,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Menção curta a @grok nas respostas',
     grokHiddenReplyReason: 'Resposta do @grok ocultada',
     replyDuplicateReason: 'Resposta duplicada no mesmo tópico',
+    replyBlueMediaReason:
+      'Resposta Blue de poucos seguidores apenas com mídia',
+    replyBlueWaterReason:
+      'Resposta Blue curta e genérica para alcance',
+    replyBlueHighRateReason: (r) =>
+      `Conta Blue de alta frequência nas respostas (${r}/dia)`,
+    replyBlueStrictReason:
+      'Resposta direta de conta Blue não seguida com poucos seguidores',
     domainFilterReason: (s, d) => `${s} corresponde ao domínio bloqueado "${d}"`,
     rulePackKeywordReason: (pk, s, p) => `Pacote "${pk}": ${s} corresponde a "${p}"`,
     rulePackDomainReason: (pk, s, d) => `Pacote "${pk}": ${s} corresponde ao domínio "${d}"`,
@@ -1770,6 +1838,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Seguidores da conta',
       followers: 'Seguidores',
       bioLinkThreshold: 'Limite de link na bio',
+      blueFollowersThreshold: 'Limite de seguidores Blue',
       weightedLength: 'Comprimento ponderado',
       minThreshold: 'Mínimo exigido',
       maxThreshold: 'Comprimento máx.',
@@ -1815,6 +1884,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Mention courte @grok en réponse',
     grokHiddenReplyReason: 'Réponse @grok masquée',
     replyDuplicateReason: 'Réponse dupliquée dans ce fil',
+    replyBlueMediaReason:
+      'Réponse Blue peu suivie uniquement média (chasse aux vues)',
+    replyBlueWaterReason:
+      'Réponse Blue courte et générique (chasse aux vues)',
+    replyBlueHighRateReason: (r) =>
+      `Compte Blue hyperactif en réponses (${r}/j)`,
+    replyBlueStrictReason:
+      'Réponse directe d’un compte Blue non suivi à peu d’abonnés',
     domainFilterReason: (s, d) => `${s} correspond au domaine bloqué « ${d} »`,
     rulePackKeywordReason: (pk, s, p) => `Pack « ${pk} » : ${s} contient « ${p} »`,
     rulePackDomainReason: (pk, s, d) => `Pack « ${pk} » : ${s} correspond au domaine « ${d} »`,
@@ -1840,6 +1917,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Abonnés du compte',
       followers: 'Abonnés',
       bioLinkThreshold: 'Seuil lien bio',
+      blueFollowersThreshold: 'Seuil abonnés Blue',
       weightedLength: 'Longueur pondérée',
       minThreshold: 'Minimum requis',
       maxThreshold: 'Longueur max. autorisée',
@@ -1885,6 +1963,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Kurzer @grok-Aufruf in Antworten',
     grokHiddenReplyReason: 'Ausgeblendete @grok-Antwort',
     replyDuplicateReason: 'Doppelte Copy-Paste-Antwort im Thread',
+    replyBlueMediaReason:
+      'Textlose Medien-Antwort eines Blue-Kontos mit wenig Followern',
+    replyBlueWaterReason:
+      'Kurze Floskel-Antwort eines Blue-Kontos (Reichweiten-Farming)',
+    replyBlueHighRateReason: (r) =>
+      `Dauer-Antwort-Spam eines Blue-Kontos (${r}/Tag)`,
+    replyBlueStrictReason:
+      'Direkte Antwort eines fremden Blue-Kontos mit wenig Followern',
     domainFilterReason: (s, d) => `${s} trifft blockierte Domain „${d}“`,
     rulePackKeywordReason: (pk, s, p) => `Regelpaket „${pk}“: ${s} trifft „${p}“`,
     rulePackDomainReason: (pk, s, d) => `Regelpaket „${pk}“: ${s} trifft Domain „${d}“`,
@@ -1910,6 +1996,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Follower des Kontos',
       followers: 'Follower',
       bioLinkThreshold: 'Bio-Link-Schwelle',
+      blueFollowersThreshold: 'Blue-Follower-Schwelle',
       weightedLength: 'Gewichtete Länge',
       minThreshold: 'Mindestwert',
       maxThreshold: 'Max. erlaubte Länge',
@@ -1955,6 +2042,14 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
     grokShortMentionReason: 'Короткий вызов @grok в ответах',
     grokHiddenReplyReason: 'Скрытый ответ @grok',
     replyDuplicateReason: 'Повторяющийся ответ в ветке',
+    replyBlueMediaReason:
+      'Медиа-спам без текста от Blue-аккаунта с малым числом подписчиков',
+    replyBlueWaterReason:
+      'Короткий шаблонный ответ Blue-аккаунта ради охватов',
+    replyBlueHighRateReason: (r) =>
+      `Массовый спам ответами от Blue-аккаунта (${r}/день)`,
+    replyBlueStrictReason:
+      'Прямой ответ незнакомого Blue-аккаунта с малым числом подписчиков',
     domainFilterReason: (s, d) => `${s}: заблокированный домен «${d}»`,
     rulePackKeywordReason: (pk, s, p) => `Набор «${pk}»: ${s} — совпадение «${p}»`,
     rulePackDomainReason: (pk, s, d) => `Набор «${pk}»: ${s} — домен «${d}»`,
@@ -1980,6 +2075,7 @@ const ENGINE_MESSAGES: Record<SupportedLocale, EngineMessages> = {
       authorFollowers: 'Подписчики аккаунта',
       followers: 'Подписчики',
       bioLinkThreshold: 'Лимит для био-ссылок',
+      blueFollowersThreshold: 'Порог подписчиков Blue',
       weightedLength: 'Взвешенная длина',
       minThreshold: 'Мин. порог',
       maxThreshold: 'Макс. допустимая длина',
@@ -2009,6 +2105,7 @@ export interface BridgeMessages {
   requestFailed: string;
   accountSwitched: string;
   blockUnconfirmed: string;
+  muteUnconfirmed: string;
   invalidBlockPage: string;
   requestTimeout: string;
 }
@@ -2026,6 +2123,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X could not complete the request; check your login status',
     accountSwitched: 'X account changed; outcome unconfirmed',
     blockUnconfirmed: 'X did not confirm the block; outcome unconfirmed',
+    muteUnconfirmed: 'X did not confirm the mute; outcome unconfirmed',
     invalidBlockPage: 'Invalid blocklist pagination response from X',
     requestTimeout: 'X request timed out; outcome unconfirmed',
   },
@@ -2041,6 +2139,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X 未能完成请求，请检查登录状态后重试',
     accountSwitched: 'X 账号已切换，结果未确认',
     blockUnconfirmed: 'X 未确认目标账号已拉黑，结果未确认',
+    muteUnconfirmed: 'X 未确认目标账号已静音，结果未确认',
     invalidBlockPage: 'X 黑名单分页响应无效',
     requestTimeout: 'X 请求超时，结果未确认',
   },
@@ -2056,6 +2155,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X 未能完成請求，請檢查登入狀態後重試',
     accountSwitched: 'X 帳號已切換，結果未確認',
     blockUnconfirmed: 'X 未確認目標帳號已封鎖，結果未確認',
+    muteUnconfirmed: 'X 未確認目標帳號已靜音，結果未確認',
     invalidBlockPage: 'X 黑名單分頁回應無效',
     requestTimeout: 'X 請求逾時，結果未確認',
   },
@@ -2071,6 +2171,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X がリクエストを完了できませんでした。ログイン状態を確認してください',
     accountSwitched: 'X アカウントが切り替わりました（結果未確認）',
     blockUnconfirmed: 'X からブロック完了の確認が得られませんでした',
+    muteUnconfirmed: 'X からミュート完了の確認が得られませんでした',
     invalidBlockPage: 'X ブロック一覧の応答形式が無効です',
     requestTimeout: 'X へのリクエストがタイムアウトしました（結果未確認）',
   },
@@ -2086,6 +2187,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X 요청을 완료하지 못했습니다. 로그인 상태를 확인하세요',
     accountSwitched: 'X 계정이 전환되어 결과를 확인할 수 없습니다',
     blockUnconfirmed: 'X에서 차단 완료가 확인되지 않았습니다',
+    muteUnconfirmed: 'X에서 뮤트 완료가 확인되지 않았습니다',
     invalidBlockPage: 'X 차단 목록 페이지 응답이 올바르지 않습니다',
     requestTimeout: 'X 요청 시간이 초과되었습니다 (결과 미확인)',
   },
@@ -2101,6 +2203,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X no pudo completar la solicitud; verifica tu sesión',
     accountSwitched: 'La cuenta de X cambió; resultado sin confirmar',
     blockUnconfirmed: 'X no confirmó el bloqueo; resultado sin confirmar',
+    muteUnconfirmed: 'X no confirmó el silenciamiento; resultado sin confirmar',
     invalidBlockPage: 'Respuesta de paginación de bloqueados no válida',
     requestTimeout: 'Tiempo de espera agotado en X; resultado sin confirmar',
   },
@@ -2116,6 +2219,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'O X não pôde concluir a solicitação; verifique seu login',
     accountSwitched: 'A conta do X foi alterada; resultado não confirmado',
     blockUnconfirmed: 'O X não confirmou o bloqueio; resultado não confirmado',
+    muteUnconfirmed: 'O X não confirmou o silenciamento; resultado não confirmado',
     invalidBlockPage: 'Resposta de paginação da lista de bloqueio inválida',
     requestTimeout: 'Tempo esgotado na solicitação ao X; resultado não confirmado',
   },
@@ -2131,6 +2235,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X n’a pas pu traiter la requête ; vérifiez votre connexion',
     accountSwitched: 'Le compte X a changé ; résultat non confirmé',
     blockUnconfirmed: 'X n’a pas confirmé le blocage ; résultat non confirmé',
+    muteUnconfirmed: 'X n’a pas confirmé le masquage ; résultat non confirmé',
     invalidBlockPage: 'Réponse de pagination de la liste de blocage invalide',
     requestTimeout: 'Délai d’attente X dépassé ; résultat non confirmé',
   },
@@ -2146,6 +2251,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X konnte die Anfrage nicht abschließen; Anmeldung prüfen',
     accountSwitched: 'X-Konto gewechselt; Ergebnis unbestätigt',
     blockUnconfirmed: 'X hat die Blockierung nicht bestätigt; Ergebnis unbestätigt',
+    muteUnconfirmed: 'X hat die Stummschaltung nicht bestätigt; Ergebnis unbestätigt',
     invalidBlockPage: 'Ungültige Seitenantwort der X-Blockierliste',
     requestTimeout: 'Zeitüberschreitung bei X-Anfrage; Ergebnis unbestätigt',
   },
@@ -2161,6 +2267,7 @@ const BRIDGE_MESSAGES: Record<SupportedLocale, BridgeMessages> = {
     requestFailed: 'X не смог выполнить запрос; проверьте вход в аккаунт',
     accountSwitched: 'Аккаунт X переключён; результат не подтверждён',
     blockUnconfirmed: 'X не подтвердил блокировку; результат не подтверждён',
+    muteUnconfirmed: 'X не подтвердил игнорирование; результат не подтверждён',
     invalidBlockPage: 'Некорректный ответ пагинации чёрного списка X',
     requestTimeout: 'Время ожидания ответа X истекло; результат не подтверждён',
   },

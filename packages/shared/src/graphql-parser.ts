@@ -2,6 +2,8 @@ import {
   deriveTweetTimestampMs,
   evaluateAuthorProfile,
   evaluateTweet,
+  isValidDomainRule,
+  normalizeDomainRule,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
 } from './engine';
@@ -21,6 +23,7 @@ import type {
 export const RESERVED_X_PATHS = new Set([
   'home',
   'explore',
+  'trends',
   'notifications',
   'messages',
   'bookmarks',
@@ -45,8 +48,13 @@ export function detectSceneFromUrl(
   pagePathname = '/'
 ): TweetScene {
   const pathPart = graphqlUrl.split(/[?#]/, 1)[0] ?? graphqlUrl;
-  if (/TweetDetail/i.test(pathPart) || /\/status\/\d+/.test(pagePathname)) {
-    return 'reply';
+  if (
+    /(?:^|\/)(?:NotificationsTimeline|NotificationsAll|NotificationsMentions)\/?$/i.test(
+      pathPart
+    ) ||
+    /^\/(?:i\/)?notifications(?:\/|$)/i.test(pagePathname)
+  ) {
+    return 'notifications';
   }
   if (
     /(?:^|\/)(?:Bookmarks|BookmarkFolderTimeline|BookmarkSearchTimeline)\/?$/i.test(
@@ -57,10 +65,14 @@ export function detectSceneFromUrl(
     return 'bookmarks';
   }
   if (
-    /SearchTimeline/i.test(pathPart) ||
-    pagePathname.startsWith('/search')
+    /SearchTimeline|TweetQuotes/i.test(pathPart) ||
+    pagePathname.startsWith('/search') ||
+    /\/status\/\d+\/quotes(?:\/|$)/i.test(pagePathname)
   ) {
     return 'search';
+  }
+  if (/TweetDetail/i.test(pathPart) || /\/status\/\d+/.test(pagePathname)) {
+    return 'reply';
   }
   const profileHandle = pagePathname
     .match(
@@ -78,7 +90,8 @@ export function detectSceneFromUrl(
 
 /**
  * Distinguishes Home "Following" (`HomeLatestTimeline`), "For You" (`HomeTimeline`),
- * and X Lists (`ListLatestTweetsTimeline`, `/i/lists/*`) feeds.
+ * X Lists (`ListLatestTweetsTimeline`, `/i/lists/*`), X Communities (`CommunityTweetsTimeline`,
+ * `/i/communities/*`), and Explore/Trends (`ExplorePage`, `/explore*`) feeds.
  * Always tests `/HomeLatestTimeline/i` before `/HomeTimeline/i`.
  */
 export function detectTimelineFeedFromUrl(
@@ -97,6 +110,20 @@ export function detectTimelineFeedFromUrl(
     /^\/i\/lists(?:\/|$)/i.test(pagePathname)
   ) {
     return 'lists';
+  }
+  if (
+    /Communit(?:y|ies)(?:Tweets|Ranked|FetchOne|Main)?Timeline/i.test(
+      pathPart
+    ) ||
+    /^\/i\/communities(?:\/|$)/i.test(pagePathname)
+  ) {
+    return 'communities';
+  }
+  if (
+    /(?:ExplorePage|ExploreSidebar|GenericTimelineById)/i.test(pathPart) ||
+    /^\/(?:i\/)?(?:explore|trends)(?:\/|$)/i.test(pagePathname)
+  ) {
+    return 'explore';
   }
   return undefined;
 }
@@ -430,6 +457,188 @@ function countTweetTags(rawTweet: any, fallbackText: string): {
   return { hashtags, cashtags };
 }
 
+const CARD_URL_KEYS = new Set([
+  'card_url',
+  'cta_url',
+  'dest_url',
+  'website_url',
+  'website_dest_url',
+  'vanity_url',
+  'domain',
+]);
+
+const CARD_TEXT_KEYS = new Set(['title', 'description', 'summary']);
+
+const IGNORED_CARD_HOSTS = new Set([
+  't.co',
+  'x.com',
+  'www.x.com',
+  'twitter.com',
+  'www.twitter.com',
+]);
+
+function normalizeCardUrlValue(rawVal: unknown, isBareDomainKey = false): string | null {
+  if (typeof rawVal !== 'string') return null;
+  const trimmed = rawVal.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      if (IGNORED_CARD_HOSTS.has(host)) return null;
+      return trimmed;
+    } catch {
+      return null;
+    }
+  }
+  if (isBareDomainKey) {
+    const candidateDomain = normalizeDomainRule(trimmed);
+    if (
+      candidateDomain &&
+      !IGNORED_CARD_HOSTS.has(candidateDomain) &&
+      isValidDomainRule(candidateDomain)
+    ) {
+      return `https://${candidateDomain}`;
+    }
+  }
+  return null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractCardMetadata(...rawTweets: any[]): {
+  urls: string[];
+  cardText?: string;
+} {
+  const urls: string[] = [];
+  const seenUrls = new Set<string>();
+  const textParts: string[] = [];
+  const seenTexts = new Set<string>();
+  let totalTextLen = 0;
+
+  const pushUrl = (raw: unknown, isBareDomain = false) => {
+    const normalized = normalizeCardUrlValue(raw, isBareDomain);
+    if (normalized && !seenUrls.has(normalized)) {
+      seenUrls.add(normalized);
+      urls.push(normalized);
+    }
+  };
+
+  const pushText = (raw: unknown) => {
+    if (typeof raw !== 'string' || totalTextLen >= 1000) return;
+    const trimmed = raw.trim();
+    if (!trimmed || /^https?:\/\/t\.co\//i.test(trimmed)) return;
+    const capped =
+      totalTextLen + trimmed.length > 1000
+        ? trimmed.slice(0, 1000 - totalTextLen)
+        : trimmed;
+    if (!seenTexts.has(capped)) {
+      seenTexts.add(capped);
+      textParts.push(capped);
+      totalTextLen += capped.length;
+    }
+  };
+
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const card = rt.card;
+    if (!card || typeof card !== 'object') continue;
+    const cardRoot =
+      card.legacy && typeof card.legacy === 'object' ? card.legacy : card;
+    pushUrl(cardRoot.url);
+    pushUrl(card.url);
+
+    const bindings = cardRoot.binding_values ?? card.binding_values;
+    const entries: Array<[string, unknown]> = [];
+    if (Array.isArray(bindings)) {
+      for (const item of bindings) {
+        if (item && typeof item === 'object' && typeof item.key === 'string') {
+          const val =
+            item.value?.string_value ??
+            item.string_value ??
+            (typeof item.value === 'string' ? item.value : undefined);
+          entries.push([item.key, val]);
+        }
+      }
+    } else if (bindings && typeof bindings === 'object') {
+      for (const key of Object.keys(bindings)) {
+        const rawEntry = bindings[key];
+        const val =
+          typeof rawEntry === 'string'
+            ? rawEntry
+            : rawEntry?.string_value ?? rawEntry?.value?.string_value;
+        entries.push([key, val]);
+      }
+    }
+
+    for (const [key, val] of entries) {
+      const lowerKey = key.toLowerCase();
+      if (CARD_URL_KEYS.has(lowerKey)) {
+        pushUrl(
+          val,
+          lowerKey === 'vanity_url' || lowerKey === 'domain'
+        );
+      } else if (CARD_TEXT_KEYS.has(lowerKey)) {
+        pushText(val);
+      } else if (
+        lowerKey === 'unified_card' &&
+        typeof val === 'string' &&
+        val.length > 2 &&
+        val.length <= 32768
+      ) {
+        try {
+          const uc = JSON.parse(val);
+          if (uc?.destination_objects && typeof uc.destination_objects === 'object') {
+            for (const dest of Object.values(uc.destination_objects) as Array<
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              Record<string, any>
+            >) {
+              const urlData = dest?.data?.url_data;
+              if (urlData && typeof urlData === 'object') {
+                pushUrl(urlData.url);
+                pushUrl(urlData.vanity_url, true);
+              }
+            }
+          }
+          if (uc?.component_objects && typeof uc.component_objects === 'object') {
+            for (const comp of Object.values(uc.component_objects) as Array<
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              Record<string, any>
+            >) {
+              const d = comp?.data;
+              if (d && typeof d === 'object') {
+                pushText(d.title);
+                pushText(d.subtitle);
+                pushText(d.detail);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed unified_card JSON
+        }
+      }
+    }
+  }
+
+  return {
+    urls,
+    ...(textParts.length > 0 ? { cardText: textParts.join(' · ') } : {}),
+  };
+}
+
+function mergeUniqueStrings(primary: string[], extra: string[]): string[] {
+  if (extra.length === 0) return primary;
+  if (primary.length === 0) return extra;
+  const seen = new Set(primary);
+  const out = [...primary];
+  for (const item of extra) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractExpandedUrls(...rawTweets: any[]): string[] {
   const urls: string[] = [];
@@ -572,11 +781,25 @@ export function extractTweetFromItemContent(
 
   // On a pure Retweet, outer rawTweet only echoes retweetedRaw's entities (sometimes with
   // trailing-slash normalization differences), so keep all RT URLs strictly under retweetedUrls.
+  const rtCard = retweetedRaw
+    ? extractCardMetadata(retweetedRaw, rawTweet)
+    : { urls: [] as string[] };
+  const primaryCard = retweetedRaw
+    ? { urls: [] as string[] }
+    : extractCardMetadata(rawTweet);
+  const quotedCard = quotedRaw
+    ? extractCardMetadata(quotedRaw)
+    : { urls: [] as string[] };
+
   const rtUrls = retweetedRaw
-    ? extractExpandedUrls(retweetedRaw, rawTweet)
+    ? mergeUniqueStrings(extractExpandedUrls(retweetedRaw, rawTweet), rtCard.urls)
     : [];
-  const urls = retweetedRaw ? [] : extractExpandedUrls(rawTweet);
-  const quotedUrls = quotedRaw ? extractExpandedUrls(quotedRaw) : [];
+  const urls = retweetedRaw
+    ? []
+    : mergeUniqueStrings(extractExpandedUrls(rawTweet), primaryCard.urls);
+  const quotedUrls = quotedRaw
+    ? mergeUniqueStrings(extractExpandedUrls(quotedRaw), quotedCard.urls)
+    : [];
 
   const outerTags = countTweetTags(rawTweet, text);
   const rtTags = retweetedRaw
@@ -645,8 +868,11 @@ export function extractTweetFromItemContent(
     tweetId,
     ...(createdAtMs !== undefined ? { createdAtMs } : {}),
     text,
+    ...(primaryCard.cardText ? { cardText: primaryCard.cardText } : {}),
     ...(retweetedText !== undefined ? { retweetedText } : {}),
+    ...(rtCard.cardText ? { retweetedCardText: rtCard.cardText } : {}),
     quotedText,
+    ...(quotedCard.cardText ? { quotedCardText: quotedCard.cardText } : {}),
     lang,
     hasMedia,
     urls,
@@ -764,9 +990,10 @@ export function processGraphqlResponsePayload(
         .replace(/%20/g, ' ')
         .match(/focalTweetId"[\s+]*:[\s+]*"(\d+)/i)
     : null;
-  const focalTweetId = urlFocalMatch?.[1] ?? statusMatch?.[2];
+  const focalTweetId =
+    scene === 'reply' ? (urlFocalMatch?.[1] ?? statusMatch?.[2]) : undefined;
   const focalHandleFromPath =
-    !urlFocalMatch || statusMatch?.[2] === focalTweetId
+    focalTweetId && (!urlFocalMatch || statusMatch?.[2] === focalTweetId)
       ? (statusMatch?.[1] ?? '')
       : '';
   const activeDuplicateTracker =
@@ -792,7 +1019,8 @@ export function processGraphqlResponsePayload(
       merged,
       config,
       crowdSnapshot,
-      viewerUid
+      viewerUid,
+      options?.nowMs
     );
     Object.defineProperty(result.authorsByScreenName, key, {
       value: {

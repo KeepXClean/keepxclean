@@ -1,14 +1,17 @@
 import {
   CLOUD_KEYWORD_LANG_GROUPS,
   type CloudKeywordLangGroup,
+  type CloudKeywordPackCategory,
   type CrowdBlockSnapshot,
   type FilterConfig,
   type FilterPresetId,
   type FilterRulesConfig,
   type KeywordRuleItem,
+  type NativeXSyncMode,
   type SupportedLocale,
 } from './types';
 import {
+  CLOUD_KEYWORD_PACK_CATEGORIES,
   CURRENT_PRESET_VERSION,
   DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT,
   DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
@@ -556,11 +559,32 @@ export const DEFAULT_CLOUD_KEYWORDS: KeywordRuleItem[] = [
 
 const BUILTIN_CLOUD_IDS = new Set(DEFAULT_CLOUD_KEYWORDS.map((item) => item.id));
 const VALID_CLOUD_LANG_GROUP_SET = new Set<string>(CLOUD_KEYWORD_LANG_GROUPS);
+const VALID_CLOUD_PACK_CATEGORY_SET = new Set<string>(
+  CLOUD_KEYWORD_PACK_CATEGORIES
+);
 
 export function isCloudKeywordLangGroup(
   value: unknown
 ): value is CloudKeywordLangGroup {
   return typeof value === 'string' && VALID_CLOUD_LANG_GROUP_SET.has(value);
+}
+
+export function isCloudKeywordPackCategory(
+  value: unknown
+): value is CloudKeywordPackCategory {
+  return typeof value === 'string' && VALID_CLOUD_PACK_CATEGORY_SET.has(value);
+}
+
+export function resolveNativeXSyncMode(
+  config?: Pick<FilterConfig, 'nativeXSyncMode' | 'syncNativeXBlock'> | null
+): NativeXSyncMode {
+  if (config?.nativeXSyncMode === 'mute') {
+    return 'mute';
+  }
+  if (config?.nativeXSyncMode === 'block' || config?.syncNativeXBlock) {
+    return 'block';
+  }
+  return 'none';
 }
 
 export function localeToCloudLangGroup(
@@ -622,8 +646,28 @@ export function mergeCloudKeywords(
   const merged: KeywordRuleItem[] = DEFAULT_CLOUD_KEYWORDS.map((builtin) => {
     const remote = remoteById.get(builtin.id);
     const base = clone ? structuredClone(builtin) : builtin;
-    if (remote && !remote.enabled) {
-      return { ...base, enabled: false };
+    if (!remote) return base;
+    const remoteExcludes = Array.isArray(remote.excludeWords)
+      ? remote.excludeWords.filter(
+          (w): w is string => typeof w === 'string' && w.trim().length > 0
+        )
+      : [];
+    if (!remote.enabled || remoteExcludes.length > 0) {
+      const nextExcludes: string[] = [];
+      const seenLower = new Set<string>();
+      for (const word of [...(base.excludeWords ?? []), ...remoteExcludes]) {
+        const trimmed = word.trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        if (seenLower.has(lower)) continue;
+        seenLower.add(lower);
+        nextExcludes.push(trimmed);
+      }
+      return {
+        ...base,
+        ...(!remote.enabled ? { enabled: false } : {}),
+        ...(nextExcludes.length > 0 ? { excludeWords: nextExcludes } : {}),
+      };
     }
     return base;
   });
@@ -634,6 +678,23 @@ export function mergeCloudKeywords(
       copy.langGroup = isCloudKeywordLangGroup(remote.langGroup)
         ? remote.langGroup
         : 'universal';
+      if (
+        remote.packCategory !== undefined &&
+        isCloudKeywordPackCategory(remote.packCategory)
+      ) {
+        copy.packCategory = remote.packCategory;
+      }
+      if (Array.isArray(remote.excludeWords)) {
+        const cleanExcludes = remote.excludeWords
+          .filter((w): w is string => typeof w === 'string')
+          .map((w) => w.trim())
+          .filter(Boolean);
+        if (cleanExcludes.length > 0) {
+          copy.excludeWords = cleanExcludes;
+        } else {
+          delete copy.excludeWords;
+        }
+      }
       merged.push(copy);
     }
   }
@@ -656,6 +717,9 @@ export const PRESET_DEFINITIONS: Record<
         bioLinkMaxFollowers: 500,
         blockPureMediaReplies: false,
         blockDuplicateReplies: false,
+        blockBlueReplySpam: false,
+        blueReplyMaxFollowers: 1000,
+        blockAllLowFollowerBlueReplies: false,
       },
       engagementBait: {
         enabled: false,
@@ -713,6 +777,9 @@ export const PRESET_DEFINITIONS: Record<
         bioLinkMaxFollowers: 1000,
         blockPureMediaReplies: false,
         blockDuplicateReplies: true,
+        blockBlueReplySpam: true,
+        blueReplyMaxFollowers: 2000,
+        blockAllLowFollowerBlueReplies: false,
       },
       engagementBait: {
         enabled: true,
@@ -770,6 +837,9 @@ export const PRESET_DEFINITIONS: Record<
         bioLinkMaxFollowers: 2000,
         blockPureMediaReplies: true,
         blockDuplicateReplies: true,
+        blockBlueReplySpam: true,
+        blueReplyMaxFollowers: 5000,
+        blockAllLowFollowerBlueReplies: false,
       },
       engagementBait: {
         enabled: true,
@@ -833,6 +903,8 @@ export function createDefaultConfig(
       for_you: 'inherit',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
     },
@@ -840,6 +912,7 @@ export function createDefaultConfig(
     exemptFollowers: true,
     profileSceneBadgeOnly: true,
     syncNativeXBlock: false,
+    nativeXSyncMode: 'none',
     enableCrowdReport: false,
     enableCloudKeywords: true,
     disabledCloudKeywordIds: [],
@@ -880,6 +953,8 @@ export function applyPresetToConfig(
       for_you: 'inherit',
       following: 'inherit',
       lists: 'inherit',
+      communities: 'inherit',
+      explore: 'inherit',
       reply: 'inherit',
       search: 'inherit',
       ...current.sceneModes,

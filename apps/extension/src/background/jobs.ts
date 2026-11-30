@@ -1,6 +1,11 @@
 import {
+  pruneExpiredConfigItems,
+  resolveNativeXSyncMode,
   STORAGE_KEYS,
+  TIMED_MUTE_DURATIONS_MS,
   type AccountListEntry,
+  type FilterConfig,
+  type TimedMutePreset,
   type ViewerProfile,
 } from '@keepxclean/shared';
 import { getActiveErrors, getErrors } from '../i18n/errors';
@@ -23,8 +28,68 @@ import {
   UID,
   validateAccount,
 } from '../services/validation';
-import { enqueue, readConfig, readState } from './repository';
+import { enqueue, readConfig, readState, writeConfig } from './repository';
 import { post } from './remote';
+
+export const TIMED_MUTE_PRUNE_ALARM = 'kxc-timed-mute-prune';
+
+export function findNextTimedMuteExpiry(
+  config: FilterConfig
+): number | undefined {
+  let minExp: number | undefined;
+  const observe = (exp?: number) => {
+    if (typeof exp === 'number' && Number.isFinite(exp) && exp > 0) {
+      minExp = minExp === undefined ? exp : Math.min(minExp, exp);
+    }
+  };
+  for (const k of config.rules.keywords.items) observe(k.expiresAt);
+  for (const d of config.rules.domainFilter.items) observe(d.expiresAt);
+  for (const u of Object.values(config.localBlocklistUids))
+    observe(u.expiresAt);
+  for (const pack of config.installedPacks ?? []) {
+    for (const k of pack.keywords ?? []) observe(k.expiresAt);
+    for (const d of pack.domains ?? []) observe(d.expiresAt);
+    for (const u of pack.blockedUids ?? []) observe(u.expiresAt);
+  }
+  return minExp;
+}
+
+export function scheduleNextTimedMuteAlarm(config: FilterConfig): void {
+  try {
+    const nextExp = findNextTimedMuteExpiry(config);
+    if (nextExp === undefined) {
+      void chrome.alarms?.clear?.(TIMED_MUTE_PRUNE_ALARM)?.catch?.(
+        () => undefined
+      );
+    } else {
+      const when = Math.max(Date.now() + 1000, nextExp + 250);
+      void chrome.alarms?.create?.(TIMED_MUTE_PRUNE_ALARM, { when });
+    }
+  } catch {
+    // Ignore when alarms API is unavailable
+  }
+}
+
+export async function pruneTimedMutesAndSchedule(
+  nowMs = Date.now()
+): Promise<boolean> {
+  return enqueue(async () => {
+    let config: FilterConfig;
+    try {
+      config = await readConfig();
+    } catch {
+      return false;
+    }
+    const { nextConfig, prunedCount } = pruneExpiredConfigItems(config, nowMs);
+    if (prunedCount > 0) {
+      await writeConfig(nextConfig);
+      scheduleNextTimedMuteAlarm(nextConfig);
+      return true;
+    }
+    scheduleNextTimedMuteAlarm(config);
+    return false;
+  });
+}
 
 export async function native(
   tabId: number | undefined,
@@ -132,21 +197,36 @@ export async function startBlock(
     const viewer = (await chrome.storage.local.get(UI_KEYS.viewers))[
       UI_KEYS.viewers
     ]?.[String(tabId)] as ViewerProfile | undefined;
+    const isTemporary = entry.expiresAt !== undefined;
+    const syncMode = resolveNativeXSyncMode(config);
+    const nativeAction: 'mute' | 'block' | undefined = nativeAlreadyDone
+      ? 'block'
+      : !isTemporary && syncMode === 'block'
+        ? 'block'
+        : !isTemporary && syncMode === 'mute'
+          ? 'mute'
+          : undefined;
+    const now = Date.now();
     const operation: Operation = {
       id: crypto.randomUUID(),
       entry,
       tabId,
       viewerUid: viewer?.restId,
       followers,
-      createdAt: Date.now(),
-      undoUntil: nativeAlreadyDone ? 0 : Date.now() + 4500,
+      createdAt: now,
+      undoUntil: nativeAlreadyDone ? 0 : now + 4500,
+      ...(nativeAlreadyDone && !isTemporary && config.enableCrowdReport
+        ? { reasonUntil: now + 6000 }
+        : {}),
+      ...(nativeAction ? { nativeAction } : {}),
       local: 'succeeded',
       nativeX: nativeAlreadyDone
         ? 'succeeded'
-        : config.syncNativeXBlock
+        : nativeAction
           ? 'pending'
           : 'not_requested',
-      community: config.enableCrowdReport ? 'pending' : 'not_requested',
+      community:
+        !isTemporary && config.enableCrowdReport ? 'pending' : 'not_requested',
       errors: {},
       previousBlack: config.localBlocklistUids[entry.uid],
       previousWhite: config.whitelistUids[entry.uid],
@@ -157,18 +237,20 @@ export async function startBlock(
     let completed = 0;
     const retained = list.filter((x) => {
       if (
-        x.undoUntil > Date.now() ||
+        x.undoUntil > now ||
+        (x.reasonUntil ?? 0) > now ||
         [x.nativeX, x.community].some(
           (stage) => stage === 'pending' || stage === 'running'
         )
       )
         return true;
-      return x.createdAt > Date.now() - 7 * 86400000 && completed++ < 99;
+      return x.createdAt > now - 7 * 86400000 && completed++ < 99;
     });
     await chrome.storage.local.set({
       [STORAGE_KEYS.CONFIG]: config,
       [UI_KEYS.operations]: [operation, ...retained],
     });
+    scheduleNextTimedMuteAlarm(config);
     return operation;
   });
   schedule(op);
@@ -193,75 +275,108 @@ export async function runOperation(id: string, only?: 'nativeX' | 'community') {
       | 'nativeX'
       | 'community'
     )[]) {
-      const op = (await getOperations()).find((x) => x.id === id);
-      if (!op || op.cancelled || op.undoUntil > Date.now()) continue;
-      if (op[stage] !== 'pending') continue;
-      await updateOperation(id, (x) => {
-        x[stage] = 'running';
-        delete x.errors[stage];
-      });
-      try {
-        const config = await readConfig();
-        const e = getErrors(config.locale);
-        if (
-          !(stage === 'nativeX'
-            ? config.syncNativeXBlock
-            : config.enableCrowdReport)
-        ) {
+      let repeatCommunityForTagUpdate = false;
+      do {
+        repeatCommunityForTagUpdate = false;
+        const op = (await getOperations()).find((x) => x.id === id);
+        if (!op || op.cancelled || op.undoUntil > Date.now()) break;
+        if (op[stage] !== 'pending') break;
+        if (op.entry.expiresAt !== undefined) {
           await updateOperation(id, (x) => {
             x[stage] = 'not_requested';
           });
-          continue;
+          break;
         }
-        if (stage === 'nativeX') {
-          if (!op.viewerUid) throw unconfirmedError(e.viewerUnconfirmed);
-          const result = await native(op.tabId, 'NATIVE_BLOCK_USER', {
-            targetUid: op.entry.uid,
-            expectedViewer: op.viewerUid,
-          });
-          if (!result?.ok) {
-            const msg = result?.error || e.xBlockUnconfirmed;
-            throw result?.code === 'TIMEOUT' ||
-              result?.code === 'UNCONFIRMED' ||
-              !result?.error
-              ? unconfirmedError(msg)
-              : new Error(msg);
-          }
-          await updateOperation(id, (x) => {
-            x.nativeX = 'succeeded';
-          });
-        } else {
-          const viewer = await viewerFor(op.tabId, op.viewerUid);
-          const result = await post(config, '/v1/blocks/report', {
-            targetUid: op.entry.uid,
-            targetScreenName: op.entry.screenName,
-            targetName: op.entry.name,
-            targetFollowersCount: op.followers,
-            tag: op.entry.tag ?? 'other',
-            reporterUidHash: viewer.reporterHash,
-            reporterAccountAgeDays: viewer.accountAgeDays,
-            reporterFollowersCount: viewer.followersCount,
-          });
-          if (
-            result.ok !== true ||
-            typeof result.countedPublicly !== 'boolean'
-          ) {
-            throw unconfirmedError(e.communityResponseInvalid);
-          }
-          await updateOperation(id, (x) => {
-            x.community = result.countedPublicly ? 'succeeded' : 'not_counted';
-            if (!result.countedPublicly)
-              x.errors.community = e.communityNotCountedNote;
-          });
-        }
-      } catch (error) {
-        const message = errorText(error);
-        const unconfirmed = isUnconfirmedError(error);
         await updateOperation(id, (x) => {
-          x[stage] = unconfirmed ? 'unknown' : 'failed';
-          x.errors[stage] = message;
+          x[stage] = 'running';
+          delete x.errors[stage];
         });
-      }
+        try {
+          const config = await readConfig();
+          const e = getErrors(config.locale);
+          const syncMode = resolveNativeXSyncMode(config);
+          if (
+            stage === 'nativeX'
+              ? syncMode === 'none'
+              : !config.enableCrowdReport
+          ) {
+            await updateOperation(id, (x) => {
+              x[stage] = 'not_requested';
+            });
+            break;
+          }
+          if (stage === 'nativeX') {
+            if (!op.viewerUid) throw unconfirmedError(e.viewerUnconfirmed);
+            const chosenAction: 'mute' | 'block' =
+              syncMode === 'mute' ? 'mute' : 'block';
+            const bridgeAction =
+              chosenAction === 'mute'
+                ? 'NATIVE_MUTE_USER'
+                : 'NATIVE_BLOCK_USER';
+            const result = await native(op.tabId, bridgeAction, {
+              targetUid: op.entry.uid,
+              expectedViewer: op.viewerUid,
+            });
+            if (!result?.ok) {
+              const msg =
+                result?.error ||
+                (chosenAction === 'mute'
+                  ? e.xMuteUnconfirmed
+                  : e.xBlockUnconfirmed);
+              throw result?.code === 'TIMEOUT' ||
+                result?.code === 'UNCONFIRMED' ||
+                !result?.error
+                ? unconfirmedError(msg)
+                : new Error(msg);
+            }
+            await updateOperation(id, (x) => {
+              x.nativeAction = chosenAction;
+              x.nativeX = 'succeeded';
+            });
+          } else {
+            const viewer = await viewerFor(op.tabId, op.viewerUid);
+            const reportedTag = op.entry.tag ?? 'other';
+            const result = await post(config, '/v1/blocks/report', {
+              targetUid: op.entry.uid,
+              targetScreenName: op.entry.screenName,
+              targetName: op.entry.name,
+              targetFollowersCount: op.followers,
+              tag: reportedTag,
+              reporterUidHash: viewer.reporterHash,
+              reporterAccountAgeDays: viewer.accountAgeDays,
+              reporterFollowersCount: viewer.followersCount,
+            });
+            if (
+              result.ok !== true ||
+              typeof result.countedPublicly !== 'boolean'
+            ) {
+              throw unconfirmedError(e.communityResponseInvalid);
+            }
+            await updateOperation(id, (x) => {
+              if (
+                !x.cancelled &&
+                x.entry.expiresAt === undefined &&
+                (x.entry.tag ?? 'other') !== reportedTag
+              ) {
+                x.community = 'pending';
+                delete x.errors.community;
+                repeatCommunityForTagUpdate = true;
+                return;
+              }
+              x.community = result.countedPublicly ? 'succeeded' : 'not_counted';
+              if (!result.countedPublicly)
+                x.errors.community = e.communityNotCountedNote;
+            });
+          }
+        } catch (error) {
+          const message = errorText(error);
+          const unconfirmed = isUnconfirmedError(error);
+          await updateOperation(id, (x) => {
+            x[stage] = unconfirmed ? 'unknown' : 'failed';
+            x.errors[stage] = message;
+          });
+        }
+      } while (stage === 'community' && repeatCommunityForTagUpdate);
     }
   } finally {
     running.delete(id);
@@ -299,17 +414,22 @@ export async function undoBlock(id: string) {
       [STORAGE_KEYS.CONFIG]: config,
       [UI_KEYS.operations]: list,
     });
+    scheduleNextTimedMuteAlarm(config);
   });
   await chrome.alarms.clear(`kxc-op-${id}`);
 }
 export async function changeReason(id: string, tag: AccountListEntry['tag']) {
+  let rerunCommunity = false;
   await enqueue(async () => {
     const config = await readConfig();
     const e = getErrors(config.locale);
+    const now = Date.now();
     const list = await getOperations(),
       op = list.find((x) => x.id === id);
     assert(
-      op && !op.cancelled && op.undoUntil > Date.now(),
+      op &&
+        !op.cancelled &&
+        Math.max(op.undoUntil, op.reasonUntil ?? 0) > now,
       e.reasonWindowExpired
     );
     assert(
@@ -319,11 +439,86 @@ export async function changeReason(id: string, tag: AccountListEntry['tag']) {
     op.entry = validateAccount({ ...op.entry, tag });
     op.savedEntry = op.entry;
     config.localBlocklistUids[op.entry.uid] = op.entry;
+    if (
+      op.undoUntil <= now &&
+      op.entry.expiresAt === undefined &&
+      config.enableCrowdReport &&
+      (op.community === 'succeeded' ||
+        op.community === 'not_counted' ||
+        op.community === 'failed')
+    ) {
+      op.community = 'pending';
+      delete op.errors.community;
+      rerunCommunity = true;
+    }
     await chrome.storage.local.set({
       [STORAGE_KEYS.CONFIG]: config,
       [UI_KEYS.operations]: list,
     });
   });
+  if (rerunCommunity) {
+    void runOperation(id, 'community');
+  }
+}
+export async function changeDuration(id: string, duration: TimedMutePreset) {
+  let shouldScheduleOp: Operation | undefined;
+  await enqueue(async () => {
+    const config = await readConfig();
+    const e = getErrors(config.locale);
+    const now = Date.now();
+    assert(
+      duration === 'permanent' ||
+        Object.prototype.hasOwnProperty.call(TIMED_MUTE_DURATIONS_MS, duration),
+      e.invalidMuteDuration
+    );
+    const list = await getOperations(),
+      op = list.find((x) => x.id === id);
+    assert(
+      op &&
+        !op.cancelled &&
+        op.undoUntil > now &&
+        op.nativeX !== 'running' &&
+        op.community !== 'running',
+      e.undoWindowExpired
+    );
+    assert(
+      digest(config.localBlocklistUids[op.entry.uid]) === digest(op.savedEntry),
+      e.accountModifiedExternally
+    );
+    const nextRaw = { ...op.entry };
+    if (duration === 'permanent') {
+      delete nextRaw.expiresAt;
+    } else {
+      nextRaw.expiresAt = now + TIMED_MUTE_DURATIONS_MS[duration];
+    }
+    op.entry = validateAccount(nextRaw);
+    op.savedEntry = op.entry;
+    config.localBlocklistUids[op.entry.uid] = op.entry;
+    if (op.entry.expiresAt !== undefined) {
+      op.nativeX = 'not_requested';
+      op.community = 'not_requested';
+      delete op.nativeAction;
+    } else {
+      const syncMode = resolveNativeXSyncMode(config);
+      if (syncMode === 'mute' || syncMode === 'block') {
+        op.nativeAction = syncMode;
+        op.nativeX = 'pending';
+      } else {
+        delete op.nativeAction;
+        op.nativeX = 'not_requested';
+      }
+      op.community = config.enableCrowdReport ? 'pending' : 'not_requested';
+      shouldScheduleOp = op;
+    }
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.CONFIG]: config,
+      [UI_KEYS.operations]: list,
+    });
+    scheduleNextTimedMuteAlarm(config);
+  });
+  if (shouldScheduleOp) {
+    schedule(shouldScheduleOp);
+  }
 }
 export async function retryBlock(id: string, stage: 'nativeX' | 'community') {
   await readConfig();

@@ -1,16 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
-import { getBlockReasonLabels, type BlockReasonTag } from '@keepxclean/shared';
+import {
+  getBlockReasonLabels,
+  type BlockReasonTag,
+  type TimedMutePreset,
+} from '@keepxclean/shared';
 import { useI18n } from '../../i18n';
 import type { Operation } from '../../services/model';
 import { useApp } from '../../state/store';
 import { Button, perform, Pill } from '../../ui/components';
+import {
+  inferTimedMutePreset,
+  TIMED_MUTE_PRESETS,
+} from '../../ui/timedMute';
 
 function isToastActive(op: Operation, now: number): boolean {
   if (op.cancelled) {
     return now - op.createdAt < 2200;
   }
-  if (op.local === 'succeeded' && op.undoUntil > now) {
+  if (
+    op.local === 'succeeded' &&
+    (op.undoUntil > now || (op.reasonUntil ?? 0) > now)
+  ) {
     return true;
   }
   const working =
@@ -25,7 +36,7 @@ function isToastActive(op: Operation, now: number): boolean {
   if (hasIssue) {
     return now - op.createdAt < 30000;
   }
-  const settleBase = Math.max(op.createdAt, op.undoUntil);
+  const settleBase = Math.max(op.createdAt, op.undoUntil, op.reasonUntil ?? 0);
   return now - settleBase < 2400;
 }
 
@@ -41,8 +52,9 @@ export function OperationCard({
   const { m, locale } = useI18n();
   const [internalNow, setInternalNow] = useState(Date.now());
   const now = externalNow ?? internalNow;
+  const activeReasonDeadline = Math.max(op.undoUntil, op.reasonUntil ?? 0);
   const needsOwnTimer =
-    externalNow === undefined && !op.cancelled && op.undoUntil > internalNow;
+    externalNow === undefined && !op.cancelled && activeReasonDeadline > internalNow;
 
   useEffect(() => {
     if (!needsOwnTimer) return;
@@ -52,6 +64,12 @@ export function OperationCard({
 
   const undoable =
     op.undoUntil > now && !op.cancelled && op.local === 'succeeded';
+  const reasonSelectable =
+    activeReasonDeadline > now && !op.cancelled && op.local === 'succeeded';
+  const activeDuration: TimedMutePreset = inferTimedMutePreset(
+    op.entry.expiresAt,
+    now
+  );
   const accountLabel = op.entry.screenName
     ? `@${op.entry.screenName}`
     : `UID ${op.entry.uid}`;
@@ -94,13 +112,20 @@ export function OperationCard({
       </div>
       <div className="row wrap" style={{ gap: 5, marginTop: 7 }}>
         <Pill kind="neutral">{m.operations.localPill(stages[op.local])}</Pill>
+        {op.entry.expiresAt !== undefined && !op.cancelled && (
+          <Pill kind="neutral" data-kxc-op-timed="true">
+            {m.operations.timedLocalOnlyPill}
+          </Pill>
+        )}
         {op.nativeX !== 'not_requested' && (
           <Pill
             kind={
               ['failed', 'unknown'].includes(op.nativeX) ? 'warning' : 'neutral'
             }
           >
-            {m.operations.nativeXPill(stages[op.nativeX])}
+            {op.nativeAction === 'mute'
+              ? m.operations.nativeXMutedPill(stages[op.nativeX])
+              : m.operations.nativeXPill(stages[op.nativeX])}
           </Pill>
         )}
         {op.community !== 'not_requested' && (
@@ -116,11 +141,43 @@ export function OperationCard({
         )}
       </div>
       {undoable && (
-        <div className="reason-options" aria-label={m.operations.selectReasonAria}>
+        <div
+          className="reason-options"
+          role="group"
+          aria-label={m.operations.selectDurationAria}
+          data-kxc-op-duration="true"
+        >
+          {TIMED_MUTE_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              data-kxc-duration={preset}
+              aria-pressed={activeDuration === preset}
+              onClick={() =>
+                perform({
+                  type: 'block.duration',
+                  id: op.id,
+                  duration: preset,
+                })
+              }
+            >
+              {m.common.timedMute[preset]}
+            </button>
+          ))}
+        </div>
+      )}
+      {reasonSelectable && (
+        <div
+          className="reason-options"
+          role="group"
+          aria-label={m.operations.selectReasonAria}
+          data-kxc-op-reasons="true"
+        >
           {Object.entries(reasonLabels).map(([tag, label]) => (
             <button
               key={tag}
               type="button"
+              data-kxc-reason={tag}
               aria-pressed={(op.entry.tag ?? 'other') === tag}
               onClick={() =>
                 perform({

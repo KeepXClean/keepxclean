@@ -18,19 +18,38 @@ export type UIThemeSetting = 'light' | 'dark' | 'system';
 
 export type InterceptionMode = 'strip' | 'collapse';
 
+export type NativeXSyncMode = 'none' | 'mute' | 'block';
+
+export type TimedMutePreset = 'permanent' | '24h' | '7d' | '30d';
+
+export type CloudKeywordPackCategory =
+  | 'cliche'
+  | 'crypto'
+  | 'follow'
+  | 'nsfw'
+  | 'scam';
+
 export type TweetScene =
   | 'timeline'
   | 'reply'
   | 'search'
   | 'profile'
-  | 'bookmarks';
+  | 'bookmarks'
+  | 'notifications';
 
-export type TimelineFeed = 'for_you' | 'following' | 'lists';
+export type TimelineFeed =
+  | 'for_you'
+  | 'following'
+  | 'lists'
+  | 'communities'
+  | 'explore';
 
 export type SceneModeKey =
   | 'for_you'
   | 'following'
   | 'lists'
+  | 'communities'
+  | 'explore'
   | 'reply'
   | 'search';
 
@@ -110,6 +129,10 @@ export interface KeywordRuleItem {
    * Optional: Case-insensitive exception substrings that suppress a match in the same scope
    */
   excludeWords?: string[];
+  /**
+   * Optional: Unix timestamp (ms) when a timed mute expires and is auto-pruned
+   */
+  expiresAt?: number;
   langGroup?: CloudKeywordLangGroup;
   packCategory?: string;
   note?: string;
@@ -121,6 +144,7 @@ export interface DomainRuleItem {
   domain: string;
   onlyInReplies?: boolean;
   maxFollowersExempt?: number;
+  expiresAt?: number;
   note?: string;
   enabled: boolean;
 }
@@ -133,6 +157,7 @@ export interface AccountListEntry {
   tag?: BlockReasonTag;
   reason?: string;
   addedAt: number;
+  expiresAt?: number;
 }
 
 export const RULE_PACK_FORMAT = 'kxc-pack-v1' as const;
@@ -155,11 +180,12 @@ export interface InstalledRulePack extends RulePackPayload {
   enabled: boolean;
   installedAt: number;
   disabledItemIds?: string[];
+  keywordExcludeWords?: Record<string, string[]>;
 }
 
 export interface FilterRulesConfig {
   /**
-   * 1. 评论区水评与高仿过滤 (Behavior-based reply spam & impersonator detection)
+   * 1. 评论区水评与高仿过滤 (Behavior-based reply spam, impersonators & Blue-verified impression farming)
    */
   replySpam: {
     enabled: boolean;
@@ -170,6 +196,9 @@ export interface FilterRulesConfig {
     bioLinkMaxFollowers: number;
     blockPureMediaReplies: boolean;
     blockDuplicateReplies: boolean;
+    blockBlueReplySpam?: boolean;
+    blueReplyMaxFollowers?: number;
+    blockAllLowFollowerBlueReplies?: boolean;
   };
   /**
    * 2. 诱导互动与口令引流过滤 (DM-keyword bait, RT+Follow giveaways, follow-for-follow)
@@ -282,9 +311,11 @@ export interface FilterConfig {
    * Action & Cloud Privacy Settings
    */
   syncNativeXBlock: boolean;
+  nativeXSyncMode?: NativeXSyncMode;
   enableCrowdReport: boolean;
   enableCloudKeywords: boolean;
   disabledCloudKeywordIds: string[];
+  cloudKeywordExcludeWords?: Record<string, string[]>;
   enabledCloudLangGroups?: CloudKeywordLangGroup[];
   customApiBaseUrl?: string;
   onboardingDismissed?: boolean;
@@ -337,8 +368,11 @@ export interface ExtractedTweet {
   tweetId: string;
   createdAtMs?: number;
   text: string;
+  cardText?: string;
   retweetedText?: string;
+  retweetedCardText?: string;
   quotedText?: string;
+  quotedCardText?: string;
   lang?: string;
   hasMedia?: boolean;
   urls: string[];
@@ -476,12 +510,14 @@ export interface BatchBlockImportPayload {
 
 export interface EvaluateTweetOptions {
   viewerUid?: string;
+  nowMs?: number;
 }
 
 export type DryRunExemptionKey =
   | 'viewer_self'
   | 'whitelist'
   | 'bookmarks_scene'
+  | 'notifications_scene'
   | 'scene_bypass'
   | 'followed_author'
   | 'follower_reply'
@@ -503,8 +539,10 @@ export type DryRunExemptionId = DryRunExemptionKey;
 
 export interface DryRunInput {
   text: string;
+  cardText?: string;
   tweetId?: string;
   createdAtMs?: number;
+  nowMs?: number;
   scene?: TweetScene;
   timelineFeed?: TimelineFeed;
   lang?: string;
@@ -542,9 +580,11 @@ export interface DryRunInput {
   focalTweetId?: string;
   focalAuthor?: Partial<FocalTweetAuthor>;
   quotedText?: string;
+  quotedCardText?: string;
   quotedUrls?: string[];
   quotedAuthor?: Partial<ExtractedAuthor>;
   retweetedText?: string;
+  retweetedCardText?: string;
   retweetedUrls?: string[];
   retweetedAuthor?: Partial<ExtractedAuthor>;
   viewerUid?: string;
