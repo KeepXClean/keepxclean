@@ -409,164 +409,185 @@ export default defineContentScript({
     }
 
     // 1. Hook XMLHttpRequest (Primary transport used by X Web Client)
-    const OriginalXHR = window.XMLHttpRequest;
-    const origOpen = OriginalXHR.prototype.open;
-    const origSend = OriginalXHR.prototype.send;
-    const origSetRequestHeader = OriginalXHR.prototype.setRequestHeader;
+    const BaseXHR = window.XMLHttpRequest;
 
-    interface PatchedXHR extends XMLHttpRequest {
-      _kxcUrl?: string;
-      _kxcMethod?: string;
-      _kxcInternal?: boolean;
+    interface XhrRequestState {
+      url: string;
+      method: string;
+      cachedText: string | null;
     }
 
-    OriginalXHR.prototype.open = function (
-      this: PatchedXHR,
-      method: string,
-      url: string | URL,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ...rest: any[]
-    ) {
-      this._kxcMethod = method;
-      this._kxcUrl = String(url);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (origOpen as any).apply(this, [method, url, ...rest]);
-    };
+    const xhrStates = new WeakMap<XMLHttpRequest, XhrRequestState>();
 
-    OriginalXHR.prototype.setRequestHeader = function (
-      this: PatchedXHR,
-      header: string,
-      value: string
-    ) {
-      if (
-        header.toLowerCase() === 'authorization' &&
-        value.startsWith('Bearer ')
-      ) {
-        capturedBearerToken = value;
-      }
-      return origSetRequestHeader.call(this, header, value);
-    };
-
-    OriginalXHR.prototype.send = function (
-      this: PatchedXHR,
-      body?: Document | XMLHttpRequestBodyInit | null
-    ) {
-      const url = this._kxcUrl ?? '';
-
-      // Detect native X Block action initiated by the user
-      if (
-        !this._kxcInternal &&
-        url.includes('/blocks/create.json') &&
-        typeof body === 'string'
-      ) {
-        const params = new URLSearchParams(body);
-        const blockedUserId = params.get('user_id');
-        if (blockedUserId) {
-          this.addEventListener(
-            'load',
-            () => {
-              if (this.status < 200 || this.status >= 300) return;
-              let response;
-              try {
-                response =
-                  this.responseType === 'json'
-                    ? this.response
-                    : JSON.parse(this.responseText);
-              } catch {
-                return;
-              }
-              if (
-                String(response?.id_str ?? response?.id ?? '') ===
-                  blockedUserId &&
-                response?.blocking === true &&
-                !response?.errors?.length
-              )
-                window.dispatchEvent(
-                  new CustomEvent('KXC_NATIVE_BLOCK_DETECTED', {
-                    detail: { targetUid: blockedUserId },
-                  })
-                );
-            },
-            { once: true }
-          );
+    function getPatchedGraphqlText(
+      xhr: XMLHttpRequest,
+      state: XhrRequestState,
+      rawResponse: unknown
+    ): string | null {
+      if (state.cachedText !== null) return state.cachedText;
+      let originalText: string | null = null;
+      if (xhr.responseType === '' || xhr.responseType === 'text') {
+        if (typeof rawResponse === 'string') {
+          originalText = rawResponse;
+        }
+      } else if (xhr.responseType === 'json') {
+        if (rawResponse !== null && typeof rawResponse === 'object') {
+          try {
+            originalText = JSON.stringify(rawResponse);
+          } catch {
+            return null;
+          }
         }
       }
+      if (originalText === null) return null;
+      state.cachedText = transformGraphqlJsonText(
+        originalText,
+        state.url,
+        xhr.status
+      );
+      return state.cachedText;
+    }
 
-      if (isTargetGraphqlUrl(url)) {
-        let cachedModifiedText: string | null = null;
-
-        const getPatchedText = (): string => {
-          if (cachedModifiedText !== null) return cachedModifiedText;
-          let originalText = '';
-          if (this.responseType === '' || this.responseType === 'text') {
-            originalText =
-              (Reflect.get(
-                OriginalXHR.prototype,
-                'responseText',
-                this
-              ) as string) ?? '';
-          } else if (this.responseType === 'json') {
-            const rawJsonObj = Reflect.get(
-              OriginalXHR.prototype,
-              'response',
-              this
-            );
-            if (rawJsonObj && typeof rawJsonObj === 'object') {
-              originalText = JSON.stringify(rawJsonObj);
-            }
-          }
-          cachedModifiedText = transformGraphqlJsonText(
-            originalText,
-            url,
-            this.status
-          );
-          return cachedModifiedText;
-        };
-
-        Object.defineProperty(this, 'responseText', {
-          configurable: true,
-          get: () => {
-            if (this.readyState !== 4) return '';
-            if (this.responseType !== '' && this.responseType !== 'text') {
-              return Reflect.get(
-                OriginalXHR.prototype,
-                'responseText',
-                this
-              ) as string;
-            }
-            return getPatchedText();
-          },
+    window.XMLHttpRequest = class KeepXCleanXHR extends BaseXHR {
+      open(method: string, url: string | URL): void;
+      open(
+        method: string,
+        url: string | URL,
+        async: boolean,
+        username?: string | null,
+        password?: string | null
+      ): void;
+      open(
+        method: string,
+        url: string | URL,
+        ...rest: [
+          async?: boolean,
+          username?: string | null,
+          password?: string | null,
+        ]
+      ): void {
+        xhrStates.set(this, {
+          url: String(url),
+          method,
+          cachedText: null,
         });
-
-        Object.defineProperty(this, 'response', {
-          configurable: true,
-          get: () => {
-            if (this.readyState !== 4) return '';
-            const rawResp = Reflect.get(
-              OriginalXHR.prototype,
-              'response',
-              this
-            );
-            if (
-              typeof rawResp === 'string' ||
-              this.responseType === '' ||
-              this.responseType === 'text'
-            ) {
-              return getPatchedText();
-            }
-            if (this.responseType === 'json') {
-              try {
-                return JSON.parse(getPatchedText());
-              } catch {
-                return rawResp;
-              }
-            }
-            return rawResp;
-          },
-        });
+        Reflect.apply(super.open, this, [method, url, ...rest]);
       }
 
-      return origSend.call(this, body);
+      setRequestHeader(header: string, value: string): void {
+        if (
+          header.toLowerCase() === 'authorization' &&
+          value.startsWith('Bearer ')
+        ) {
+          capturedBearerToken = value;
+        }
+        super.setRequestHeader(header, value);
+      }
+
+      send(body?: Document | XMLHttpRequestBodyInit | null): void {
+        const url = xhrStates.get(this)?.url ?? '';
+        const isInternal = Boolean(
+          (this as XMLHttpRequest & { _kxcInternal?: boolean })._kxcInternal
+        );
+
+        // Detect native X Block action initiated by the user
+        if (
+          !isInternal &&
+          url.includes('/blocks/create.json') &&
+          typeof body === 'string'
+        ) {
+          const params = new URLSearchParams(body);
+          const blockedUserId = params.get('user_id');
+          if (blockedUserId) {
+            this.addEventListener(
+              'load',
+              () => {
+                if (this.status < 200 || this.status >= 300) return;
+                let response;
+                try {
+                  response =
+                    this.responseType === 'json'
+                      ? this.response
+                      : JSON.parse(this.responseText);
+                } catch {
+                  return;
+                }
+                if (
+                  String(response?.id_str ?? response?.id ?? '') ===
+                    blockedUserId &&
+                  response?.blocking === true &&
+                  !response?.errors?.length
+                )
+                  window.dispatchEvent(
+                    new CustomEvent('KXC_NATIVE_BLOCK_DETECTED', {
+                      detail: { targetUid: blockedUserId },
+                    })
+                  );
+              },
+              { once: true }
+            );
+          }
+        }
+
+        super.send(body);
+      }
+
+      get response(): unknown {
+        const state = xhrStates.get(this);
+        if (
+          this.readyState !== 4 ||
+          !state ||
+          !isTargetGraphqlUrl(state.url)
+        ) {
+          return super.response;
+        }
+        const responseType = this.responseType;
+        if (responseType === '' || responseType === 'text') {
+          if (state.cachedText !== null) {
+            return state.cachedText;
+          }
+          const rawResponse = super.response;
+          return getPatchedGraphqlText(this, state, rawResponse) ?? rawResponse;
+        }
+        if (responseType === 'json') {
+          if (state.cachedText !== null) {
+            try {
+              return JSON.parse(state.cachedText);
+            } catch {
+              return super.response;
+            }
+          }
+          const rawResponse = super.response;
+          const patched = getPatchedGraphqlText(this, state, rawResponse);
+          if (patched === null) {
+            return rawResponse;
+          }
+          try {
+            return JSON.parse(patched);
+          } catch {
+            return rawResponse;
+          }
+        }
+        return super.response;
+      }
+
+      get responseText(): string {
+        const state = xhrStates.get(this);
+        if (
+          this.readyState !== 4 ||
+          !state ||
+          !isTargetGraphqlUrl(state.url) ||
+          (this.responseType !== '' && this.responseType !== 'text')
+        ) {
+          return super.responseText;
+        }
+        if (state.cachedText !== null) {
+          return state.cachedText;
+        }
+        const rawResponse = super.response;
+        const patched = getPatchedGraphqlText(this, state, rawResponse);
+        return patched ?? (typeof rawResponse === 'string' ? rawResponse : '');
+      }
     };
 
     // 2. Hook window.fetch (Fallback transport for newer X modules)
@@ -598,11 +619,21 @@ export default defineContentScript({
         if (modifiedText === rawText) {
           return response;
         }
-        return new Response(modifiedText, {
+        const headers = new Headers(response.headers);
+        headers.delete('content-encoding');
+        headers.delete('content-length');
+        const modifiedResponse = new Response(modifiedText, {
           status: response.status,
           statusText: response.statusText,
-          headers: response.headers,
+          headers,
         });
+        Object.defineProperties(modifiedResponse, {
+          ok: { value: response.ok },
+          redirected: { value: response.redirected },
+          type: { value: response.type },
+          url: { value: response.url },
+        });
+        return modifiedResponse;
       } catch {
         return response;
       }

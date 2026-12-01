@@ -2274,7 +2274,8 @@ describe('content lifecycle', () => {
     const scriptDef = mod.default as { main: () => void };
 
     const origFetch = window.fetch;
-    const origXhrOpen = XMLHttpRequest.prototype.open;
+    const origXhr = window.XMLHttpRequest;
+    const origXhrOpen = origXhr.prototype.open;
     const cookieDesc =
       Object.getOwnPropertyDescriptor(Document.prototype, 'cookie') ??
       Object.getOwnPropertyDescriptor(HTMLDocument.prototype, 'cookie');
@@ -2299,7 +2300,8 @@ describe('content lifecycle', () => {
 
       expect(readyCount).toBe(1);
       expect(window.fetch).not.toBe(baseFetch1);
-      expect(XMLHttpRequest.prototype.open).not.toBe(origXhrOpen);
+      expect(window.XMLHttpRequest).not.toBe(origXhr);
+      expect(window.XMLHttpRequest.prototype.open).not.toBe(origXhrOpen);
 
       // Sync state event also calls syncViewerFromCookie() -> must not throw
       expect(() =>
@@ -2326,7 +2328,7 @@ describe('content lifecycle', () => {
       expect(window.fetch).not.toBe(baseFetch2);
     } finally {
       window.fetch = origFetch;
-      XMLHttpRequest.prototype.open = origXhrOpen;
+      window.XMLHttpRequest = origXhr;
       delete (document as unknown as Record<string, unknown>).cookie;
       if (cookieDesc) {
         Object.defineProperty(Document.prototype, 'cookie', cookieDesc);
