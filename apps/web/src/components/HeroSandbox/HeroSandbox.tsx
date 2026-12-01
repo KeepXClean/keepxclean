@@ -27,6 +27,7 @@ import {
 import type { SupportedLocale } from '@keepxclean/shared';
 import type {
   FilterState,
+  SandboxAccountNote,
   SandboxDatasetLocale,
   SandboxDisplayMode,
   SandboxNoiseCategory,
@@ -126,8 +127,31 @@ export function HeroSandbox({ locale = 'en' }: HeroSandboxProps) {
   const [whitelistedHandles, setWhitelistedHandles] = useState<Set<string>>(
     new Set()
   );
+  const [accountNotes, setAccountNotes] = useState<
+    Record<string, SandboxAccountNote>
+  >(() => ({
+    alexchen_arch: { presetId: 'gem', color: 'emerald' },
+    david_systems: { presetId: 'gem', color: 'emerald' },
+  }));
   const [activeOperation, setActiveOperation] = useState<UndoOperation | null>(
     null
+  );
+
+  const handleSaveNote = useCallback(
+    (authorHandle: string, note: SandboxAccountNote | null) => {
+      const clean = normalizeSandboxHandle(authorHandle);
+      if (!clean) return;
+      setAccountNotes((prev) => {
+        const next = { ...prev };
+        if (!note) {
+          delete next[clean];
+        } else {
+          next[clean] = note;
+        }
+        return next;
+      });
+    },
+    []
   );
   const replayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -757,6 +781,8 @@ export function HeroSandbox({ locale = 'en' }: HeroSandboxProps) {
                 filterState={filterState}
                 onQuickClean={handleQuickClean}
                 onWhitelist={handleWhitelist}
+                accountNotes={accountNotes}
+                onSaveNote={handleSaveNote}
                 onChangeScene={setScene}
                 locale={datasetLang}
               />

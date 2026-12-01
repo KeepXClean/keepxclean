@@ -2,10 +2,12 @@ import {
   applyPresetToConfig,
   createDefaultConfig,
   isCloudKeywordLangGroup,
+  MAX_ACCOUNT_NOTES,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
   MAX_KEYWORD_EXCLUDE_WORDS,
   resolveEnabledCloudLangGroups,
   validateRulePack,
+  type AccountNoteEntry,
   type FilterConfig,
   type InstalledRulePack,
   type RulePackPayload,
@@ -20,7 +22,9 @@ import { PROTO_POLLUTION_KEYS, SCENE_MODE_KEYS } from '../services/schema';
 import {
   assert,
   record,
+  UID,
   validateAccount,
+  validateAccountNote,
   validateConfig,
   validateDomainRule,
   validateKeyword,
@@ -43,6 +47,8 @@ export const ALLOWED_OPTIONS_QUERY_KEYS = new Set([
   'pack',
   'action',
   'filter',
+  'uid',
+  'replay',
 ]);
 
 export const OPTIONS_QUERY_VALUE_RE = /^[a-zA-Z0-9_.:-]{1,200}$/;
@@ -56,13 +62,17 @@ function hasOwn(obj: object, key: string): boolean {
 }
 
 function packHasItemId(
-  pack: Pick<RulePackPayload, 'keywords' | 'domains' | 'blockedUids'>,
+  pack: Pick<
+    RulePackPayload,
+    'keywords' | 'domains' | 'blockedUids' | 'accountTags'
+  >,
   id: string
 ): boolean {
   return Boolean(
     pack.keywords?.some((k) => k.id === id) ||
       pack.domains?.some((d) => d.id === id) ||
-      pack.blockedUids?.some((u) => u.uid === id)
+      pack.blockedUids?.some((u) => u.uid === id) ||
+      pack.accountTags?.some((t) => t.uid === id)
   );
 }
 
@@ -179,6 +189,7 @@ export function applyConfigCommand(
         'exemptFollowing',
         'exemptFollowers',
         'profileSceneBadgeOnly',
+        'showInlineXRayPills',
         'syncNativeXBlock',
         'nativeXSyncMode',
         'enableCrowdReport',
@@ -188,6 +199,7 @@ export function applyConfigCommand(
         'cloudKeywordExcludeWords',
         'customApiBaseUrl',
         'onboardingDismissed',
+        'accountNotes',
       ]);
       assert(
         Object.keys(fields).every((k) => allowed.has(k)),
@@ -198,6 +210,8 @@ export function applyConfigCommand(
           delete next.enabledCloudLangGroups;
         } else if (k === 'cloudKeywordExcludeWords' && v === undefined) {
           delete next.cloudKeywordExcludeWords;
+        } else if (k === 'accountNotes' && v === undefined) {
+          delete next.accountNotes;
         } else if (v !== undefined) {
           (next as unknown as Record<string, unknown>)[k] = v;
         }
@@ -301,6 +315,7 @@ export function applyConfigCommand(
       next.exemptFollowing = defaults.exemptFollowing;
       next.exemptFollowers = defaults.exemptFollowers;
       next.profileSceneBadgeOnly = defaults.profileSceneBadgeOnly;
+      next.showInlineXRayPills = defaults.showInlineXRayPills;
       next.sceneModes = structuredClone(defaults.sceneModes);
       next.rules.keywords.enabled = defaults.rules.keywords.enabled;
       next.rules.languageFilter = structuredClone(
@@ -589,6 +604,26 @@ export function applyConfigCommand(
         });
       }
       next.installedPacks = packs;
+      if (command.importAccountTags && payload.accountTags?.length) {
+        const notes: Record<string, AccountNoteEntry> = {
+          ...(next.accountNotes ?? {}),
+        };
+        for (const tag of payload.accountTags) {
+          if (!hasOwn(notes, tag.uid)) {
+            notes[tag.uid] = validateAccountNote(tag);
+          }
+        }
+        const entries = Object.values(notes).sort(
+          (a, b) => b.updatedAt - a.updatedAt
+        );
+        const capped: Record<string, AccountNoteEntry> = {};
+        for (const entry of entries.slice(0, MAX_ACCOUNT_NOTES)) {
+          capped[entry.uid] = entry;
+        }
+        if (Object.keys(capped).length > 0) {
+          next.accountNotes = capped;
+        }
+      }
       break;
     }
     case 'pack.toggle': {
@@ -634,6 +669,60 @@ export function applyConfigCommand(
         command.list === 'white' ? 'whitelistUids' : 'localBlocklistUids'
       ][command.uid];
       break;
+    case 'note.save': {
+      const note = validateAccountNote(command.note);
+      const notes: Record<string, AccountNoteEntry> = {
+        ...(next.accountNotes ?? {}),
+      };
+      notes[note.uid] = note;
+      const entries = Object.values(notes).sort(
+        (a, b) => b.updatedAt - a.updatedAt
+      );
+      const capped: Record<string, AccountNoteEntry> = {};
+      for (const entry of entries.slice(0, MAX_ACCOUNT_NOTES)) {
+        capped[entry.uid] = entry;
+      }
+      next.accountNotes = capped;
+      break;
+    }
+    case 'note.delete': {
+      assert(
+        typeof command.uid === 'string' && UID.test(command.uid),
+        e.uidNumericOnly
+      );
+      if (next.accountNotes && hasOwn(next.accountNotes, command.uid)) {
+        delete next.accountNotes[command.uid];
+        if (Object.keys(next.accountNotes).length === 0) {
+          delete next.accountNotes;
+        }
+      }
+      break;
+    }
+    case 'note.importPackTags': {
+      assert(Array.isArray(command.tags), e.expectObject('tags'));
+      const notes: Record<string, AccountNoteEntry> = {
+        ...(next.accountNotes ?? {}),
+      };
+      for (const rawTag of command.tags) {
+        const tag = validateAccountNote(rawTag);
+        if (command.overwrite || !hasOwn(notes, tag.uid)) {
+          notes[tag.uid] = tag;
+        }
+      }
+      const entries = Object.values(notes).sort(
+        (a, b) => b.updatedAt - a.updatedAt
+      );
+      const capped: Record<string, AccountNoteEntry> = {};
+      for (const entry of entries.slice(0, MAX_ACCOUNT_NOTES)) {
+        capped[entry.uid] = entry;
+      }
+      if (Object.keys(capped).length > 0) {
+        next.accountNotes = capped;
+      } else {
+        delete next.accountNotes;
+      }
+      break;
+    }
     default:
       throw new Error(e.unknownConfigField);
   }

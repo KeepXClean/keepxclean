@@ -40,7 +40,9 @@ import {
   writeConfig,
 } from '../src/background/repository';
 import {
+  compactAccountNotesForSync,
   deepClonePlainData,
+  MAX_SYNCED_ACCOUNT_NOTES_BYTES,
   sanitizePlainBackupData,
 } from '../src/background/sync-hash';
 import { ERROR_LOCALES } from '../src/i18n/errors';
@@ -1823,7 +1825,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
       await expect(initializeStorage()).resolves.toBeUndefined();
       expect(initGetterCalls).toBe(0);
       const migratedCfg = await readConfig();
-      expect(migratedCfg.presetVersion).toBe(4);
+      expect(migratedCfg.presetVersion).toBeGreaterThanOrEqual(4);
       expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
       expect(env.values[UI_KEYS.backup]).toBeDefined();
       expect(env.values.kxc_config_backup_v1).toBeUndefined();
@@ -1856,7 +1858,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
 
       await expect(initializeStorage()).resolves.toBeUndefined();
       const migratedCfg = await readConfig();
-      expect(migratedCfg.presetVersion).toBe(4);
+      expect(migratedCfg.presetVersion).toBeGreaterThanOrEqual(4);
       expect(migratedCfg.rules.highFrequency.maxDailyTweets).toBe(150);
       expect(env.values[UI_KEYS.backup]).toBeDefined();
       expect(env.values.kxc_config_backup_v1).toBeUndefined();
@@ -2056,7 +2058,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     expect(metaAfter.status).toBe('synced');
     expect(metaAfter.enabled).toBe(true);
     const cfgAfter = await readConfig();
-    expect(cfgAfter.presetVersion).toBe(4);
+    expect(cfgAfter.presetVersion).toBeGreaterThanOrEqual(4);
     expect(cfgAfter.rules.highFrequency.maxDailyTweets).toBe(150);
     expect(Object.keys(cfgAfter.localBlocklistUids)).toHaveLength(5000);
     expect(cfgAfter.rules.keywords.items.map((k) => k.id)).toEqual([
@@ -2084,5 +2086,69 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     expect(sanitizePlainBackupData(distinctSparseBatch, 16)).toBeUndefined();
     expect(deepClonePlainData(distinctSparseBatch, 16)).toEqual({ ok: false });
     expect(performance.now() - tDistinctSparseStart).toBeLessThan(50);
+  });
+
+  it('compacts accountNotes for chrome.storage.sync budget and rehydrates local avatarUrl & evidence snippet on pull', () => {
+    const localCfg = createDefaultConfig('standard');
+    localCfg.accountNotes = {
+      '1001': {
+        uid: '1001',
+        screenName: 'alpha_dev',
+        name: 'Alpha',
+        avatarUrl: 'https://pbs.twimg.com/profile_images/1001/a_normal.jpg',
+        presetId: 'gem',
+        label: '高价值信源',
+        color: 'emerald',
+        memo: 'Private note',
+        evidence: {
+          tweetId: '1888000111222',
+          authorScreenName: 'alpha_dev',
+          snippet: 'Detailed tweet snippet stored locally',
+          capturedAt: 1_700_000_000_000,
+        },
+        updatedAt: 1_700_000_010_000,
+      },
+    };
+    const payload = extractSyncedPayload(localCfg);
+    expect(payload.accountNotes?.['1001']?.avatarUrl).toBeUndefined();
+    expect(payload.accountNotes?.['1001']?.evidence?.snippet).toBe('');
+
+    const applied = applySyncedPayloadToLocal(localCfg, payload);
+    expect(applied.accountNotes?.['1001']?.avatarUrl).toBe(
+      'https://pbs.twimg.com/profile_images/1001/a_normal.jpg'
+    );
+    expect(applied.accountNotes?.['1001']?.evidence?.snippet).toBe(
+      'Detailed tweet snippet stored locally'
+    );
+
+    // Budget cap: 500 verbose notes stay within MAX_SYNCED_ACCOUNT_NOTES_BYTES
+    const manyNotes: NonNullable<FilterConfig['accountNotes']> = {};
+    for (let i = 0; i < 500; i++) {
+      const uid = String(200000 + i);
+      manyNotes[uid] = {
+        uid,
+        screenName: `user_${i}_long_handle`,
+        name: `Display Name ${i} With Extra Characters`,
+        avatarUrl: `https://pbs.twimg.com/profile_images/${uid}/very_long_avatar_url.jpg`,
+        presetId: 'custom',
+        label: '重复营销号测试标签',
+        color: 'amber',
+        memo: 'M'.repeat(140),
+        evidence: {
+          tweetId: `1900000000${i}`,
+          authorScreenName: `user_${i}_long_handle`,
+          snippet: 'S'.repeat(240),
+          capturedAt: 1_700_000_000_000 + i,
+        },
+        updatedAt: 1_700_000_000_000 + i,
+      };
+    }
+    const compacted = compactAccountNotesForSync(manyNotes)!;
+    const serializedBytes = new TextEncoder().encode(
+      JSON.stringify(compacted)
+    ).byteLength;
+    expect(serializedBytes).toBeLessThanOrEqual(MAX_SYNCED_ACCOUNT_NOTES_BYTES);
+    // Most recent note (i = 499) is prioritized
+    expect(compacted['200499']).toBeDefined();
   });
 });

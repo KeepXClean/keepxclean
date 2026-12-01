@@ -16,6 +16,7 @@ import type {
   FocalTweetAuthor,
   InterceptionDecision,
   InterceptionLogEntry,
+  ParodyDeclarationLabel,
   TimelineFeed,
   TweetScene,
 } from './types';
@@ -255,15 +256,35 @@ export function mergeAuthors(
       incoming.favouritesCount > 0
         ? incoming.favouritesCount
         : existing.favouritesCount,
+    ...(incoming.listedCount && incoming.listedCount > 0
+      ? { listedCount: incoming.listedCount }
+      : existing.listedCount && existing.listedCount > 0
+        ? { listedCount: existing.listedCount }
+        : {}),
     isBlueVerified: incoming.isBlueVerified || existing.isBlueVerified,
     following: incoming.following || existing.following,
     followedBy: Boolean(incoming.followedBy || existing.followedBy),
     ...(incoming.verifiedType || existing.verifiedType
       ? { verifiedType: incoming.verifiedType || existing.verifiedType }
       : {}),
+    ...(incoming.affiliatedLabel || existing.affiliatedLabel
+      ? { affiliatedLabel: incoming.affiliatedLabel || existing.affiliatedLabel }
+      : {}),
+    ...(incoming.parodyLabel || existing.parodyLabel
+      ? { parodyLabel: incoming.parodyLabel || existing.parodyLabel }
+      : {}),
+    ...(incoming.professionalCategory || existing.professionalCategory
+      ? {
+          professionalCategory:
+            incoming.professionalCategory || existing.professionalCategory,
+        }
+      : {}),
     defaultProfileImage:
       incoming.defaultProfileImage || existing.defaultProfileImage,
     avatarUrl: incoming.avatarUrl || existing.avatarUrl,
+    ...(incoming.avatarDhash || existing.avatarDhash
+      ? { avatarDhash: incoming.avatarDhash || existing.avatarDhash }
+      : {}),
   };
 }
 
@@ -354,6 +375,12 @@ export function extractAuthorFromUserResult(
   const favouritesCount = toNonNegativeFiniteCount(
     userResult.action_counts?.favorites_count ?? legacy.favourites_count ?? 0
   );
+  const listedCount = toNonNegativeFiniteCount(
+    relCounts.listed ??
+      userResult.action_counts?.listed_count ??
+      legacy.listed_count ??
+      0
+  );
 
   const isBlueVerified = Boolean(
     userResult.verification?.is_blue_verified ??
@@ -377,6 +404,32 @@ export function extractAuthorFromUserResult(
     rawVerifiedType === 'Business' || rawVerifiedType === 'Government'
       ? rawVerifiedType
       : undefined;
+
+  const rawAffiliatedDesc =
+    userResult.affiliates_highlighted_label?.label?.description ??
+    legacy.affiliates_highlighted_label?.label?.description;
+  const affiliatedLabel =
+    typeof rawAffiliatedDesc === 'string' && rawAffiliatedDesc.trim()
+      ? rawAffiliatedDesc.trim().slice(0, 80)
+      : undefined;
+
+  const rawParody =
+    userResult.parody_commentary_fan_label ??
+    userResult.profile_label?.parody_commentary_fan_label ??
+    legacy.parody_commentary_fan_label;
+  const parodyLabel: ParodyDeclarationLabel | undefined =
+    rawParody === 'Parody' ||
+    rawParody === 'Commentary' ||
+    rawParody === 'Fan'
+      ? rawParody
+      : undefined;
+
+  const rawProfCat = userResult.professional?.category?.[0]?.name;
+  const professionalCategory =
+    typeof rawProfCat === 'string' && rawProfCat.trim()
+      ? rawProfCat.trim().slice(0, 60)
+      : undefined;
+
   const avatarUrl =
     userResult.avatar?.image_url ?? legacy.profile_image_url_https ?? undefined;
   const defaultProfileImage = Boolean(
@@ -422,10 +475,14 @@ export function extractAuthorFromUserResult(
     followRatio,
     mediaCount,
     favouritesCount,
+    ...(listedCount > 0 ? { listedCount } : {}),
     isBlueVerified,
     following,
     followedBy,
     ...(verifiedType ? { verifiedType } : {}),
+    ...(affiliatedLabel ? { affiliatedLabel } : {}),
+    ...(parodyLabel ? { parodyLabel } : {}),
+    ...(professionalCategory ? { professionalCategory } : {}),
     defaultProfileImage,
     avatarUrl,
   };
@@ -540,6 +597,14 @@ function extractCardMetadata(...rawTweets: any[]): {
 
   for (const rt of rawTweets) {
     if (!rt || typeof rt !== 'object') continue;
+    // Extract X Native Longform Article metadata (title + preview_text)
+    const articleRes =
+      rt.article?.article_results?.result ?? rt.article?.result;
+    if (articleRes && typeof articleRes === 'object') {
+      pushText(articleRes.title);
+      pushText(articleRes.preview_text ?? articleRes.summary);
+    }
+
     const card = rt.card;
     if (!card || typeof card !== 'object') continue;
     const cardRoot =
@@ -815,6 +880,26 @@ export function extractTweetFromItemContent(
     legacy.entities?.media,
   ];
   const hasMedia = mediaLists.some((m) => Array.isArray(m) && m.length > 0);
+  const altParts: string[] = [];
+  const seenAlts = new Set<string>();
+  let altTotalLen = 0;
+  for (const mList of mediaLists) {
+    if (!Array.isArray(mList)) continue;
+    for (const item of mList) {
+      const rawAlt = item?.ext_alt_text ?? item?.alt_text;
+      if (typeof rawAlt !== 'string' || altTotalLen >= 1000) continue;
+      const trimmedAlt = rawAlt.trim();
+      if (!trimmedAlt || seenAlts.has(trimmedAlt)) continue;
+      const capped =
+        altTotalLen + trimmedAlt.length > 1000
+          ? trimmedAlt.slice(0, 1000 - altTotalLen)
+          : trimmedAlt;
+      seenAlts.add(trimmedAlt);
+      altParts.push(capped);
+      altTotalLen += capped.length;
+    }
+  }
+  const mediaAltText = altParts.length > 0 ? altParts.join(' · ') : undefined;
 
   const lang = normalizeTweetLang(
     details.lang ??
@@ -863,12 +948,19 @@ export function extractTweetFromItemContent(
     counts.favorite_count ?? legacy.favorite_count ?? 0
   );
   const viewCount = toNonNegativeFiniteCount(rawTweet.views?.count ?? 0);
+  const bookmarkCount = toNonNegativeFiniteCount(
+    counts.bookmark_count ?? legacy.bookmark_count ?? 0
+  );
+  const quoteCount = toNonNegativeFiniteCount(
+    counts.quote_count ?? legacy.quote_count ?? 0
+  );
 
   return {
     tweetId,
     ...(createdAtMs !== undefined ? { createdAtMs } : {}),
     text,
     ...(primaryCard.cardText ? { cardText: primaryCard.cardText } : {}),
+    ...(mediaAltText ? { mediaAltText } : {}),
     ...(retweetedText !== undefined ? { retweetedText } : {}),
     ...(rtCard.cardText ? { retweetedCardText: rtCard.cardText } : {}),
     quotedText,
@@ -888,6 +980,8 @@ export function extractTweetFromItemContent(
     replyCount,
     favoriteCount,
     viewCount,
+    ...(bookmarkCount > 0 ? { bookmarkCount } : {}),
+    ...(quoteCount > 0 ? { quoteCount } : {}),
     scene,
     ...(timelineFeed ? { timelineFeed } : {}),
     author,
@@ -1225,12 +1319,23 @@ export function processGraphqlResponsePayload(
         authorScreenName: logAuthor.screenName,
         authorName: logAuthor.name,
         authorAvatar: logAuthor.avatarUrl,
+        authorFollowers: logAuthor.followersCount,
+        authorDailyRate: Math.round(logAuthor.dailyTweetRate * 10) / 10,
+        authorIsBlue: logAuthor.isBlueVerified,
+        ...(logAuthor.bio ? { authorBio: logAuthor.bio.slice(0, 200) } : {}),
+        ...(tweet.favoriteCount > 0
+          ? { favoriteCount: tweet.favoriteCount }
+          : {}),
+        ...(tweet.isReply ? { isReply: true } : {}),
         tweetSnippet: snippetSource.slice(0, 140),
         scene: tweet.scene,
         ruleId: decision.ruleId,
         reasonText: decision.reasonText,
         timestamp: Date.now(),
         evidence: decision.evidence,
+        ...(decision.impersonatedTarget
+          ? { impersonatedTarget: decision.impersonatedTarget }
+          : {}),
         ...(decision.suspectedFalsePositive
           ? { suspectedFalsePositive: true }
           : {}),

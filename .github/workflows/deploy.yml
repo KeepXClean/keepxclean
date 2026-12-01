@@ -65,7 +65,9 @@ jobs:
         run: pnpm --filter @keepxclean/extension zip
 
       - name: Verify Firefox MV3 extension build
-        run: pnpm --filter @keepxclean/extension build:firefox
+        run: |
+          pnpm --filter @keepxclean/extension build:firefox
+          pnpm --filter @keepxclean/extension zip:firefox
 
       - name: Run real Chromium MV3 extension smoke E2E
         run: |
@@ -80,6 +82,15 @@ jobs:
         with:
           name: keepxclean-chrome-extension
           path: apps/extension/.output/*-chrome.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Firefox extension artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: keepxclean-firefox-extension
+          path: apps/extension/.output/*-firefox.zip
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
@@ -219,6 +230,12 @@ jobs:
           name: keepxclean-chrome-extension
           path: dist-ext
 
+      - name: Download Firefox extension artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: keepxclean-firefox-extension
+          path: dist-ext
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -227,37 +244,49 @@ jobs:
           VER="${TAG#v}"
           ZIP_FILE=$(ls dist-ext/*-chrome.zip | head -n 1)
           SHA256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')
+          FF_ZIP_FILE=$(ls dist-ext/*-firefox.zip | head -n 1)
+          FF_SHA256=$(sha256sum "$FF_ZIP_FILE" | awk '{print $1}')
           PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -Fxv "$TAG" | head -n 1 || true)
 
-          VER="$VER" TAG="$TAG" PREV_TAG="$PREV_TAG" ZIP_BASENAME="$(basename "$ZIP_FILE")" SHA256="$SHA256" node -e '
+          VER="$VER" TAG="$TAG" PREV_TAG="$PREV_TAG" ZIP_BASENAME="$(basename "$ZIP_FILE")" SHA256="$SHA256" FF_ZIP_BASENAME="${FF_ZIP_FILE:+$(basename "$FF_ZIP_FILE")}" FF_SHA256="$FF_SHA256" node -e '
             const fs = require("fs");
             const ver = process.env.VER;
             const tag = process.env.TAG;
             const prev = process.env.PREV_TAG;
             const zipName = process.env.ZIP_BASENAME;
             const sha = process.env.SHA256;
+            const ffZipName = process.env.FF_ZIP_BASENAME;
+            const ffSha = process.env.FF_SHA256;
             const cl = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
             const escaped = ver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             const m = cl.match(new RegExp("## \\[" + escaped + "\\][^\\n]*\\n+([\\s\\S]*?)(?=\\n## \\[|$)"));
             const compareUrl = prev
               ? `https://github.com/KeepXClean/keepxclean/compare/${prev}...${tag}`
               : `https://github.com/KeepXClean/keepxclean/commits/${tag}`;
-            const footer = [
+            const footerLines = [
               "---",
               "",
-              `- **Chrome MV3 Package**: \`${zipName}\``,
-              `- **SHA-256**: \`${sha}\``,
-              `- **Full Changelog**: ${compareUrl}`,
-            ].join("\n");
+              `- **Chrome MV3 Package**: \`${zipName}\` (\`SHA-256: ${sha}\`)`,
+            ];
+            if (ffZipName && ffSha) {
+              footerLines.push(`- **Firefox MV3 Package**: \`${ffZipName}\` (\`SHA-256: ${ffSha}\`)`);
+            }
+            footerLines.push(`- **Full Changelog**: ${compareUrl}`);
+            const footer = footerLines.join("\n");
             const body = m ? `${m[1].trim()}\n\n${footer}\n` : `${footer}\n`;
             fs.writeFileSync("/tmp/release-notes.md", body);
           '
 
+          ASSETS=("$ZIP_FILE")
+          if [ -n "$FF_ZIP_FILE" ] && [ -f "$FF_ZIP_FILE" ]; then
+            ASSETS+=("$FF_ZIP_FILE")
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_FILE" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --title "KeepXClean $TAG" --notes-file /tmp/release-notes.md
           else
-            gh release create "$TAG" "$ZIP_FILE" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "KeepXClean $TAG" \
               --notes-file /tmp/release-notes.md
           fi

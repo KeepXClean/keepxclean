@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.4.0',
+    downloadCta: 'Get v0.5.0',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Deterministic local filtering directly against X GraphQL responses. No separate registration, < 1ms execution, official @grok protection, duplicate-reply defense, 10-language public packs, offline rule packs, and optional cross-device sync.',
-    ctaDownload: 'Download Release (v0.4.0)',
-    ctaPrimary: 'Download Release (v0.4.0)',
+    ctaDownload: 'Download Release (v0.5.0)',
+    ctaPrimary: 'Download Release (v0.5.0)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.4.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
+        'KeepXClean v0.5.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -254,6 +254,30 @@ export const en: TranslationDictionary = {
         desc: 'Add exception words directly on any folded bar across custom, built-in cloud, and offline pack rules, and choose Local-Only, X Native Mute, or X Native Block sync.',
       },
     },
+    v050Highlights: {
+      badge: 'New in v0.5.0',
+      title: 'X-Ray HUD, Full-Scene Impersonation Radar & Private Cyber Notebook',
+      xrayHud: {
+        tag: 'Zero-Overhead X-Ray HUD',
+        title: 'HoverCard X-Ray Dock, Listed Count & Handle Rename Tracking',
+        desc: 'Inspects listedCount, org affiliations, Parody labels, X Articles, media alt-text, and local @handle rename history inside X HoverCards and profile headers—keeping clean tweets clutter-free.',
+      },
+      globalImpersonation: {
+        tag: 'All-Scene Lookalike Radar',
+        title: 'Global Impersonation Defense + Perceptual Avatar dHash',
+        desc: 'Detects homoglyph skeletons, scam affixes, and cloned avatars across timelines, replies, search, and profiles against built-in and followed anchors—while exempting declared Parody accounts.',
+      },
+      cyberNotebook: {
+        tag: 'Private Cyber Notebook',
+        title: '2-Second Account Tags, Tweet Evidence & Curated .kxc-pack Sharing',
+        desc: 'Tag accounts in 1 click (High-Signal, Contrarian, AI Matrix, Shill, Watchlist) with private memos, bound tweet snapshots, optional chrome.storage.sync, and privacy-safe .kxc-pack.json export.',
+      },
+      crowdVerdictsAndSync: {
+        tag: 'Anti-Framing Verdicts & Mute Import',
+        title: 'Structured Crowd Verdicts, Impersonation Consensus & X Mute Import',
+        desc: 'Adds objective crowd verdicts (Impersonator, AI Slop, Crypto Shill) with anti-framing consensus thresholds, X native mute-list import, History-to-Sandbox replay, and Fast-Boot cache compaction.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture & Security',
@@ -312,10 +336,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.4.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.5.0 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.4.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.5.0) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -384,7 +408,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.4.0 (.zip)',
+    releaseZip: 'Release v0.5.0 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

@@ -1,8 +1,10 @@
 import {
   createDefaultConfig,
   CURRENT_PRESET_VERSION,
+  MAX_ACCOUNT_NOTES,
   MAX_KEYWORD_EXCLUDE_WORDS,
   resolveEnabledCloudLangGroups,
+  type AccountNoteEntry,
   type CloudKeywordLangGroup,
   type FilterConfig,
   type InstalledRulePack,
@@ -269,6 +271,8 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       delete candidate.enabledCloudLangGroups;
     } else if (key === 'cloudKeywordExcludeWords') {
       delete candidate.cloudKeywordExcludeWords;
+    } else if (key === 'accountNotes') {
+      delete candidate.accountNotes;
     } else if (key === 'presetVersion') {
       delete candidate.presetVersion;
     }
@@ -292,6 +296,7 @@ export function applySyncedPayloadToLocal(
   candidate.exemptFollowing = validatedRemote.exemptFollowing;
   candidate.exemptFollowers = validatedRemote.exemptFollowers;
   candidate.profileSceneBadgeOnly = validatedRemote.profileSceneBadgeOnly;
+  candidate.showInlineXRayPills = validatedRemote.showInlineXRayPills ?? true;
   candidate.locale = validatedRemote.locale;
   candidate.theme = validatedRemote.theme;
   candidate.enableCloudKeywords = validatedRemote.enableCloudKeywords;
@@ -319,6 +324,31 @@ export function applySyncedPayloadToLocal(
   candidate.installedPacks = structuredClone(
     validatedRemote.installedPacks ?? []
   );
+  if (
+    validatedRemote.accountNotes &&
+    Object.keys(validatedRemote.accountNotes).length > 0
+  ) {
+    const hydrated: Record<string, AccountNoteEntry> = {};
+    for (const [uid, rNote] of Object.entries(validatedRemote.accountNotes)) {
+      const prevLocal = local.accountNotes?.[uid];
+      const cloned = structuredClone(rNote);
+      if (!cloned.avatarUrl && prevLocal?.avatarUrl) {
+        cloned.avatarUrl = prevLocal.avatarUrl;
+      }
+      if (
+        cloned.evidence &&
+        !cloned.evidence.snippet &&
+        prevLocal?.evidence?.tweetId === cloned.evidence.tweetId &&
+        prevLocal.evidence.snippet
+      ) {
+        cloned.evidence.snippet = prevLocal.evidence.snippet;
+      }
+      hydrated[uid] = cloned;
+    }
+    candidate.accountNotes = hydrated;
+  } else {
+    delete candidate.accountNotes;
+  }
   return validateConfig(candidate);
 }
 
@@ -327,6 +357,7 @@ function packItemIdSet(pack: InstalledRulePack): Set<string> {
   for (const k of pack.keywords ?? []) ids.add(k.id);
   for (const d of pack.domains ?? []) ids.add(d.id);
   for (const u of pack.blockedUids ?? []) ids.add(u.uid);
+  for (const t of pack.accountTags ?? []) ids.add(t.uid);
   return ids;
 }
 
@@ -505,6 +536,36 @@ export function mergeSyncedPayloads(
         ...cleanRemote.rules.languageFilter.languages,
       ]),
     ];
+  }
+
+  // 8. Private Account Notes: union by UID where newer updatedAt wins (local on tie), capped at MAX_ACCOUNT_NOTES
+  const localNotes = cleanLocal.accountNotes ?? {};
+  const remoteNotes = cleanRemote.accountNotes ?? {};
+  const allNoteUids = new Set([
+    ...Object.keys(localNotes),
+    ...Object.keys(remoteNotes),
+  ]);
+  if (allNoteUids.size > 0) {
+    const combinedNotes: AccountNoteEntry[] = [];
+    for (const uid of allNoteUids) {
+      const l = localNotes[uid];
+      const r = remoteNotes[uid];
+      if (l && r) {
+        combinedNotes.push(structuredClone(r.updatedAt > l.updatedAt ? r : l));
+      } else if (l) {
+        combinedNotes.push(structuredClone(l));
+      } else if (r) {
+        combinedNotes.push(structuredClone(r));
+      }
+    }
+    combinedNotes.sort((a, b) => b.updatedAt - a.updatedAt);
+    const trimmedNotes: Record<string, AccountNoteEntry> = {};
+    for (const entry of combinedNotes.slice(0, MAX_ACCOUNT_NOTES)) {
+      trimmedNotes[entry.uid] = entry;
+    }
+    merged.accountNotes = trimmedNotes;
+  } else {
+    delete merged.accountNotes;
   }
 
   return validateSyncedPayload(merged);

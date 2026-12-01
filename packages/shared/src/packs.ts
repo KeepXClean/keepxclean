@@ -1,6 +1,10 @@
 import {
+  MAX_ACCOUNT_NOTE_LABEL_LENGTH,
+  MAX_ACCOUNT_NOTE_MEMO_LENGTH,
+  MAX_ACCOUNT_NOTE_SNIPPET_LENGTH,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
   MAX_KEYWORD_EXCLUDE_WORDS,
+  MAX_RULE_PACK_ACCOUNT_TAGS,
   MAX_RULE_PACK_BLOCKED_UIDS,
   MAX_RULE_PACK_BYTES,
   MAX_RULE_PACK_DOMAINS,
@@ -11,8 +15,13 @@ import { isValidDomainRule, normalizeDomainRule } from './engine';
 import { isSupportedLocale } from './i18n';
 import { isCloudKeywordLangGroup } from './presets';
 import {
+  ACCOUNT_NOTE_COLORS,
+  ACCOUNT_NOTE_PRESET_IDS,
   RULE_PACK_FORMAT,
   type AccountListEntry,
+  type AccountNoteColor,
+  type AccountNoteEntry,
+  type AccountNotePresetId,
   type BlockReasonTag,
   type DomainRuleItem,
   type KeywordMatchScope,
@@ -31,6 +40,8 @@ const PROTO_POLLUTION_KEYS = new Set([
 const FORBIDDEN_PACK_KEYS = new Set([
   'whitelistUids',
   'localBlocklistUids',
+  'accountNotes',
+  'showInlineXRayPills',
   'customApiBaseUrl',
   'syncNativeXBlock',
   'nativeXSyncMode',
@@ -72,8 +83,13 @@ const VALID_TAGS = new Set<BlockReasonTag>([
   'scam',
   'ad',
   'bot',
+  'impersonation',
+  'ai_slop',
+  'crypto_shill',
   'other',
 ]);
+const VALID_NOTE_COLORS = new Set<AccountNoteColor>(ACCOUNT_NOTE_COLORS);
+const VALID_NOTE_PRESETS = new Set<AccountNotePresetId>(ACCOUNT_NOTE_PRESET_IDS);
 
 /**
  * Result returned by static regex safety analysis (`checkRegexSafety`).
@@ -6570,6 +6586,153 @@ function validateBlockedUidItem(raw: unknown, idx: number): AccountListEntry {
   return clean;
 }
 
+function validateAccountTagItem(raw: unknown, idx: number): AccountNoteEntry {
+  if (!isPlainObject(raw)) {
+    throw new Error(`accountTags[${idx}] must be an object`);
+  }
+  if (typeof raw.uid !== 'string' || !NUMERIC_UID_RE.test(raw.uid.trim())) {
+    throw new Error(`accountTags[${idx}].uid must be a numeric X rest_id`);
+  }
+  const uid = raw.uid.trim();
+
+  if (typeof raw.screenName !== 'string' || raw.screenName.trim().length > 100) {
+    throw new Error(
+      `accountTags[${idx}].screenName must be a string (<= 100 chars)`
+    );
+  }
+  const screenName = raw.screenName.trim();
+
+  if (
+    typeof raw.presetId !== 'string' ||
+    !VALID_NOTE_PRESETS.has(raw.presetId as AccountNotePresetId)
+  ) {
+    throw new Error(`accountTags[${idx}].presetId is invalid`);
+  }
+  const presetId = raw.presetId as AccountNotePresetId;
+
+  if (
+    typeof raw.color !== 'string' ||
+    !VALID_NOTE_COLORS.has(raw.color as AccountNoteColor)
+  ) {
+    throw new Error(`accountTags[${idx}].color is invalid`);
+  }
+  const color = raw.color as AccountNoteColor;
+
+  if (
+    typeof raw.label !== 'string' ||
+    !raw.label.trim() ||
+    raw.label.trim().length > MAX_ACCOUNT_NOTE_LABEL_LENGTH
+  ) {
+    throw new Error(
+      `accountTags[${idx}].label must be a non-empty string (<= ${MAX_ACCOUNT_NOTE_LABEL_LENGTH} chars)`
+    );
+  }
+  const label = raw.label.trim();
+
+  if (
+    typeof raw.updatedAt !== 'number' ||
+    !Number.isFinite(raw.updatedAt) ||
+    raw.updatedAt < 0
+  ) {
+    throw new Error(`accountTags[${idx}].updatedAt must be a non-negative number`);
+  }
+
+  const clean: AccountNoteEntry = {
+    uid,
+    screenName,
+    presetId,
+    color,
+    label,
+    updatedAt: Math.floor(raw.updatedAt),
+  };
+
+  if (raw.name !== undefined) {
+    if (typeof raw.name !== 'string' || raw.name.trim().length > 200) {
+      throw new Error(`accountTags[${idx}].name must be a string (<= 200 chars)`);
+    }
+    const name = raw.name.trim();
+    if (name) clean.name = name;
+  }
+
+  if (raw.memo !== undefined) {
+    if (
+      typeof raw.memo !== 'string' ||
+      raw.memo.trim().length > MAX_ACCOUNT_NOTE_MEMO_LENGTH
+    ) {
+      throw new Error(
+        `accountTags[${idx}].memo must be a string (<= ${MAX_ACCOUNT_NOTE_MEMO_LENGTH} chars)`
+      );
+    }
+    const memo = raw.memo.trim();
+    if (memo) clean.memo = memo;
+  }
+
+  if (raw.avatarUrl !== undefined) {
+    if (typeof raw.avatarUrl !== 'string' || raw.avatarUrl.trim().length > 2048) {
+      throw new Error(
+        `accountTags[${idx}].avatarUrl must be a string (<= 2048 chars)`
+      );
+    }
+    if (hasAsciiControlChars(raw.avatarUrl)) {
+      throw new Error(
+        `accountTags[${idx}].avatarUrl must not contain control characters`
+      );
+    }
+    const avatarUrl = raw.avatarUrl.trim();
+    if (avatarUrl) {
+      if (!avatarUrl.startsWith('https://')) {
+        throw new Error(`accountTags[${idx}].avatarUrl must use https://`);
+      }
+      try {
+        const parsed = new URL(avatarUrl);
+        if (parsed.protocol !== 'https:') throw new Error('non-https');
+      } catch {
+        throw new Error(`accountTags[${idx}].avatarUrl must be a valid https:// URL`);
+      }
+      clean.avatarUrl = avatarUrl;
+    }
+  }
+
+  if (raw.evidence !== undefined) {
+    if (!isPlainObject(raw.evidence)) {
+      throw new Error(`accountTags[${idx}].evidence must be an object`);
+    }
+    const ev = raw.evidence;
+    if (typeof ev.tweetId !== 'string' || !NUMERIC_UID_RE.test(ev.tweetId.trim())) {
+      throw new Error(`accountTags[${idx}].evidence.tweetId must be numeric`);
+    }
+    if (
+      typeof ev.authorScreenName !== 'string' ||
+      ev.authorScreenName.trim().length > 100
+    ) {
+      throw new Error(
+        `accountTags[${idx}].evidence.authorScreenName must be a string`
+      );
+    }
+    if (
+      typeof ev.snippet !== 'string' ||
+      ev.snippet.length > MAX_ACCOUNT_NOTE_SNIPPET_LENGTH * 2
+    ) {
+      throw new Error(`accountTags[${idx}].evidence.snippet is too long`);
+    }
+    if (
+      typeof ev.capturedAt !== 'number' ||
+      !Number.isFinite(ev.capturedAt) ||
+      ev.capturedAt < 0
+    ) {
+      throw new Error(`accountTags[${idx}].evidence.capturedAt must be a number`);
+    }
+    clean.evidence = {
+      tweetId: ev.tweetId.trim(),
+      authorScreenName: ev.authorScreenName.trim(),
+      snippet: ev.snippet.trim().slice(0, MAX_ACCOUNT_NOTE_SNIPPET_LENGTH),
+      capturedAt: Math.floor(ev.capturedAt),
+    };
+  }
+
+  return clean;
+}
+
 /**
  * Strictly validates an offline shareable rule pack (`kxc-pack-v1`) from either a JSON string or plain object.
  * Rejects prototype-pollution keys, sensitive config keys, invalid or ReDoS-unsafe regexes, invalid domains/UIDs, and size/count caps.
@@ -6631,6 +6794,17 @@ export function validateRulePack(input: unknown): RulePackPayload {
     if (parsed.blockedUids.length > MAX_RULE_PACK_BLOCKED_UIDS) {
       throw new Error(
         `Rule pack blockedUids exceed maximum count of ${MAX_RULE_PACK_BLOCKED_UIDS}`
+      );
+    }
+  }
+
+  if (parsed.accountTags !== undefined) {
+    if (!Array.isArray(parsed.accountTags)) {
+      throw new Error('Rule pack accountTags must be an array');
+    }
+    if (parsed.accountTags.length > MAX_RULE_PACK_ACCOUNT_TAGS) {
+      throw new Error(
+        `Rule pack accountTags exceed maximum count of ${MAX_RULE_PACK_ACCOUNT_TAGS}`
       );
     }
   }
@@ -6849,6 +7023,30 @@ export function validateRulePack(input: unknown): RulePackPayload {
     clean.blockedUids = cleanBlockedUids;
   }
 
+  if (Array.isArray(parsed.accountTags)) {
+    const cleanAccountTags: AccountNoteEntry[] = [];
+    const seenTagUids = new Set<string>();
+    for (let idx = 0; idx < parsed.accountTags.length; idx++) {
+      if (idx >= MAX_RULE_PACK_ACCOUNT_TAGS) {
+        throw new Error(
+          `Rule pack accountTags exceed maximum count of ${MAX_RULE_PACK_ACCOUNT_TAGS}`
+        );
+      }
+      if (!(idx in parsed.accountTags)) {
+        throw new Error(`accountTags[${idx}] must not be empty`);
+      }
+      const validated = validateAccountTagItem(parsed.accountTags[idx], idx);
+      if (seenTagUids.has(validated.uid)) {
+        throw new Error(
+          `Rule pack contains duplicate accountTags uid "${validated.uid}"`
+        );
+      }
+      seenTagUids.add(validated.uid);
+      cleanAccountTags.push(validated);
+    }
+    clean.accountTags = cleanAccountTags;
+  }
+
   if (utf8ByteLength(JSON.stringify(clean)) > MAX_RULE_PACK_BYTES) {
     throw new Error(
       `Rule pack exceeds maximum size of ${MAX_RULE_PACK_BYTES} bytes`
@@ -6899,6 +7097,7 @@ export function serializeRulePack(pack: RulePackPayload): string {
   if (pack.keywords !== undefined) candidate.keywords = pack.keywords;
   if (pack.domains !== undefined) candidate.domains = pack.domains;
   if (pack.blockedUids !== undefined) candidate.blockedUids = pack.blockedUids;
+  if (pack.accountTags !== undefined) candidate.accountTags = pack.accountTags;
 
   const validated = validateRulePack(candidate);
   const pretty = JSON.stringify(validated, null, 2);

@@ -11,8 +11,8 @@ Packs publics de mots-clés en 10 langues (45 règles intégrées), filtrage str
 • Moins de bruit, sans perdre le contexte.
 Repliez les publications, consultez le motif, ouvrez directement la règle déclenchée ou désactivez l’élément en un clic, et consultez vos statistiques par règle avec export local en PNG.
 
-• Gardez les personnes en qui vous avez confiance.
-Gérez vos listes par identifiant permanent et importez votre liste de blocage X depuis la carte de démarrage rapide ou la page Comptes.
+• Gardez vos sources fiables avec le HUD X-Ray et vos notes privées.
+Consultez l’ancienneté, les listes, les mentions Parodie et l’historique local de @pseudo au survol ; détectez les usurpateurs partout ; ajoutez des étiquettes privées en 2 secondes et importez vos comptes bloqués ou masqués X par identifiant permanent.
 
 • Filtrage local. Choix transparents.
 10 langues, thèmes clair ou sombre et autodiagnostic local de l’analyseur. La synchronisation facultative entre appareils (chrome.storage.sync), la synchronisation de blocage X et les signalements communautaires sont tous désactivés par défaut.
@@ -21,7 +21,7 @@ TRAITEMENT LOCAL ET CONFIDENTIALITÉ
 
 KeepXClean ne demande ni mots de passe ni messages privés. Il lit localement les cookies de X pour identifier le compte et effectuer les opérations demandées par l’utilisateur. Les cookies de session et valeurs d’autorisation servent uniquement aux échanges avec X, jamais avec les serveurs KeepXClean. Consultez la politique de confidentialité pour les signalements communautaires facultatifs.
 
-Les signalements facultatifs incluent les données publiques du compte signalé, le motif, un identifiant SHA-256 du déclarant et l’ancienneté du compte. Aucun cookie de session ou valeur d’autorisation X n’est envoyé à KeepXClean. La synchronisation facultative via chrome.storage.sync (désactivée par défaut) synchronise uniquement vos règles et préférences tandis que les listes de blocage, listes blanches et journaux restent sur l’appareil ; l’autodiagnostic s’exécute strictement en local sans télémétrie.
+Les signalements facultatifs incluent les données publiques du compte signalé, le motif, un identifiant SHA-256 du déclarant et l’ancienneté du compte. Aucun cookie de session ou valeur d’autorisation X n’est envoyé à KeepXClean. La synchronisation facultative via chrome.storage.sync (désactivée par défaut) synchronise uniquement vos règles, préférences et notes privées de comptes tandis que les listes de blocage, listes blanches et journaux restent sur l’appareil ; l’autodiagnostic s’exécute strictement en local sans télémétrie.
 
 KeepXClean est un projet indépendant, sans affiliation avec X Corp. Il n’est ni approuvé ni produit par X Corp.
 

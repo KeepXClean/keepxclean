@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BUILTIN_STARTER_PACKS,
   MAX_RULE_PACK_BYTES,
   RULE_PACK_FORMAT,
   UI_LOCALE_OPTIONS,
@@ -21,7 +22,7 @@ import {
   type RulePackPayload,
   type SupportedLocale,
 } from '@keepxclean/shared';
-import { useI18n } from '../../i18n';
+import { useI18n, useXRayUiI18n } from '../../i18n';
 import { mutate, useApp } from '../../state/store';
 import {
   Banner,
@@ -67,7 +68,8 @@ function packHasItem(pack: InstalledRulePack, itemId: string): boolean {
   return Boolean(
     pack.keywords?.some((k) => k.id === itemId) ||
       pack.domains?.some((d) => d.id === itemId) ||
-      pack.blockedUids?.some((u) => u.uid === itemId)
+      pack.blockedUids?.some((u) => u.uid === itemId) ||
+      pack.accountTags?.some((t) => t.uid === itemId)
   );
 }
 
@@ -80,10 +82,12 @@ function PackImportModal({
 }) {
   const { data } = useApp();
   const { m } = useI18n();
+  const xr = useXRayUiI18n();
   const { config } = data!;
   const fileRef = useRef<HTMLInputElement>(null);
   const [rawText, setRawText] = useState('');
   const [preview, setPreview] = useState<RulePackPayload | null>(null);
+  const [importAccountTags, setImportAccountTags] = useState(true);
   const [error, setError] = useState('');
   const [installing, setInstalling] = useState(false);
 
@@ -122,7 +126,13 @@ function PackImportModal({
     setInstalling(true);
     setError('');
     try {
-      await mutate({ type: 'pack.install', pack: preview });
+      await mutate({
+        type: 'pack.install',
+        pack: preview,
+        ...(preview.accountTags?.length && importAccountTags
+          ? { importAccountTags: true }
+          : {}),
+      });
       onInstalled(preview.name);
       onClose();
     } catch (e) {
@@ -246,7 +256,22 @@ function PackImportModal({
                 preview.domains?.length ?? 0,
                 preview.blockedUids?.length ?? 0
               )}
+              {preview.accountTags && preview.accountTags.length > 0
+                ? ` · ${xr.packAccountTagsCount(preview.accountTags.length)}`
+                : ''}
             </p>
+            {preview.accountTags && preview.accountTags.length > 0 && (
+              <label className="check-label small">
+                <input
+                  type="checkbox"
+                  checked={importAccountTags}
+                  onChange={(e) => setImportAccountTags(e.target.checked)}
+                />
+                <span>
+                  {xr.importAccountTagsCheckbox(preview.accountTags.length)}
+                </span>
+              </label>
+            )}
             {existingPack && (
               <Banner kind="warning">
                 {m.keywords.packs.importModal.overwriteWarning(
@@ -629,8 +654,13 @@ export function PacksTab({
 }) {
   const { data } = useApp();
   const { m } = useI18n();
+  const xr = useXRayUiI18n();
   const installedPacks = data!.config.installedPacks;
   const packs = useMemo(() => installedPacks ?? [], [installedPacks]);
+  const installedIds = useMemo(
+    () => new Set(packs.map((p) => p.id)),
+    [packs]
+  );
 
   const [expandedPacks, setExpandedPacks] = useState<Set<string>>(() =>
     packParam ? new Set([packParam]) : new Set()
@@ -739,6 +769,65 @@ export function PacksTab({
         </Button>
       </div>
 
+      <Panel
+        title={xr.starterGalleryTitle}
+        description={xr.starterGalleryDesc}
+        data-kxc-starter-packs="true"
+      >
+        <div className="kxc-starter-grid">
+          {BUILTIN_STARTER_PACKS.map((starter) => {
+            const isInstalled = installedIds.has(starter.id);
+            return (
+              <div
+                key={starter.id}
+                className="kxc-starter-card"
+                data-starter-pack-id={starter.id}
+              >
+                <div>
+                  <div className="row between wrap" style={{ gap: 6 }}>
+                    <strong className="small">{starter.name}</strong>
+                    <Pill kind="neutral">v{starter.version}</Pill>
+                  </div>
+                  <p className="small muted" style={{ marginTop: 4 }}>
+                    {starter.description}
+                  </p>
+                </div>
+                <div className="row between wrap" style={{ gap: 6 }}>
+                  <span className="small muted">
+                    {m.keywords.packs.packCounts(
+                      starter.keywords?.length ?? 0,
+                      starter.domains?.length ?? 0,
+                      starter.blockedUids?.length ?? 0
+                    )}
+                  </span>
+                  <Button
+                    variant={isInstalled ? 'sm' : 'primary sm'}
+                    disabled={isInstalled}
+                    data-kxc-install-starter={starter.id}
+                    onClick={() =>
+                      void mutate({ type: 'pack.install', pack: starter })
+                        .then(() =>
+                          onNotice(m.keywords.packs.installedNotice(starter.name))
+                        )
+                        .catch(() => undefined)
+                    }
+                  >
+                    {isInstalled ? (
+                      <>
+                        <Check size={13} />
+                        {xr.starterInstalledBtn}
+                      </>
+                    ) : (
+                      xr.starterInstallBtn
+                    )}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+
       {packs.length ? (
         <div className="stack">
           {packs.map((pack) => {
@@ -748,6 +837,7 @@ export function PacksTab({
             const keywords = pack.keywords ?? [];
             const domains = pack.domains ?? [];
             const blockedUids = pack.blockedUids ?? [];
+            const accountTags = pack.accountTags ?? [];
 
             return (
               <section
@@ -780,6 +870,9 @@ export function PacksTab({
                         domains.length,
                         blockedUids.length
                       )}
+                      {accountTags.length > 0
+                        ? ` · ${xr.packAccountTagsCount(accountTags.length)}`
+                        : ''}
                     </p>
                   </div>
                   <div className="row wrap" style={{ gap: 8 }}>
@@ -1061,6 +1154,73 @@ export function PacksTab({
                                       target: {
                                         kind: 'pack_item',
                                         id: u.uid,
+                                        packId: pack.id,
+                                      },
+                                    })
+                                      .then(() =>
+                                        onNotice(
+                                          m.keywords.packs.itemDisabledNotice
+                                        )
+                                      )
+                                      .catch(() => undefined)
+                                  }
+                                >
+                                  {m.keywords.packs.disableItemBtn}
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {accountTags.length > 0 && (
+                      <div className="stack-sm">
+                        <span className="field-label" style={{ marginBottom: 0 }}>
+                          {xr.sectionAccountTags} ({accountTags.length})
+                        </span>
+                        {accountTags.map((t) => {
+                          const disabled = disabledSet.has(t.uid);
+                          const label = t.screenName
+                            ? `@${t.screenName}`
+                            : `UID ${t.uid}`;
+                          return (
+                            <div
+                              key={t.uid}
+                              data-item-id={t.uid}
+                              className="pack-item-row"
+                              style={disabled ? { opacity: 0.56 } : undefined}
+                            >
+                              <div
+                                className="row wrap"
+                                style={{ gap: 6, minWidth: 0 }}
+                              >
+                                <strong className="small">{label}</strong>
+                                <span
+                                  className="kxc-note-pill"
+                                  data-kxc-note-pill={t.color}
+                                >
+                                  {t.label}
+                                </span>
+                                {t.memo && (
+                                  <span className="small muted ellipsis">
+                                    {t.memo}
+                                  </span>
+                                )}
+                              </div>
+                              {disabled ? (
+                                <Pill kind="neutral">
+                                  {m.keywords.packs.itemDisabledPill}
+                                </Pill>
+                              ) : (
+                                <Button
+                                  variant="ghost sm"
+                                  onClick={() =>
+                                    void mutate({
+                                      type: 'target.disable',
+                                      target: {
+                                        kind: 'pack_item',
+                                        id: t.uid,
                                         packId: pack.id,
                                       },
                                     })

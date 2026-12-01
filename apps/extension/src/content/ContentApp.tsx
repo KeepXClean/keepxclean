@@ -4,21 +4,40 @@ import {
   ArrowUpRight,
   Ban,
   Download,
+  FlaskConical,
+  Tag,
   UserRoundCheck,
 } from 'lucide-react';
 import {
+  getBlockReasonLabels,
+  getXRayMessages,
   inferObjectiveBlockTag,
+  INLINE_NEWBIE_MAX_AGE_DAYS,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
+  OBJECTIVE_BLOCK_REASON_TAGS,
   type BlockReasonTag,
+  type CrowdAccountEntry,
   type ExtractedAuthor,
   type FilterConfig,
+  type ImpersonatedTargetInfo,
   type InterceptionDecision,
   type MatchedTarget,
+  type SupportedLocale,
   type TriggeredRuleId,
 } from '@keepxclean/shared';
-import { formatCount, useI18n, type ExtensionMessages } from '../i18n';
+import {
+  formatCount,
+  useI18n,
+  useXRayUiI18n,
+  type ExtensionMessages,
+} from '../i18n';
 import { openOptions } from '../services/client';
 import { mutate, useApp } from '../state/store';
+import {
+  QuickTagPopover,
+  resolveEffectiveAccountNote,
+  type QuickTagRequest,
+} from './QuickTagPopover';
 import {
   Banner,
   BrandIcon,
@@ -216,7 +235,11 @@ export function isExcludableMatchedTarget(
   return false;
 }
 
-function block(author: ExtractedAuthor, tag: BlockReasonTag = 'other') {
+function block(
+  author: ExtractedAuthor,
+  tag: BlockReasonTag = 'other',
+  impersonated?: ImpersonatedTargetInfo
+) {
   perform({
     type: 'block.start',
     entry: {
@@ -228,7 +251,70 @@ function block(author: ExtractedAuthor, tag: BlockReasonTag = 'other') {
       addedAt: Date.now(),
     },
     followers: author.followersCount,
+    ...(impersonated
+      ? {
+          impersonatedUid: impersonated.uid,
+          impersonatedScreenName: impersonated.screenName,
+          impersonatedFollowers: impersonated.followersCount,
+        }
+      : {}),
   });
+}
+
+export const SANDBOX_REPLAY_STORAGE_KEY = 'kxc_sandbox_replay_v1';
+
+export async function openSandboxReplay(payload: {
+  tweetId?: string;
+  authorUid?: string;
+  authorScreenName?: string;
+  authorName?: string;
+  text: string;
+  cardText?: string;
+  mediaAltText?: string;
+  urls?: string[];
+  lang?: string;
+  scene?: string;
+  followersCount?: number;
+  favoriteCount?: number;
+  dailyTweetRate?: number;
+  authorBio?: string;
+  isBlueVerified?: boolean;
+  isReply?: boolean;
+}) {
+  try {
+    await chrome.storage.local.set({
+      [SANDBOX_REPLAY_STORAGE_KEY]: {
+        ...payload,
+        savedAt: Date.now(),
+      },
+    });
+  } catch {
+    // Ignore storage write errors
+  }
+  const safeId =
+    payload.tweetId && /^\d{1,30}$/.test(payload.tweetId)
+      ? payload.tweetId
+      : undefined;
+  await openOptions('rules', {
+    action: 'replay',
+    ...(safeId ? { focus: safeId } : {}),
+  });
+}
+
+function formatCrowdBreakdown(
+  entry: CrowdAccountEntry | undefined,
+  locale: SupportedLocale
+): string | undefined {
+  if (!entry?.tags) return undefined;
+  const labels = getBlockReasonLabels(locale);
+  const parts: string[] = [];
+  for (const key of OBJECTIVE_BLOCK_REASON_TAGS) {
+    const val = entry.tags[key];
+    if (typeof val === 'number' && val > 0) {
+      parts.push(`${labels[key]} ${val}`);
+    }
+  }
+  return parts.length > 0 ? parts.slice(0, 3).join(' · ') : undefined;
 }
 function whitelist(author: ExtractedAuthor) {
   perform({
@@ -338,19 +424,49 @@ function formatDailyRate(
 function Inline({
   item,
   open,
+  onOpenQuickTag,
   onDisableTarget,
   onAddExcludeTarget,
 }: {
   item: InlineItem;
   open: () => void;
+  onOpenQuickTag: (req: QuickTagRequest) => void;
   onDisableTarget: (target: MatchedTarget) => void;
   onAddExcludeTarget: (target: MatchedTarget, word: string) => Promise<boolean>;
 }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
   const [addingExclude, setAddingExclude] = useState(false);
   const [excludeDraft, setExcludeDraft] = useState('');
   const [savingExclude, setSavingExclude] = useState(false);
+  const [profileXRayOpen, setProfileXRayOpen] = useState(false);
+
+  const openTagFor = (
+    el: HTMLElement | null,
+    author: ExtractedAuthor,
+    tweet = item.tweet,
+    suggestedImpersonated =
+      item.decision?.impersonatedTarget ?? item.xray?.impersonatedTarget
+  ) => {
+    const r = el?.getBoundingClientRect?.();
+    onOpenQuickTag({
+      author,
+      tweet,
+      suggestedImpersonated,
+      ...(r && (r.width > 0 || r.height > 0)
+        ? {
+            anchorRect: {
+              top: r.top,
+              left: r.left,
+              bottom: r.bottom,
+              right: r.right,
+            },
+          }
+        : {}),
+    });
+  };
+
   if (item.kind === 'nav')
     return (
       <button
@@ -368,20 +484,279 @@ function Inline({
   if (item.kind === 'quick') {
     if (!item.author || !UID.test(item.author.restId)) return null;
     return (
-      <Button
-        variant="ghost icon"
-        className="inline-quick"
+      <span
+        className="kxc-quick-group"
         data-grok-gap={item.hasGrokGap ? 'true' : undefined}
-        aria-label={m.content.quickBlockAria(item.author.screenName)}
-        title={m.content.quickBlockTitle(item.author.screenName)}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          block(item.author!);
-        }}
       >
-        <Ban size={13} />
-      </Button>
+        <Button
+          variant="ghost icon"
+          className="inline-quick"
+          data-grok-gap="true"
+          aria-label={m.content.quickBlockAria(item.author.screenName)}
+          title={m.content.quickBlockTitle(item.author.screenName)}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            block(item.author!);
+          }}
+        >
+          <Ban size={13} />
+        </Button>
+        <Button
+          variant="ghost icon"
+          className="inline-quick inline-quick-tag"
+          data-grok-gap="true"
+          data-kxc-action="quick-tag"
+          aria-label={xr.quickTagBtnAria(item.author.screenName)}
+          title={xr.quickTagBtnTitle(item.author.screenName)}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openTagFor(e.currentTarget, item.author!);
+          }}
+        >
+          <Tag size={12} />
+        </Button>
+      </span>
+    );
+  }
+  if (item.kind === 'badge') {
+    if (!item.author || !UID.test(item.author.restId)) return null;
+    const effectiveNote = resolveEffectiveAccountNote(
+      data?.config,
+      item.author.restId
+    );
+    const showPills = data?.config.showInlineXRayPills !== false;
+    const xm = getXRayMessages(locale);
+    const prevHandle = showPills ? item.xray?.previousHandles[0] : undefined;
+    const impTarget = showPills ? item.xray?.impersonatedTarget : undefined;
+    const isReplyNewbie =
+      showPills &&
+      item.tweet?.scene === 'reply' &&
+      item.author.accountAgeDays > 0 &&
+      item.author.accountAgeDays < INLINE_NEWBIE_MAX_AGE_DAYS;
+
+    if (!effectiveNote && !prevHandle && !impTarget && !isReplyNewbie) {
+      return null;
+    }
+
+    return (
+      <span className="kxc-inline-badges" data-kxc-inline-badges="true">
+        {effectiveNote && (
+          <button
+            type="button"
+            className="kxc-note-pill"
+            data-kxc-note-pill={effectiveNote.note.color}
+            title={
+              effectiveNote.note.memo
+                ? `${effectiveNote.note.label} — ${effectiveNote.note.memo}`
+                : effectiveNote.fromPack
+                  ? `${effectiveNote.note.label} (${effectiveNote.fromPack})`
+                  : effectiveNote.note.label
+            }
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openTagFor(e.currentTarget, item.author!);
+            }}
+          >
+            {effectiveNote.note.label}
+          </button>
+        )}
+        {impTarget && (
+          <span
+            className="kxc-micro-pill danger"
+            data-kxc-xray-pill="impersonation"
+            title={xm.impersonating(impTarget.screenName)}
+          >
+            ⚠️ {xm.impersonating(impTarget.screenName)}
+          </span>
+        )}
+        {prevHandle && (
+          <span
+            className="kxc-micro-pill warning"
+            data-kxc-xray-pill="renamed"
+            title={
+              item.xray && item.xray.previousHandles.length > 1
+                ? xr.renamedHistory(
+                    item.xray.previousHandles.map((h) => `@${h}`).join(', ')
+                  )
+                : xm.renamedFrom(prevHandle)
+            }
+          >
+            🔄 {xm.renamedFrom(prevHandle)}
+          </span>
+        )}
+        {isReplyNewbie && !impTarget && (
+          <span
+            className="kxc-micro-pill warning"
+            data-kxc-xray-pill="newbie"
+          >
+            {xm.youngDays(Math.max(1, Math.floor(item.author.accountAgeDays)))}
+          </span>
+        )}
+      </span>
+    );
+  }
+  if (item.kind === 'hovercard' && item.author) {
+    const author = item.author;
+    const whitelisted = hasOwnUid(data?.config.whitelistUids, author.restId);
+    const localBlocked = hasActiveBlockUid(
+      data?.config.localBlocklistUids,
+      author.restId
+    );
+    const effectiveNote = resolveEffectiveAccountNote(
+      data?.config,
+      author.restId
+    );
+    const crowdEntry = hasOwnUid(data?.snapshot.counts, author.restId)
+      ? data?.snapshot.counts[author.restId]
+      : undefined;
+    const crowdCount =
+      crowdEntry && crowdEntry.t !== 'other' ? crowdEntry.c : 0;
+    const crowdBreakdown = formatCrowdBreakdown(crowdEntry, locale);
+    const impTarget = item.xray?.impersonatedTarget;
+
+    return (
+      <div className="kxc-hovercard-dock" data-kxc-hovercard-dock="true">
+        <div className="kxc-hovercard-row">
+          <BrandIcon size={14} />
+          <span className="profile-stat">
+            {formatAccountAge(author.accountAgeDays, m.content)}
+          </span>
+          <span className="profile-dot">·</span>
+          <span className="profile-stat">
+            {formatDailyRate(author.dailyTweetRate, m.content)}
+          </span>
+          {item.xray && item.xray.listedCount > 0 && (
+            <>
+              <span className="profile-dot">·</span>
+              <span className="profile-stat">
+                {xr.listedStat(formatCount(item.xray.listedCount, locale))}
+              </span>
+            </>
+          )}
+        </div>
+
+        {item.xray && item.xray.badges.length > 0 && (
+          <div className="kxc-hovercard-badges">
+            {item.xray.badges.slice(0, 4).map((b) => (
+              <Pill
+                key={b.id}
+                kind={
+                  b.kind === 'danger'
+                    ? 'danger'
+                    : b.kind === 'warning'
+                      ? 'warning'
+                      : b.kind === 'neutral'
+                        ? 'neutral'
+                        : undefined
+                }
+              >
+                {b.label}
+              </Pill>
+            ))}
+          </div>
+        )}
+
+        {item.xray && item.xray.previousHandles.length > 0 && (
+          <div className="kxc-hovercard-meta">
+            🔄{' '}
+            {xr.renamedHistory(
+              item.xray.previousHandles.map((h) => `@${h}`).join(', ')
+            )}
+          </div>
+        )}
+
+        {effectiveNote && (
+          <div className="kxc-hovercard-note" data-kxc-hovercard-note="true">
+            <span
+              className="kxc-note-pill"
+              data-kxc-note-pill={effectiveNote.note.color}
+            >
+              {effectiveNote.note.label}
+            </span>
+            {effectiveNote.note.memo && (
+              <span className="small muted break">
+                {effectiveNote.note.memo}
+              </span>
+            )}
+            {effectiveNote.note.evidence?.tweetId && (
+              <a
+                href={`https://x.com/i/status/${encodeURIComponent(effectiveNote.note.evidence.tweetId)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="small"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {xr.evidenceLink} <ArrowUpRight size={11} />
+              </a>
+            )}
+          </div>
+        )}
+
+        {(crowdCount > 0 || crowdEntry?.imp) && (
+          <div className="kxc-hovercard-meta">
+            {crowdEntry?.imp?.h ? (
+              <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                ⚠️ {xr.crowdImpersonationAlert(crowdEntry.imp.h, crowdEntry.imp.c)}
+              </span>
+            ) : crowdBreakdown ? (
+              <span>{xr.crowdVerdictSummary(crowdCount, crowdBreakdown)}</span>
+            ) : (
+              <span>{m.content.communityCountStat(crowdCount)}</span>
+            )}
+          </div>
+        )}
+
+        {!item.isSelf && UID.test(author.restId) && (
+          <div className="kxc-hovercard-actions">
+            <Button
+              variant="ghost sm"
+              data-kxc-action="hovercard-tag"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openTagFor(e.currentTarget, author);
+              }}
+            >
+              <Tag size={12} />
+              {xr.openQuickTagBtn}
+            </Button>
+            {!whitelisted && (
+              <Button
+                variant="ghost sm"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  whitelist(author);
+                }}
+              >
+                <UserRoundCheck size={12} />
+                {m.content.whitelistBtn}
+              </Button>
+            )}
+            {!localBlocked && (
+              <Button
+                variant="ghost sm"
+                className="profile-block-btn"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  block(
+                    author,
+                    impTarget ? 'impersonation' : 'other',
+                    impTarget
+                  );
+                }}
+              >
+                <Ban size={12} />
+                {m.content.blockBtn}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
     );
   }
   if (item.kind === 'collapse') {
@@ -417,11 +792,14 @@ function Inline({
           ? `@${handle}`
           : m.content.collapsedFallback;
 
+    const impTarget = item.decision?.impersonatedTarget;
+
     if (!item.expanded) {
       return (
         <button
           type="button"
           className="collapse-bar collapse-trigger"
+          data-kxc-impersonation={impTarget ? 'true' : undefined}
           aria-expanded={false}
           title={item.decision?.reasonText}
           onClick={item.toggle}
@@ -443,7 +821,11 @@ function Inline({
     }
 
     return (
-      <div className="collapse-bar" data-expanded="true">
+      <div
+        className="collapse-bar"
+        data-expanded="true"
+        data-kxc-impersonation={impTarget ? 'true' : undefined}
+      >
         <div className="collapse-main">
           <button
             type="button"
@@ -469,6 +851,51 @@ function Inline({
             >
               {m.content.collapseHint}
             </button>
+            {impTarget && (impTarget.screenName || impTarget.uid) && (
+              <a
+                href={
+                  impTarget.screenName && !impTarget.screenName.startsWith('uid:')
+                    ? `https://x.com/${encodeURIComponent(impTarget.screenName)}`
+                    : `https://x.com/i/user/${encodeURIComponent(impTarget.uid)}`
+                }
+                target="_blank"
+                rel="noreferrer"
+                className="collapse-btn"
+                data-kxc-action="compare-real"
+              >
+                ↗ {xr.compareRealBtn(impTarget.screenName || impTarget.uid)}
+              </a>
+            )}
+            {ruleId !== 'promoted_ad' && item.tweet && (
+              <button
+                type="button"
+                className="collapse-btn"
+                data-kxc-action="replay-sandbox"
+                onClick={() =>
+                  void openSandboxReplay({
+                    tweetId: item.tweet!.tweetId,
+                    authorUid: item.tweet!.author.restId,
+                    authorScreenName: item.tweet!.author.screenName,
+                    authorName: item.tweet!.author.name,
+                    text: item.tweet!.text,
+                    cardText: item.tweet!.cardText,
+                    mediaAltText: item.tweet!.mediaAltText,
+                    urls: item.tweet!.urls,
+                    lang: item.tweet!.lang,
+                    scene: item.tweet!.scene,
+                    followersCount: item.tweet!.author.followersCount,
+                    favoriteCount: item.tweet!.favoriteCount,
+                    dailyTweetRate: item.tweet!.author.dailyTweetRate,
+                    authorBio: item.tweet!.author.bio,
+                    isBlueVerified: item.tweet!.author.isBlueVerified,
+                    isReply: item.tweet!.isReply,
+                  }).catch(() => undefined)
+                }
+              >
+                <FlaskConical size={11} style={{ marginRight: 3 }} />
+                {xr.replayInSandboxBtn}
+              </button>
+            )}
             {ruleId !== 'promoted_ad' && (
               <button
                 type="button"
@@ -539,11 +966,19 @@ function Inline({
                     className="collapse-btn danger"
                     aria-label={m.content.blockTargetAria(target!.screenName)}
                     title={m.content.blockTargetTitle(target!.screenName)}
-                    onClick={() => block(target!, objectiveTag)}
+                    onClick={() =>
+                      block(
+                        target!,
+                        impTarget ? 'impersonation' : objectiveTag,
+                        impTarget
+                      )
+                    }
                   >
-                    {isSecondaryTarget
-                      ? m.content.blockTargetSecondary(target!.screenName)
-                      : m.content.blockBtn}
+                    {impTarget
+                      ? xr.blockImpersonatorBtn
+                      : isSecondaryTarget
+                        ? m.content.blockTargetSecondary(target!.screenName)
+                        : m.content.blockBtn}
                   </button>
                 </>
               ))}
@@ -637,85 +1072,223 @@ function Inline({
         )
       : `UID ${author.restId}`;
 
+    const effectiveNote = resolveEffectiveAccountNote(
+      data?.config,
+      author.restId
+    );
+    const crowdBreakdown = formatCrowdBreakdown(crowdEntry, locale);
+    const impTarget = item.xray?.impersonatedTarget;
+    const xm = getXRayMessages(locale);
+
     return (
-      <div className="profile-badges">
-        <BrandIcon size={16} />
-        <span className="profile-stat" title={createdHint}>
-          {formatAccountAge(author.accountAgeDays, m.content)}
-        </span>
-        <span className="profile-dot">·</span>
-        <span
-          className="profile-stat"
-          title={m.content.totalPostsHint(
-            formatCount(author.statusesCount, locale)
-          )}
-        >
-          {formatDailyRate(author.dailyTweetRate, m.content)}
-        </span>
-        {crowdCount > 0 && !hasCrowdBadge && (
-          <>
-            <span className="profile-dot">·</span>
-            <span className="profile-stat">
-              {m.content.communityCountStat(crowdCount)}
-            </span>
-          </>
-        )}
-        {badges.map((badge) => (
-          <Pill kind="warning" key={badge}>
-            {badge}
-          </Pill>
-        ))}
-        {whitelisted && <Pill>{m.content.inWhitelistPill}</Pill>}
-        {!whitelisted && !localBlocked && badges.length === 0 && (
-          <Pill kind="neutral">{m.content.noAnomalyPill}</Pill>
-        )}
-        <span className="grow" />
-        {item.isSelf ? (
-          <Pill kind="neutral">{m.content.currentAccountPill}</Pill>
-        ) : (
-          <div className="profile-actions">
-            {whitelisted ? (
-              <Button
-                variant="ghost sm"
-                onClick={() =>
-                  perform({
-                    type: 'account.delete',
-                    list: 'white',
-                    uid: author.restId,
-                  })
-                }
-              >
-                {m.content.removeFromWhiteBtn}
-              </Button>
-            ) : (
-              <Button variant="ghost sm" onClick={() => whitelist(author)}>
-                <UserRoundCheck size={13} />
-                {m.content.whitelistBtn}
-              </Button>
+      <div className="stack-sm" style={{ gap: 6, marginBottom: 12 }}>
+        <div className="profile-badges" style={{ marginBottom: 0 }}>
+          <BrandIcon size={16} />
+          <span className="profile-stat" title={createdHint}>
+            {formatAccountAge(author.accountAgeDays, m.content)}
+          </span>
+          <span className="profile-dot">·</span>
+          <span
+            className="profile-stat"
+            title={m.content.totalPostsHint(
+              formatCount(author.statusesCount, locale)
             )}
-            {localBlocked ? (
-              <Button
-                variant="ghost sm"
-                onClick={() =>
-                  perform({
-                    type: 'account.delete',
-                    list: 'black',
-                    uid: author.restId,
-                  })
-                }
-              >
-                {m.content.unblockBtn}
-              </Button>
-            ) : (
-              <Button
-                variant="ghost sm"
-                className="profile-block-btn"
-                aria-label={m.content.cleanThisAccountAria}
-                onClick={() => block(author, profilePreFillTag)}
-              >
-                <Ban size={13} />
-                {m.content.blockBtn}
-              </Button>
+          >
+            {formatDailyRate(author.dailyTweetRate, m.content)}
+          </span>
+          {item.xray && item.xray.listedCount > 0 && (
+            <>
+              <span className="profile-dot">·</span>
+              <span className="profile-stat">
+                {xr.listedStat(formatCount(item.xray.listedCount, locale))}
+              </span>
+            </>
+          )}
+          {crowdCount > 0 && !hasCrowdBadge && (
+            <>
+              <span className="profile-dot">·</span>
+              <span className="profile-stat">
+                {m.content.communityCountStat(crowdCount)}
+              </span>
+            </>
+          )}
+          {effectiveNote && (
+            <button
+              type="button"
+              className="kxc-note-pill"
+              data-kxc-note-pill={effectiveNote.note.color}
+              onClick={(e) => openTagFor(e.currentTarget, author)}
+            >
+              {effectiveNote.note.label}
+            </button>
+          )}
+          {impTarget && (
+            <a
+              href={
+                impTarget.screenName && !impTarget.screenName.startsWith('uid:')
+                  ? `https://x.com/${encodeURIComponent(impTarget.screenName)}`
+                  : `https://x.com/i/user/${encodeURIComponent(impTarget.uid)}`
+              }
+              target="_blank"
+              rel="noreferrer"
+              className="kxc-micro-pill danger"
+              data-kxc-xray-pill="impersonation"
+            >
+              ⚠️ {xm.impersonating(impTarget.screenName)} ↗
+            </a>
+          )}
+          {badges
+            .filter(
+              (badge) =>
+                !impTarget ||
+                !impTarget.screenName ||
+                !badge.toLowerCase().includes(impTarget.screenName.toLowerCase())
+            )
+            .map((badge) => (
+              <Pill kind="warning" key={badge}>
+                {badge}
+              </Pill>
+            ))}
+          {whitelisted && <Pill>{m.content.inWhitelistPill}</Pill>}
+          {!whitelisted &&
+            !localBlocked &&
+            badges.length === 0 &&
+            !impTarget && <Pill kind="neutral">{m.content.noAnomalyPill}</Pill>}
+          <button
+            type="button"
+            className="collapse-btn"
+            data-kxc-profile-xray-toggle="true"
+            aria-expanded={profileXRayOpen}
+            onClick={() => setProfileXRayOpen((prev) => !prev)}
+          >
+            {xr.profileXRayToggle(profileXRayOpen)}
+          </button>
+          <span className="grow" />
+          {item.isSelf ? (
+            <Pill kind="neutral">{m.content.currentAccountPill}</Pill>
+          ) : (
+            <div className="profile-actions">
+              {UID.test(author.restId) && (
+                <Button
+                  variant="ghost sm"
+                  data-kxc-action="profile-tag"
+                  onClick={(e) => openTagFor(e.currentTarget, author)}
+                >
+                  <Tag size={13} />
+                  {xr.openQuickTagBtn}
+                </Button>
+              )}
+              {whitelisted ? (
+                <Button
+                  variant="ghost sm"
+                  onClick={() =>
+                    perform({
+                      type: 'account.delete',
+                      list: 'white',
+                      uid: author.restId,
+                    })
+                  }
+                >
+                  {m.content.removeFromWhiteBtn}
+                </Button>
+              ) : (
+                <Button variant="ghost sm" onClick={() => whitelist(author)}>
+                  <UserRoundCheck size={13} />
+                  {m.content.whitelistBtn}
+                </Button>
+              )}
+              {localBlocked ? (
+                <Button
+                  variant="ghost sm"
+                  onClick={() =>
+                    perform({
+                      type: 'account.delete',
+                      list: 'black',
+                      uid: author.restId,
+                    })
+                  }
+                >
+                  {m.content.unblockBtn}
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost sm"
+                  className="profile-block-btn"
+                  aria-label={m.content.cleanThisAccountAria}
+                  onClick={() =>
+                    block(
+                      author,
+                      impTarget ? 'impersonation' : profilePreFillTag,
+                      impTarget
+                    )
+                  }
+                >
+                  <Ban size={13} />
+                  {m.content.blockBtn}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {profileXRayOpen && (
+          <div className="kxc-profile-xray-drawer" data-kxc-profile-xray="true">
+            <div className="row wrap" style={{ gap: 8 }}>
+              <span className="small muted mono">UID {author.restId}</span>
+              <span className="small muted">
+                {xr.profileFollowersRatioLabel}:{' '}
+                <strong>
+                  {formatCount(author.friendsCount, locale)} /{' '}
+                  {formatCount(author.followersCount, locale)}
+                </strong>
+              </span>
+              {author.professionalCategory && (
+                <span className="small muted">
+                  {xr.profileCategoryLabel}:{' '}
+                  <strong>{author.professionalCategory}</strong>
+                </span>
+              )}
+              {author.affiliatedLabel && (
+                <Pill>{xm.affiliatedTo(author.affiliatedLabel)}</Pill>
+              )}
+              {author.parodyLabel && (
+                <Pill kind="neutral">
+                  {xm.parodyDeclared(author.parodyLabel)}
+                </Pill>
+              )}
+              {item.xray?.badges.map((b) => (
+                <Pill
+                  key={b.id}
+                  kind={
+                    b.kind === 'danger'
+                      ? 'danger'
+                      : b.kind === 'warning'
+                        ? 'warning'
+                        : b.kind === 'neutral'
+                          ? 'neutral'
+                          : undefined
+                  }
+                >
+                  {b.label}
+                </Pill>
+              ))}
+            </div>
+            {item.xray && item.xray.previousHandles.length > 0 && (
+              <p className="small muted" style={{ marginTop: 4 }}>
+                🔄{' '}
+                {xr.renamedHistory(
+                  item.xray.previousHandles.map((h) => `@${h}`).join(', ')
+                )}
+              </p>
+            )}
+            {crowdBreakdown && (
+              <p className="small muted" style={{ marginTop: 4 }}>
+                {xr.crowdVerdictSummary(crowdCount, crowdBreakdown)}
+              </p>
+            )}
+            {effectiveNote?.note.memo && (
+              <p className="small" style={{ marginTop: 4 }}>
+                📝 {effectiveNote.note.memo}
+              </p>
             )}
           </div>
         )}
@@ -741,6 +1314,7 @@ export function ContentApp({ controller }: { controller: DomController }) {
   );
   const [drawer, setDrawer] = useState(false),
     [importing, setImporting] = useState(false),
+    [quickTagReq, setQuickTagReq] = useState<QuickTagRequest | null>(null),
     [inlineNotice, setInlineNotice] = useState<{
       id: number;
       kind: 'success' | 'error';
@@ -806,12 +1380,23 @@ export function ContentApp({ controller }: { controller: DomController }) {
             <Inline
               item={item}
               open={() => setDrawer(true)}
+              onOpenQuickTag={(req) => setQuickTagReq(req)}
               onDisableTarget={(target) => void handleDisableTarget(target)}
               onAddExcludeTarget={handleAddExcludeTarget}
             />,
             item.container,
             item.id
           )
+        )}
+        {quickTagReq && (
+          <QuickTagPopover
+            key={`${quickTagReq.author.restId}:${quickTagReq.tweet?.tweetId ?? ''}`}
+            request={quickTagReq}
+            onClose={() => setQuickTagReq(null)}
+            onToast={(kind, text) =>
+              setInlineNotice({ id: Date.now(), kind, text })
+            }
+          />
         )}
         <OperationToasts />
         {inlineNotice && (

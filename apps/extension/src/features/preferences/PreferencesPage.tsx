@@ -11,7 +11,12 @@ import {
   type UILocaleSetting,
   type UIThemeSetting,
 } from '@keepxclean/shared';
-import { formatCount, formatDateTime, useI18n } from '../../i18n';
+import {
+  formatCount,
+  formatDateTime,
+  useI18n,
+  useXRayUiI18n,
+} from '../../i18n';
 import { authorizeService } from '../../services/client';
 import {
   defaultCloudSyncMeta,
@@ -157,6 +162,7 @@ function ImportConfigDialog({
 }) {
   const { data } = useApp();
   const { m } = useI18n();
+  const xr = useXRayUiI18n();
   const [base, setBase] = useState(data!.config),
     [pending, setPending] = useState(false),
     [error, setError] = useState('');
@@ -223,6 +229,20 @@ function ImportConfigDialog({
       after: Object.keys(candidate.whitelistUids).length,
       detail: differences(base.whitelistUids, candidate.whitelistUids),
     },
+    ...(Object.keys(base.accountNotes ?? {}).length > 0 ||
+    Object.keys(candidate.accountNotes ?? {}).length > 0
+      ? [
+          {
+            label: xr.privateSectionTitle,
+            before: Object.keys(base.accountNotes ?? {}).length,
+            after: Object.keys(candidate.accountNotes ?? {}).length,
+            detail: differences(
+              base.accountNotes ?? {},
+              candidate.accountNotes ?? {}
+            ),
+          },
+        ]
+      : []),
     ...(base.disabledCloudKeywordIds.length > 0 ||
     candidate.disabledCloudKeywordIds.length > 0
       ? [
@@ -393,6 +413,7 @@ function CloudSyncConflictModal({
   onClose: () => void;
 }) {
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
   const [busyStrategy, setBusyStrategy] = useState<CloudSyncStrategy | null>(
     null
   );
@@ -501,6 +522,11 @@ function CloudSyncConflictModal({
               <td>{cm.rowLangPacks}</td>
               <td>{localLangCount}</td>
               <td>{remoteLangCount}</td>
+            </tr>
+            <tr>
+              <td>{xr.privateSectionTitle}</td>
+              <td>{Object.keys(localConfig.accountNotes ?? {}).length}</td>
+              <td>{Object.keys(remote.accountNotes ?? {}).length}</td>
             </tr>
             <tr>
               <td>{cm.rowRuleDiffs}</td>
@@ -780,6 +806,7 @@ function CloudSyncPanel({
 export function PreferencesPage() {
   const { data } = useApp();
   const { m } = useI18n();
+  const xr = useXRayUiI18n();
   const { config, cloudSync = defaultCloudSyncMeta() } = data!;
   const input = useRef<HTMLInputElement>(null);
   const [service, setService] = useState(config.customApiBaseUrl || ''),
@@ -859,6 +886,21 @@ export function PreferencesPage() {
               </option>
             ))}
           </select>
+        </Setting>
+        <Setting
+          title={xr.showInlinePillsTitle}
+          description={xr.showInlinePillsDesc}
+        >
+          <Switch
+            label={xr.showInlinePillsTitle}
+            checked={config.showInlineXRayPills !== false}
+            onChange={(showInlineXRayPills) =>
+              perform({
+                type: 'config.patch',
+                patch: { showInlineXRayPills },
+              })
+            }
+          />
         </Setting>
       </Panel>
       <Panel title={m.preferences.syncPanelTitle}>

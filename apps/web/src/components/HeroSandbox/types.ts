@@ -17,6 +17,13 @@ export type SandboxNoiseCategory =
   | 'grok_summon'     // Short @grok Summon Spam / @grok 短召唤刷屏 (extreme, v0.2.0)
   | 'short_reply';    // Verified Short/AI Spam / 蓝标无意义水评 (extreme)
 
+export type SandboxNotePresetId = 'gem' | 'clown' | 'ai_matrix' | 'marketing' | 'watch';
+
+export interface SandboxAccountNote {
+  presetId: SandboxNotePresetId;
+  color: 'emerald' | 'amber' | 'violet' | 'sky' | 'rose';
+}
+
 export interface TweetAuthor {
   name: string;
   handle: string;
@@ -29,6 +36,11 @@ export interface TweetAuthor {
   dailyPostsRate?: string;
   followersCount?: string;
   accountAge?: string;
+  listedCount?: string;
+  verifiedCategory?: string;
+  previousHandle?: string;
+  impersonatedTargetHandle?: string;
+  impersonatedTargetFollowers?: string;
   bio?: string;
 }
 

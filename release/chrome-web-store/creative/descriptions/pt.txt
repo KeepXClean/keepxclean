@@ -11,8 +11,8 @@ Pacotes públicos de palavras-chave em 10 idiomas (45 regras integradas), filtro
 • Menos ruído, sem perder o contexto.
 Recolha publicações, confira o motivo, abra diretamente a regra correspondente ou desative o item em um clique e acompanhe estatísticas por regra com exportação local de relatório PNG.
 
-• Preserve as pessoas em quem você confia.
-Gerencie listas com IDs permanentes e importe sua lista de contas bloqueadas no X pelo cartão de início rápido ou pela página Contas.
+• Preserve quem você confia com HUD Raio-X e notas privadas.
+Veja tempo de conta, listagens, rótulos de paródia e histórico local de trocas de @handle no cartão flutuante; detecte impostores em todas as cenas; adicione tags privadas em 2 segundos e importe suas contas bloqueadas ou silenciadas do X por ID permanente.
 
 • Filtragem local. Escolhas claras.
 10 idiomas, temas claro e escuro e autoverificação local de análise. A sincronização opcional entre dispositivos (chrome.storage.sync), a sincronização de bloqueios com o X e as denúncias comunitárias começam desativadas por padrão.
@@ -21,7 +21,7 @@ PRIVACIDADE E PROCESSAMENTO LOCAL
 
 O KeepXClean não solicita senhas nem mensagens privadas. Lê cookies do X localmente para identificar a conta e executar operações solicitadas pelo usuário. Cookies de sessão e valores de autorização são usados apenas com o X, nunca enviados aos servidores do KeepXClean. Consulte a política de privacidade sobre denúncias comunitárias opcionais.
 
-Denúncias opcionais incluem dados públicos da conta denunciada, motivo, identificador SHA-256 do denunciante e idade da conta. Cookies de sessão e valores de autorização do X não são enviados ao KeepXClean. A sincronização opcional via chrome.storage.sync (desativada por padrão) sincroniza apenas regras e ajustes enquanto listas de bloqueio, permissões e registros permanecem no dispositivo; a autoverificação roda localmente sem telemetria.
+Denúncias opcionais incluem dados públicos da conta denunciada, motivo, identificador SHA-256 do denunciante e idade da conta. Cookies de sessão e valores de autorização do X não são enviados ao KeepXClean. A sincronização opcional via chrome.storage.sync (desativada por padrão) sincroniza apenas regras, ajustes e tags privadas de contas enquanto listas de bloqueio, permissões e registros permanecem no dispositivo; a autoverificação roda localmente sem telemetria.
 
 KeepXClean é um projeto independente. Não é afiliado, endossado ou produzido pela X Corp.
 

@@ -1,10 +1,15 @@
 import {
+  BUILTIN_PROTECTED_ANCHORS,
+  OBJECTIVE_BLOCK_REASON_TAGS,
   pruneExpiredConfigItems,
+  resolveLocale,
   resolveNativeXSyncMode,
   STORAGE_KEYS,
   TIMED_MUTE_DURATIONS_MS,
   type AccountListEntry,
   type FilterConfig,
+  type ObjectiveBlockReasonTag,
+  type SupportedLocale,
   type TimedMutePreset,
   type ViewerProfile,
 } from '@keepxclean/shared';
@@ -32,6 +37,21 @@ import { enqueue, readConfig, readState, writeConfig } from './repository';
 import { post } from './remote';
 
 export const TIMED_MUTE_PRUNE_ALARM = 'kxc-timed-mute-prune';
+
+const OBJECTIVE_TAG_SET = new Set<string>(OBJECTIVE_BLOCK_REASON_TAGS);
+
+const IMPORTED_MUTES_REASON_DICT: Record<SupportedLocale, string> = {
+  en: 'Imported from X muted accounts',
+  'zh-CN': '从 X 静音列表导入',
+  'zh-TW': '從 X 靜音清單匯入',
+  ja: 'X ミュート一覧からインポート',
+  ko: 'X 뮤트 목록에서 가져옴',
+  es: 'Importado de cuentas silenciadas en X',
+  pt: 'Importado de contas silenciadas no X',
+  fr: 'Importé des comptes masqués sur X',
+  de: 'Aus X-Stummschaltungen importiert',
+  ru: 'Импортировано из игнор-листа X',
+};
 
 export function findNextTimedMuteExpiry(
   config: FilterConfig
@@ -176,9 +196,29 @@ export async function startBlock(
   entryInput: AccountListEntry,
   tabId: number | undefined,
   followers?: number,
-  nativeAlreadyDone = false
+  nativeAlreadyDone = false,
+  impersonated?: {
+    uid?: string;
+    screenName?: string;
+    followers?: number;
+  }
 ) {
   const entry = validateAccount(entryInput);
+  const cleanImpUid =
+    typeof impersonated?.uid === 'string' && UID.test(impersonated.uid)
+      ? impersonated.uid
+      : undefined;
+  const cleanImpSn =
+    cleanImpUid && typeof impersonated?.screenName === 'string'
+      ? impersonated.screenName.trim().slice(0, 100)
+      : undefined;
+  const cleanImpFollowers =
+    cleanImpUid &&
+    typeof impersonated?.followers === 'number' &&
+    Number.isFinite(impersonated.followers) &&
+    impersonated.followers >= 0
+      ? impersonated.followers
+      : undefined;
   const op = await enqueue(async () => {
     const config = await readConfig(),
       list = await getOperations();
@@ -213,6 +253,11 @@ export async function startBlock(
       tabId,
       viewerUid: viewer?.restId,
       followers,
+      ...(cleanImpUid ? { impersonatedUid: cleanImpUid } : {}),
+      ...(cleanImpSn ? { impersonatedScreenName: cleanImpSn } : {}),
+      ...(cleanImpFollowers !== undefined
+        ? { impersonatedFollowers: cleanImpFollowers }
+        : {}),
       createdAt: now,
       undoUntil: nativeAlreadyDone ? 0 : now + 4500,
       ...(nativeAlreadyDone && !isTemporary && config.enableCrowdReport
@@ -345,6 +390,13 @@ export async function runOperation(id: string, only?: 'nativeX' | 'community') {
               reporterUidHash: viewer.reporterHash,
               reporterAccountAgeDays: viewer.accountAgeDays,
               reporterFollowersCount: viewer.followersCount,
+              ...(op.impersonatedUid
+                ? {
+                    impersonatedUid: op.impersonatedUid,
+                    impersonatedScreenName: op.impersonatedScreenName,
+                    impersonatedFollowersCount: op.impersonatedFollowers,
+                  }
+                : {}),
             });
             if (
               result.ok !== true ||
@@ -529,13 +581,109 @@ export async function retryBlock(id: string, stage: 'nativeX' | 'community') {
   });
   void runOperation(id, stage);
 }
-export async function startImport(tabId: number) {
+export async function submitVerdict(params: {
+  tabId?: number;
+  targetUid: string;
+  targetScreenName?: string;
+  targetName?: string;
+  targetFollowers?: number;
+  tag: ObjectiveBlockReasonTag;
+  impersonatedUid?: string;
+  impersonatedScreenName?: string;
+  impersonatedFollowers?: number;
+}) {
+  const config = await readConfig();
+  const e = getErrors(config.locale);
+  assert(
+    typeof params.targetUid === 'string' && UID.test(params.targetUid),
+    e.uidNumericOnly
+  );
+  assert(
+    typeof params.tag === 'string' && OBJECTIVE_TAG_SET.has(params.tag),
+    e.invalidReasonTag
+  );
+  assert(config.enableCrowdReport, e.enableCrowdReportFirst);
+  if (params.impersonatedUid !== undefined && params.impersonatedUid !== '') {
+    assert(
+      typeof params.impersonatedUid === 'string' &&
+        UID.test(params.impersonatedUid) &&
+        params.impersonatedUid !== params.targetUid,
+      e.uidNumericOnly
+    );
+  }
+  let targetTabId = params.tabId;
+  if (targetTabId === undefined) {
+    const tabs = (
+      await chrome.tabs.query({
+        url: ['*://*.x.com/*', '*://*.twitter.com/*'],
+      })
+    )
+      .filter((t) => t.id !== undefined)
+      .sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)));
+    targetTabId = tabs[0]?.id;
+  }
+  const viewer = await viewerFor(targetTabId);
+  const result = await post(config, '/v1/verdicts/report', {
+    targetUid: params.targetUid,
+    targetScreenName:
+      typeof params.targetScreenName === 'string'
+        ? params.targetScreenName.slice(0, 100)
+        : undefined,
+    targetName:
+      typeof params.targetName === 'string'
+        ? params.targetName.slice(0, 200)
+        : undefined,
+    targetFollowersCount:
+      typeof params.targetFollowers === 'number' &&
+      Number.isFinite(params.targetFollowers) &&
+      params.targetFollowers >= 0
+        ? params.targetFollowers
+        : undefined,
+    tag: params.tag,
+    reporterUidHash: viewer.reporterHash,
+    reporterAccountAgeDays: viewer.accountAgeDays,
+    reporterFollowersCount: viewer.followersCount,
+    ...(params.impersonatedUid
+      ? {
+          impersonatedUid: params.impersonatedUid,
+          impersonatedScreenName:
+            typeof params.impersonatedScreenName === 'string'
+              ? params.impersonatedScreenName.slice(0, 100)
+              : undefined,
+          impersonatedFollowersCount:
+            typeof params.impersonatedFollowers === 'number' &&
+            Number.isFinite(params.impersonatedFollowers) &&
+            params.impersonatedFollowers >= 0
+              ? params.impersonatedFollowers
+              : undefined,
+        }
+      : {}),
+  });
+  if (result.ok !== true || typeof result.countedPublicly !== 'boolean') {
+    throw unconfirmedError(e.communityResponseInvalid);
+  }
+  return {
+    ok: true,
+    countedPublicly: result.countedPublicly,
+    impersonationCounted:
+      typeof result.impersonationVotes === 'number' &&
+      result.impersonationVotes > 0,
+  };
+}
+
+export async function startImport(
+  tabId: number,
+  source: 'blocks' | 'mutes' = 'blocks'
+) {
   const config = await readConfig();
   const e = getErrors(config.locale);
   assert(Number.isInteger(tabId), e.selectXTab);
+  const cleanSource: 'blocks' | 'mutes' =
+    source === 'mutes' ? 'mutes' : 'blocks';
   const job: ImportJob = {
     id: crypto.randomUUID(),
     tabId,
+    source: cleanSource,
     createdAt: Date.now(),
     status: 'reading',
     ids: [],
@@ -576,7 +724,11 @@ async function readImport(id: string) {
       if (job.cancelRequested) return;
       assert(!cursors.has(cursor), e.duplicateCursor);
       cursors.add(cursor);
-      const result = await native(job.tabId, 'FETCH_EXISTING_BLOCKS', {
+      const bridgeAction =
+        job.source === 'mutes'
+          ? 'FETCH_EXISTING_MUTES'
+          : 'FETCH_EXISTING_BLOCKS';
+      const result = await native(job.tabId, bridgeAction, {
         cursor,
         expectedViewer: job.viewerUid,
       });
@@ -642,18 +794,23 @@ export async function applyImport(
     assert(!share || config.enableCrowdReport, e.enableCrowdReportFirst);
     const selected: string[] = [];
     for (const uid of job.ids) {
+      const existingBlock = config.localBlocklistUids[uid];
       if (
-        config.localBlocklistUids[uid] ||
+        (existingBlock && !existingBlock.expiresAt) ||
         (config.whitelistUids[uid] && !moveConflicts)
       ) {
         job.skipped++;
         continue;
       }
+      const importReason =
+        job.source === 'mutes'
+          ? IMPORTED_MUTES_REASON_DICT[resolveLocale(config.locale)]
+          : e.importedFromXReason;
       delete config.whitelistUids[uid];
       config.localBlocklistUids[uid] = {
         uid,
         screenName: '',
-        reason: e.importedFromXReason,
+        reason: importReason,
         addedAt: Date.now(),
       };
       job.localAdded++;
@@ -744,7 +901,7 @@ export async function resolveAccount(
   rawQuery: string,
   preferredTabId?: number
 ): Promise<ResolvedAccount> {
-  const { config, logs } = await readState();
+  const { config, logs, protectedAnchors } = await readState();
   const e = getErrors(config.locale);
   const parsed = parseAccountQuery(rawQuery);
 
@@ -760,6 +917,23 @@ export async function resolveAccount(
       screenName: x.screenName,
       name: x.name,
       avatarUrl: x.avatarUrl,
+    })),
+    ...Object.values(config.accountNotes ?? {}).map((x) => ({
+      uid: x.uid,
+      screenName: x.screenName,
+      name: x.name,
+      avatarUrl: x.avatarUrl,
+    })),
+    ...Object.values(protectedAnchors ?? {}).map((x) => ({
+      uid: x.uid,
+      screenName: x.screenName,
+      name: x.name,
+      avatarUrl: x.avatarUrl,
+    })),
+    ...BUILTIN_PROTECTED_ANCHORS.map((x) => ({
+      uid: x.uid,
+      screenName: x.screenName,
+      name: x.name,
     })),
     ...logs.map((x) => ({
       uid: x.authorUid,

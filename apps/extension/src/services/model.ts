@@ -1,14 +1,19 @@
 import type {
   AccountListEntry,
+  AccountNoteEntry,
   BlockReasonTag,
   CloudKeywordLangGroup,
   CrowdBlockSnapshot,
   DomainRuleItem,
+  ExtractedAuthor,
   FilterConfig,
   FilterRulesConfig,
+  HandleHistoryRecord,
   InterceptionLogEntry,
   KeywordRuleItem,
   MatchedTarget,
+  ObjectiveBlockReasonTag,
+  ProtectedAnchor,
   TimedMutePreset,
   ViewerProfile,
 } from '@keepxclean/shared';
@@ -76,6 +81,7 @@ export type SyncedConfigFields = Pick<
   | 'exemptFollowing'
   | 'exemptFollowers'
   | 'profileSceneBadgeOnly'
+  | 'showInlineXRayPills'
   | 'locale'
   | 'theme'
   | 'enableCloudKeywords'
@@ -84,6 +90,7 @@ export type SyncedConfigFields = Pick<
   | 'cloudKeywordExcludeWords'
   | 'rules'
   | 'installedPacks'
+  | 'accountNotes'
 >;
 export type SyncedConfigPayload = { version: 1 } & SyncedConfigFields;
 export type CloudSyncStatus =
@@ -125,6 +132,9 @@ export interface Operation {
   tabId?: number;
   viewerUid?: string;
   followers?: number;
+  impersonatedUid?: string;
+  impersonatedScreenName?: string;
+  impersonatedFollowers?: number;
   nativeAction?: 'mute' | 'block';
   local: Stage;
   nativeX: Stage;
@@ -138,6 +148,7 @@ export interface Operation {
 export interface ImportJob {
   id: string;
   tabId: number;
+  source?: 'blocks' | 'mutes';
   viewerUid?: string;
   createdAt: number;
   status:
@@ -160,6 +171,16 @@ export interface ImportJob {
   completedBatches: number;
   cancelRequested?: boolean;
 }
+export type ObservedAuthorInput = Pick<
+  ExtractedAuthor,
+  'restId' | 'screenName' | 'name' | 'followersCount'
+> &
+  Partial<
+    Pick<
+      ExtractedAuthor,
+      'following' | 'verifiedType' | 'avatarUrl' | 'avatarDhash'
+    >
+  >;
 export interface AppState {
   config: FilterConfig;
   snapshot: CrowdBlockSnapshot;
@@ -170,6 +191,8 @@ export interface AppState {
   logs: InterceptionLogEntry[];
   operations: Operation[];
   imports: ImportJob[];
+  handleHistory?: Record<string, HandleHistoryRecord>;
+  protectedAnchors?: Record<string, ProtectedAnchor>;
 }
 export type ConfigPatch = Partial<
   Pick<
@@ -183,6 +206,7 @@ export type ConfigPatch = Partial<
     | 'exemptFollowing'
     | 'exemptFollowers'
     | 'profileSceneBadgeOnly'
+    | 'showInlineXRayPills'
     | 'syncNativeXBlock'
     | 'nativeXSyncMode'
     | 'enableCrowdReport'
@@ -192,6 +216,7 @@ export type ConfigPatch = Partial<
     | 'cloudKeywordExcludeWords'
     | 'customApiBaseUrl'
     | 'onboardingDismissed'
+    | 'accountNotes'
   >
 > & {
   rules?: {
@@ -225,9 +250,31 @@ export type Command =
   | { type: 'target.disable'; target: MatchedTarget }
   | { type: 'target.addExclude'; target: MatchedTarget; word: string }
   | { type: 'target.removeExclude'; target: MatchedTarget; word: string }
-  | { type: 'pack.install'; pack: unknown }
+  | { type: 'pack.install'; pack: unknown; importAccountTags?: boolean }
   | { type: 'pack.toggle'; id: string; enabled: boolean }
   | { type: 'pack.uninstall'; id: string }
+  | { type: 'note.save'; note: AccountNoteEntry }
+  | { type: 'note.delete'; uid: string }
+  | {
+      type: 'note.importPackTags';
+      tags: AccountNoteEntry[];
+      overwrite?: boolean;
+    }
+  | { type: 'anchor.save'; anchor: ProtectedAnchor }
+  | { type: 'anchor.delete'; uid: string }
+  | { type: 'xray.observe'; authors: ObservedAuthorInput[] }
+  | {
+      type: 'verdict.submit';
+      tabId?: number;
+      targetUid: string;
+      targetScreenName?: string;
+      targetName?: string;
+      targetFollowers?: number;
+      tag: ObjectiveBlockReasonTag;
+      impersonatedUid?: string;
+      impersonatedScreenName?: string;
+      impersonatedFollowers?: number;
+    }
   | { type: 'cloudSync.enable' }
   | { type: 'cloudSync.resolve'; strategy: CloudSyncStrategy }
   | { type: 'cloudSync.disable' }
@@ -249,12 +296,15 @@ export type Command =
       entry: AccountListEntry;
       followers?: number;
       nativeAlreadyDone?: boolean;
+      impersonatedUid?: string;
+      impersonatedScreenName?: string;
+      impersonatedFollowers?: number;
     }
   | { type: 'block.reason'; id: string; tag: BlockReasonTag }
   | { type: 'block.duration'; id: string; duration: TimedMutePreset }
   | { type: 'block.undo'; id: string }
   | { type: 'block.retry'; id: string; stage: 'nativeX' | 'community' }
-  | { type: 'import.read'; tabId: number }
+  | { type: 'import.read'; tabId: number; source?: 'blocks' | 'mutes' }
   | { type: 'import.apply'; id: string; share: boolean; moveConflicts: boolean }
   | { type: 'import.cancel'; id: string }
   | { type: 'import.retry'; id: string };

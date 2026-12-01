@@ -376,7 +376,7 @@ describe('KeepXClean v0.4.0 Extension Migration, Timed Mute, Exclude Words, Nati
     const stdRaw = makeLegacyV030('standard');
     const stdMigrated = validateConfig(stdRaw);
     expect(stdMigrated.presetVersion).toBe(CURRENT_PRESET_VERSION);
-    expect(stdMigrated.presetVersion).toBe(4);
+    expect(stdMigrated.presetVersion).toBeGreaterThanOrEqual(4);
     expect(stdMigrated.nativeXSyncMode).toBe('block');
     expect(stdMigrated.syncNativeXBlock).toBe(true);
     expect(stdMigrated.sceneModes).toEqual({
@@ -442,7 +442,7 @@ describe('KeepXClean v0.4.0 Extension Migration, Timed Mute, Exclude Words, Nati
     };
     expect(upgradedMeta.status).toBe('synced');
     const upgradedCfg = await readConfig();
-    expect(upgradedCfg.presetVersion).toBe(4);
+    expect(upgradedCfg.presetVersion).toBe(CURRENT_PRESET_VERSION);
     expect(upgradedCfg.cloudKeywordExcludeWords).toEqual({
       'cloud-spam-tg-1': ['official', 'dev'],
     });

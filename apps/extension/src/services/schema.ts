@@ -6,14 +6,21 @@ import {
   isUILocaleSetting,
   isUIThemeSetting,
   isValidDomainRule,
+  MAX_ACCOUNT_NOTE_LABEL_LENGTH,
+  MAX_ACCOUNT_NOTE_MEMO_LENGTH,
+  MAX_ACCOUNT_NOTES,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
   MAX_KEYWORD_EXCLUDE_WORDS,
   mergeCloudKeywords,
   normalizeDomainRule,
+  OBJECTIVE_BLOCK_REASON_TAGS,
   RESERVED_X_PATHS,
   TWEET_LANGUAGE_CODES,
   validateRulePack,
   type AccountListEntry,
+  type AccountNoteColor,
+  type AccountNoteEntry,
+  type AccountNotePresetId,
   type CloudKeywordLangGroup,
   type CrowdBlockSnapshot,
   type DomainRuleItem,
@@ -21,6 +28,7 @@ import {
   type InstalledRulePack,
   type KeywordRuleItem,
   type LanguageFilterMode,
+  type ObjectiveBlockReasonTag,
   type SceneModeKey,
   type SceneModeOverride,
 } from '@keepxclean/shared';
@@ -154,7 +162,24 @@ function hasControlChars(str: string): boolean {
 }
 
 const scopes = ['text', 'bio', 'name', 'url'];
-const tags = ['spam', 'nsfw', 'scam', 'ad', 'bot', 'other'];
+const tags: readonly string[] = [...OBJECTIVE_BLOCK_REASON_TAGS, 'other'];
+const OBJECTIVE_TAG_SET = new Set<string>(OBJECTIVE_BLOCK_REASON_TAGS);
+const NOTE_COLOR_SET = new Set<AccountNoteColor>([
+  'emerald',
+  'amber',
+  'violet',
+  'sky',
+  'rose',
+]);
+const NOTE_PRESET_SET = new Set<AccountNotePresetId>([
+  'gem',
+  'clown',
+  'ai_matrix',
+  'marketing',
+  'watch',
+  'custom',
+]);
+const TWEET_ID_SCHEMA_RE = /^\d{1,30}$/;
 const validLanguageCodes = new Set<string>(TWEET_LANGUAGE_CODES);
 
 export function assert(condition: unknown, message: string): asserts condition {
@@ -621,6 +646,118 @@ export function validateAccountWithErrors(
   return out;
 }
 
+export function validateAccountNoteWithErrors(
+  input: unknown,
+  e: ValidationErrors
+): AccountNoteEntry {
+  const x = recordWithErrors(input, 'accountNote', e);
+  assert(typeof x.uid === 'string' && UID.test(x.uid), e.uidNumericOnly);
+  const label = stringWithErrors(
+    x.label,
+    'accountNote.label',
+    e,
+    MAX_ACCOUNT_NOTE_LABEL_LENGTH + 16,
+    false
+  )
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, MAX_ACCOUNT_NOTE_LABEL_LENGTH);
+  assert(
+    label.length > 0 && !hasControlChars(label),
+    e.invalidString('accountNote.label')
+  );
+  assert(
+    typeof x.color === 'string' &&
+      NOTE_COLOR_SET.has(x.color as AccountNoteColor),
+    e.invalidString('accountNote.color')
+  );
+  let presetId: AccountNotePresetId = 'custom';
+  if (x.presetId !== undefined) {
+    assert(
+      typeof x.presetId === 'string' &&
+        NOTE_PRESET_SET.has(x.presetId as AccountNotePresetId),
+      e.invalidString('accountNote.presetId')
+    );
+    presetId = x.presetId as AccountNotePresetId;
+  }
+  const screenName = stringWithErrors(
+    x.screenName ?? '',
+    'accountNote.screenName',
+    e,
+    100
+  ).trim();
+  const updatedAt = numberWithErrors(x.updatedAt, 'accountNote.updatedAt', e);
+  const out: AccountNoteEntry = {
+    uid: x.uid,
+    screenName,
+    presetId,
+    label,
+    color: x.color as AccountNoteColor,
+    updatedAt,
+  };
+  if (x.name !== undefined) {
+    const cleanName = stringWithErrors(x.name, 'accountNote.name', e, 200).trim();
+    if (cleanName) out.name = cleanName;
+  }
+  if (x.avatarUrl !== undefined) {
+    const cleanAvatar = stringWithErrors(
+      x.avatarUrl,
+      'accountNote.avatarUrl',
+      e,
+      2048
+    ).trim();
+    if (cleanAvatar && /^https:\/\//.test(cleanAvatar)) {
+      out.avatarUrl = cleanAvatar;
+    }
+  }
+  if (x.memo !== undefined) {
+    const cleanMemo = stringWithErrors(
+      x.memo,
+      'accountNote.memo',
+      e,
+      MAX_ACCOUNT_NOTE_MEMO_LENGTH + 32
+    )
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, MAX_ACCOUNT_NOTE_MEMO_LENGTH);
+    assert(!hasControlChars(cleanMemo), e.invalidString('accountNote.memo'));
+    if (cleanMemo.length > 0) {
+      out.memo = cleanMemo;
+    }
+  }
+  if (x.evidence !== undefined) {
+    const ev = recordWithErrors(x.evidence, 'accountNote.evidence', e);
+    assert(
+      typeof ev.tweetId === 'string' && TWEET_ID_SCHEMA_RE.test(ev.tweetId),
+      e.invalidString('accountNote.evidence.tweetId')
+    );
+    const evScreenName = stringWithErrors(
+      ev.authorScreenName ?? '',
+      'accountNote.evidence.authorScreenName',
+      e,
+      100
+    ).trim();
+    const evSnippet = stringWithErrors(
+      ev.snippet ?? '',
+      'accountNote.evidence.snippet',
+      e,
+      280
+    );
+    const evCapturedAt = numberWithErrors(
+      ev.capturedAt,
+      'accountNote.evidence.capturedAt',
+      e
+    );
+    out.evidence = {
+      tweetId: ev.tweetId,
+      authorScreenName: evScreenName,
+      snippet: evSnippet,
+      capturedAt: evCapturedAt,
+    };
+  }
+  return out;
+}
+
 export function normalizeServiceUrlWithErrors(
   input: string,
   e: ValidationErrors
@@ -692,6 +829,7 @@ export function validateConfigWithErrors(
     'exemptFollowing',
     'exemptFollowers',
     'profileSceneBadgeOnly',
+    'showInlineXRayPills',
     'syncNativeXBlock',
     'enableCrowdReport',
     'enableCloudKeywords',
@@ -961,6 +1099,21 @@ export function validateConfigWithErrors(
     ),
     e.disjointListsRequired
   );
+  out.accountNotes = {};
+  if (x.accountNotes !== undefined) {
+    const rawNotes = recordWithErrors(x.accountNotes, 'accountNotes', e);
+    const noteEntries = Object.entries(rawNotes);
+    assert(
+      noteEntries.length <= MAX_ACCOUNT_NOTES,
+      e.invalidString('accountNotes')
+    );
+    for (const [uid, rawNote] of noteEntries) {
+      if (rawNote === undefined) continue;
+      const validatedNote = validateAccountNoteWithErrors(rawNote, e);
+      assert(uid === validatedNote.uid, e.uidKeyMismatch('accountNotes'));
+      out.accountNotes[uid] = validatedNote;
+    }
+  }
   if (
     isPreV030 &&
     (out.preset === 'light' ||
@@ -998,6 +1151,50 @@ export function validateSnapshotWithErrors(
     }
     if (entry.p !== undefined)
       counts[uid].p = boolWithErrors(entry.p, 'snapshot.p', e);
+    if (entry.tags !== undefined) {
+      const rawTags = recordWithErrors(entry.tags, 'snapshot.tags', e);
+      const cleanTags: Partial<Record<ObjectiveBlockReasonTag, number>> = {};
+      for (const [tagKey, rawCount] of Object.entries(rawTags)) {
+        if (rawCount === undefined) continue;
+        assert(OBJECTIVE_TAG_SET.has(tagKey), e.invalidSnapshotTag);
+        const countVal = numberWithErrors(
+          rawCount,
+          'snapshot.tags',
+          e,
+          0,
+          true
+        );
+        if (countVal > 0) {
+          cleanTags[tagKey as ObjectiveBlockReasonTag] = countVal;
+        }
+      }
+      if (Object.keys(cleanTags).length > 0) {
+        counts[uid].tags = cleanTags;
+      }
+    }
+    if (entry.imp !== undefined) {
+      const rawImp = recordWithErrors(entry.imp, 'snapshot.imp', e);
+      assert(
+        typeof rawImp.u === 'string' && UID.test(rawImp.u),
+        e.invalidSnapshotUid
+      );
+      const impHandle =
+        rawImp.h !== undefined
+          ? stringWithErrors(rawImp.h, 'snapshot.imp.h', e, 100).trim()
+          : undefined;
+      const impCount = numberWithErrors(
+        rawImp.c,
+        'snapshot.imp.c',
+        e,
+        1,
+        true
+      );
+      counts[uid].imp = {
+        u: rawImp.u,
+        ...(impHandle ? { h: impHandle } : {}),
+        c: impCount,
+      };
+    }
   }
   const rawCloudKeywords = assertDenseArrayWithErrors(
     x.cloudKeywords,

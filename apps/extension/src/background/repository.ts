@@ -4,9 +4,17 @@ import {
   CURRENT_PRESET_VERSION,
   isUILocaleSetting,
   isUIThemeSetting,
+  MAX_HANDLE_HISTORY_ENTRIES,
+  MAX_PROTECTED_ANCHORS,
+  maybeUpsertProtectedAnchor,
+  recordHandleObservation,
   STORAGE_KEYS,
+  type ExtractedAuthor,
   type FilterConfig,
+  type HandleHistoryRecord,
+  type ImpersonatedTargetInfo,
   type InterceptionLogEntry,
+  type ProtectedAnchor,
   type RuleEvidence,
   type SuspectedFalsePositiveSignal,
   type TweetScene,
@@ -33,7 +41,7 @@ import {
   PARSE_HEALTH_MIN_SPAN_MS,
   sanitizeParseHealthReport,
 } from '../services/parse-health';
-import { PROTO_POLLUTION_KEYS } from '../services/schema';
+import { PROTO_POLLUTION_KEYS, SCREEN_NAME, UID } from '../services/schema';
 import { assert, validateConfig, validateSnapshot } from '../services/validation';
 import { serialQueue } from './config';
 import {
@@ -232,6 +240,57 @@ function sanitizeLogEntry(raw: unknown): InterceptionLogEntry | null {
     eligibleForSuspected &&
     (rawSuspectedFlag === true || Boolean(suspectedSignals?.length));
 
+  const readNonNegNum = (key: string): number | undefined => {
+    const val = readOwnData(raw, key);
+    return typeof val === 'number' && Number.isFinite(val) && val >= 0
+      ? val
+      : undefined;
+  };
+  const authorFollowers = readNonNegNum('authorFollowers');
+  const authorDailyRate = readNonNegNum('authorDailyRate');
+  const favoriteCount = readNonNegNum('favoriteCount');
+  const rawIsBlue = readOwnData(raw, 'authorIsBlue');
+  const rawIsReply = readOwnData(raw, 'isReply');
+  const rawBio = readOwnData(raw, 'authorBio');
+  const rawImp = readOwnData(raw, 'impersonatedTarget');
+  let impersonatedTarget: ImpersonatedTargetInfo | undefined;
+  if (isPlainRecord(rawImp)) {
+    const impUid = readOwnData(rawImp, 'uid');
+    const impSn = readOwnData(rawImp, 'screenName');
+    const impName = readOwnData(rawImp, 'name');
+    const impFl = readOwnData(rawImp, 'followersCount');
+    const impSource = readOwnData(rawImp, 'source');
+    const impSignal = readOwnData(rawImp, 'signal');
+    if (
+      typeof impUid === 'string' &&
+      UID.test(impUid) &&
+      typeof impSn === 'string' &&
+      (impSource === 'local_radar' || impSource === 'crowd_consensus')
+    ) {
+      impersonatedTarget = {
+        uid: impUid,
+        screenName: impSn.slice(0, 100),
+        ...(typeof impName === 'string' && impName.length > 0
+          ? { name: impName.slice(0, 200) }
+          : {}),
+        ...(typeof impFl === 'number' && Number.isFinite(impFl) && impFl >= 0
+          ? { followersCount: impFl }
+          : {}),
+        source: impSource,
+        ...(typeof impSignal === 'string' &&
+        [
+          'handle_confusable',
+          'handle_affix',
+          'name_lure',
+          'avatar_clone',
+          'crowd_consensus',
+        ].includes(impSignal)
+          ? { signal: impSignal as ImpersonatedTargetInfo['signal'] }
+          : {}),
+      };
+    }
+  }
+
   const clean: InterceptionLogEntry = {
     id:
       typeof rawId === 'string' && rawId.length > 0
@@ -259,6 +318,15 @@ function sanitizeLogEntry(raw: unknown): InterceptionLogEntry | null {
     /^https:\/\//.test(rawAvatar)
       ? { authorAvatar: rawAvatar }
       : {}),
+    ...(authorFollowers !== undefined ? { authorFollowers } : {}),
+    ...(authorDailyRate !== undefined ? { authorDailyRate } : {}),
+    ...(typeof rawIsBlue === 'boolean' ? { authorIsBlue: rawIsBlue } : {}),
+    ...(typeof rawBio === 'string' && rawBio.length > 0
+      ? { authorBio: rawBio.slice(0, 500) }
+      : {}),
+    ...(favoriteCount !== undefined ? { favoriteCount } : {}),
+    ...(typeof rawIsReply === 'boolean' ? { isReply: rawIsReply } : {}),
+    ...(impersonatedTarget ? { impersonatedTarget } : {}),
     ...(evidence ? { evidence } : {}),
     ...(suspectedFalsePositive ? { suspectedFalsePositive: true } : {}),
     ...(eligibleForSuspected && suspectedSignals ? { suspectedSignals } : {}),
@@ -656,11 +724,295 @@ export async function initializeStorage() {
   });
 }
 
+export function normalizeHandleHistory(
+  raw: unknown
+): Record<string, HandleHistoryRecord> {
+  if (!isPlainRecord(raw)) return {};
+  const out: Record<string, HandleHistoryRecord> = {};
+  const keys = Object.keys(raw);
+  const limit = Math.min(keys.length, MAX_HANDLE_HISTORY_ENTRIES);
+  for (let i = 0; i < limit; i++) {
+    const uid = keys[i]!;
+    if (!UID.test(uid)) continue;
+    const item = readOwnData(raw, uid);
+    if (!isPlainRecord(item)) continue;
+    const current = readOwnData(item, 'current');
+    const updatedAt = readOwnData(item, 'updatedAt');
+    const rawPrev = readOwnData(item, 'previous');
+    if (
+      typeof current !== 'string' ||
+      !SCREEN_NAME.test(current) ||
+      typeof updatedAt !== 'number' ||
+      !Number.isFinite(updatedAt)
+    ) {
+      continue;
+    }
+    const previous: HandleHistoryRecord['previous'] = [];
+    if (Array.isArray(rawPrev)) {
+      for (let j = 0; j < Math.min(rawPrev.length, 6); j++) {
+        const p = rawPrev[j];
+        if (!isPlainRecord(p)) continue;
+        const sn = readOwnData(p, 'screenName');
+        const seenAt = readOwnData(p, 'seenAt');
+        if (
+          typeof sn === 'string' &&
+          SCREEN_NAME.test(sn) &&
+          typeof seenAt === 'number' &&
+          Number.isFinite(seenAt)
+        ) {
+          previous.push({ screenName: sn, seenAt });
+        }
+      }
+    }
+    out[uid] = { current, previous, updatedAt };
+  }
+  return out;
+}
+
+export function normalizeProtectedAnchors(
+  raw: unknown
+): Record<string, ProtectedAnchor> {
+  if (!isPlainRecord(raw)) return {};
+  const out: Record<string, ProtectedAnchor> = {};
+  const keys = Object.keys(raw);
+  const limit = Math.min(keys.length, MAX_PROTECTED_ANCHORS);
+  for (let i = 0; i < limit; i++) {
+    const uid = keys[i]!;
+    if (!UID.test(uid)) continue;
+    const item = readOwnData(raw, uid);
+    if (!isPlainRecord(item)) continue;
+    const screenName = readOwnData(item, 'screenName');
+    const name = readOwnData(item, 'name');
+    const followersCount = readOwnData(item, 'followersCount');
+    const updatedAt = readOwnData(item, 'updatedAt');
+    const pinned = readOwnData(item, 'pinned');
+    const avatarUrl = readOwnData(item, 'avatarUrl');
+    const avatarDhash = readOwnData(item, 'avatarDhash');
+    if (
+      typeof screenName !== 'string' ||
+      !SCREEN_NAME.test(screenName) ||
+      typeof name !== 'string' ||
+      typeof followersCount !== 'number' ||
+      !Number.isFinite(followersCount) ||
+      followersCount < 0
+    ) {
+      continue;
+    }
+    out[uid] = {
+      uid,
+      screenName,
+      name: name.slice(0, 200),
+      followersCount,
+      ...(pinned === true ? { pinned: true } : {}),
+      ...(typeof updatedAt === 'number' && Number.isFinite(updatedAt)
+        ? { updatedAt }
+        : {}),
+      ...(typeof avatarUrl === 'string' && /^https:\/\//.test(avatarUrl)
+        ? { avatarUrl: avatarUrl.slice(0, 2048) }
+        : {}),
+      ...(typeof avatarDhash === 'string' && /^[0-9a-f]{16}$/i.test(avatarDhash)
+        ? { avatarDhash: avatarDhash.toLowerCase() }
+        : {}),
+    };
+  }
+  return out;
+}
+
+export async function observeAuthorsInStorage(
+  rawAuthors: unknown
+): Promise<{ historyChanged: boolean; anchorsChanged: boolean }> {
+  if (!Array.isArray(rawAuthors) || rawAuthors.length === 0) {
+    return { historyChanged: false, anchorsChanged: false };
+  }
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.CONFIG,
+    STORAGE_KEYS.HANDLE_HISTORY,
+    STORAGE_KEYS.PROTECTED_ANCHORS,
+  ]);
+  const config =
+    data[STORAGE_KEYS.CONFIG] === undefined
+      ? createDefaultConfig()
+      : validateConfig(data[STORAGE_KEYS.CONFIG]);
+  const handleHistory = normalizeHandleHistory(data[STORAGE_KEYS.HANDLE_HISTORY]);
+  const protectedAnchors = normalizeProtectedAnchors(
+    data[STORAGE_KEYS.PROTECTED_ANCHORS]
+  );
+
+  let historyChanged = false;
+  let anchorsChanged = false;
+  const nowMs = Date.now();
+  const limit = Math.min(rawAuthors.length, 200);
+
+  for (let i = 0; i < limit; i++) {
+    const raw = rawAuthors[i];
+    if (!isPlainRecord(raw)) continue;
+    const restId = readOwnData(raw, 'restId');
+    const screenName = readOwnData(raw, 'screenName');
+    const name = readOwnData(raw, 'name');
+    const followersCount = readOwnData(raw, 'followersCount');
+    if (
+      typeof restId !== 'string' ||
+      !UID.test(restId) ||
+      typeof screenName !== 'string' ||
+      !SCREEN_NAME.test(screenName)
+    ) {
+      continue;
+    }
+    if (
+      recordHandleObservation(handleHistory, restId, screenName, nowMs).updated
+    ) {
+      historyChanged = true;
+    }
+    const following = readOwnData(raw, 'following') === true;
+    const rawVt = readOwnData(raw, 'verifiedType');
+    const verifiedType =
+      rawVt === 'Business' || rawVt === 'Government' || rawVt === 'Blue'
+        ? rawVt
+        : undefined;
+    const rawAvatar = readOwnData(raw, 'avatarUrl');
+    const avatarUrl =
+      typeof rawAvatar === 'string' && /^https:\/\//.test(rawAvatar)
+        ? rawAvatar.slice(0, 2048)
+        : undefined;
+    const rawDhash = readOwnData(raw, 'avatarDhash');
+    const avatarDhash =
+      typeof rawDhash === 'string' && /^[0-9a-f]{16}$/i.test(rawDhash)
+        ? rawDhash.toLowerCase()
+        : undefined;
+    const authorStub: ExtractedAuthor = {
+      restId,
+      screenName,
+      name: typeof name === 'string' ? name.slice(0, 200) : screenName,
+      bio: '',
+      bioUrls: [],
+      createdAt: '',
+      followersCount:
+        typeof followersCount === 'number' &&
+        Number.isFinite(followersCount) &&
+        followersCount >= 0
+          ? followersCount
+          : 0,
+      friendsCount: 0,
+      followRatio: 0,
+      statusesCount: 0,
+      dailyTweetRate: 0,
+      mediaCount: 0,
+      favouritesCount: 0,
+      accountAgeDays: 365,
+      isBlueVerified: verifiedType === 'Blue',
+      verifiedType,
+      following,
+      followedBy: false,
+      defaultProfileImage: false,
+      avatarUrl,
+      avatarDhash,
+    };
+    const isWhitelisted = Boolean(config.whitelistUids[restId]);
+    if (
+      maybeUpsertProtectedAnchor(
+        protectedAnchors,
+        authorStub,
+        isWhitelisted,
+        nowMs
+      )
+    ) {
+      anchorsChanged = true;
+    }
+  }
+
+  const updates: Record<string, unknown> = {};
+  if (historyChanged) updates[STORAGE_KEYS.HANDLE_HISTORY] = handleHistory;
+  if (anchorsChanged) updates[STORAGE_KEYS.PROTECTED_ANCHORS] = protectedAnchors;
+  if (Object.keys(updates).length > 0) {
+    await chrome.storage.local.set(updates);
+  }
+  return { historyChanged, anchorsChanged };
+}
+
+export async function saveProtectedAnchor(rawAnchor: unknown): Promise<void> {
+  const e = getActiveErrors();
+  assert(isPlainRecord(rawAnchor), e.expectObject('anchor'));
+  const uid = readOwnData(rawAnchor, 'uid');
+  const screenName = readOwnData(rawAnchor, 'screenName');
+  const name = readOwnData(rawAnchor, 'name');
+  const followersCount = readOwnData(rawAnchor, 'followersCount');
+  const avatarUrl = readOwnData(rawAnchor, 'avatarUrl');
+  const avatarDhash = readOwnData(rawAnchor, 'avatarDhash');
+  assert(typeof uid === 'string' && UID.test(uid), e.uidNumericOnly);
+  assert(
+    typeof screenName === 'string' && SCREEN_NAME.test(screenName.trim()),
+    e.invalidHandleFormat
+  );
+  const cleanSn = screenName.trim();
+  const data = await chrome.storage.local.get(STORAGE_KEYS.PROTECTED_ANCHORS);
+  const anchors = normalizeProtectedAnchors(data[STORAGE_KEYS.PROTECTED_ANCHORS]);
+  anchors[uid] = {
+    uid,
+    screenName: cleanSn,
+    name:
+      typeof name === 'string' && name.trim().length > 0
+        ? name.trim().slice(0, 200)
+        : cleanSn,
+    followersCount:
+      typeof followersCount === 'number' &&
+      Number.isFinite(followersCount) &&
+      followersCount >= 0
+        ? followersCount
+        : anchors[uid]?.followersCount ?? 0,
+    pinned: true,
+    updatedAt: Date.now(),
+    ...(typeof avatarUrl === 'string' && /^https:\/\//.test(avatarUrl)
+      ? { avatarUrl: avatarUrl.slice(0, 2048) }
+      : anchors[uid]?.avatarUrl
+        ? { avatarUrl: anchors[uid]!.avatarUrl }
+        : {}),
+    ...(typeof avatarDhash === 'string' && /^[0-9a-f]{16}$/i.test(avatarDhash)
+      ? { avatarDhash: avatarDhash.toLowerCase() }
+      : anchors[uid]?.avatarDhash
+        ? { avatarDhash: anchors[uid]!.avatarDhash }
+        : {}),
+  };
+  const keys = Object.keys(anchors);
+  if (keys.length > MAX_PROTECTED_ANCHORS) {
+    const sorted = Object.values(anchors).sort((a, b) => {
+      const rank = (item: ProtectedAnchor) => (item.pinned ? 2 : 1);
+      const diff = rank(b) - rank(a);
+      return diff !== 0 ? diff : (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+    });
+    const trimmed: Record<string, ProtectedAnchor> = {};
+    for (const item of sorted.slice(0, MAX_PROTECTED_ANCHORS)) {
+      trimmed[item.uid] = item;
+    }
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.PROTECTED_ANCHORS]: trimmed,
+    });
+    return;
+  }
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.PROTECTED_ANCHORS]: anchors,
+  });
+}
+
+export async function deleteProtectedAnchor(uid: string): Promise<void> {
+  const e = getActiveErrors();
+  assert(typeof uid === 'string' && UID.test(uid), e.uidNumericOnly);
+  const data = await chrome.storage.local.get(STORAGE_KEYS.PROTECTED_ANCHORS);
+  const anchors = normalizeProtectedAnchors(data[STORAGE_KEYS.PROTECTED_ANCHORS]);
+  if (Object.prototype.hasOwnProperty.call(anchors, uid)) {
+    delete anchors[uid];
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.PROTECTED_ANCHORS]: anchors,
+    });
+  }
+}
+
 export async function readState(): Promise<AppState> {
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.CONFIG,
     STORAGE_KEYS.CROWD_SNAPSHOT,
     STORAGE_KEYS.INTERCEPTION_LOGS,
+    STORAGE_KEYS.HANDLE_HISTORY,
+    STORAGE_KEYS.PROTECTED_ANCHORS,
     ...Object.values(UI_KEYS),
   ]);
   const config =
@@ -693,6 +1045,10 @@ export async function readState(): Promise<AppState> {
     logs: data[STORAGE_KEYS.INTERCEPTION_LOGS] ?? [],
     operations: data[UI_KEYS.operations] ?? [],
     imports: data[UI_KEYS.imports] ?? [],
+    handleHistory: normalizeHandleHistory(data[STORAGE_KEYS.HANDLE_HISTORY]),
+    protectedAnchors: normalizeProtectedAnchors(
+      data[STORAGE_KEYS.PROTECTED_ANCHORS]
+    ),
   };
 }
 

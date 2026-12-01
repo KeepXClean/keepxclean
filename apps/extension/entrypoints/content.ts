@@ -1,15 +1,23 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  HIGH_FOLLOWER_PROTECT_THRESHOLD,
   resolveLocale,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
   type ExtractedTweet,
   type FilterConfig,
+  type HandleHistoryRecord,
   type InterceptionLogEntry,
+  type ProtectedAnchor,
   type ViewerProfile,
 } from '@keepxclean/shared';
+import {
+  computeAvatarDhash,
+  getCachedAvatarDhash,
+} from '../src/services/avatar-dhash';
 import { command, isExtensionContextValid } from '../src/services/client';
+import type { ObservedAuthorInput } from '../src/services/model';
 import { sanitizeParseHealthReport } from '../src/services/parse-health';
 import { getState, subscribe } from '../src/state/store';
 import { ContentApp } from '../src/content/ContentApp';
@@ -93,11 +101,11 @@ function readCustomEventDetail(event: Event): unknown {
   }
 }
 
-const PER_LOG_ENTRY_BUDGET = 300;
+const PER_LOG_ENTRY_BUDGET = 450;
 const MAX_FAILED_LOG_BATCH_WORK = 15_000;
 const LOG_ENTRY_CLONE_LIMITS = {
   maxArrayLen: 64,
-  maxObjectKeys: 32,
+  maxObjectKeys: 48,
 } as const;
 
 function sanitizeInterceptedLogs(rawLogs: unknown): InterceptionLogEntry[] {
@@ -197,7 +205,95 @@ export default defineContentScript({
 
     let lastConfig: FilterConfig | undefined;
     let lastSnapshot: CrowdBlockSnapshot | undefined;
+    let lastHandleHistory: Record<string, HandleHistoryRecord> | undefined;
+    let lastProtectedAnchors: Record<string, ProtectedAnchor> | undefined;
     let lastViewerUid: string | undefined;
+    const pendingObservations = new Map<string, ObservedAuthorInput>();
+    const observedFingerprints = new Map<string, string>();
+    let observeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const flushObservations = () => {
+      observeTimer = undefined;
+      if (!guardContext() || pendingObservations.size === 0) return;
+      const batch = [...pendingObservations.values()].slice(0, 120);
+      pendingObservations.clear();
+      void command({ type: 'xray.observe', authors: batch }).catch(
+        () => undefined
+      );
+    };
+
+    const queueAuthorObservation = (author: ExtractedAuthor) => {
+      if (
+        !author ||
+        typeof author.restId !== 'string' ||
+        !/^\d{1,25}$/.test(author.restId) ||
+        typeof author.screenName !== 'string' ||
+        !/^[a-zA-Z0-9_]{1,15}$/.test(author.screenName)
+      ) {
+        return;
+      }
+      const cachedDhash = getCachedAvatarDhash(author.avatarUrl);
+      const isAnchorCandidate =
+        author.following === true ||
+        Boolean(lastConfig?.whitelistUids?.[author.restId]) ||
+        author.verifiedType === 'Business' ||
+        author.verifiedType === 'Government' ||
+        author.followersCount >= HIGH_FOLLOWER_PROTECT_THRESHOLD;
+      const fp = `${author.screenName}|${isAnchorCandidate ? 1 : 0}|${cachedDhash ?? ''}`;
+      if (observedFingerprints.get(author.restId) === fp) return;
+      observedFingerprints.set(author.restId, fp);
+      if (observedFingerprints.size > 3000) {
+        observedFingerprints.delete(observedFingerprints.keys().next().value!);
+      }
+      pendingObservations.set(author.restId, {
+        restId: author.restId,
+        screenName: author.screenName,
+        name: author.name || author.screenName,
+        followersCount: author.followersCount ?? 0,
+        following: author.following,
+        verifiedType: author.verifiedType,
+        avatarUrl: author.avatarUrl,
+        ...(cachedDhash ? { avatarDhash: cachedDhash } : {}),
+      });
+      const isSuspectCloneCandidate =
+        !isAnchorCandidate &&
+        (author.followersCount ?? 0) < 500 &&
+        Object.values(lastProtectedAnchors ?? {}).some((a) =>
+          Boolean(a.avatarDhash)
+        );
+      if (
+        (isAnchorCandidate || isSuspectCloneCandidate) &&
+        author.avatarUrl &&
+        !cachedDhash
+      ) {
+        void computeAvatarDhash(author.avatarUrl).then((dhash) => {
+          if (!dhash || !guardContext()) return;
+          controller?.applyAvatarDhash(author.restId, dhash);
+          if (isAnchorCandidate) {
+            observedFingerprints.set(
+              author.restId,
+              `${author.screenName}|1|${dhash}`
+            );
+            pendingObservations.set(author.restId, {
+              restId: author.restId,
+              screenName: author.screenName,
+              name: author.name || author.screenName,
+              followersCount: author.followersCount ?? 0,
+              following: author.following,
+              verifiedType: author.verifiedType,
+              avatarUrl: author.avatarUrl,
+              avatarDhash: dhash,
+            });
+            if (!observeTimer) {
+              observeTimer = setTimeout(flushObservations, 1200);
+            }
+          }
+        });
+      }
+      if (!observeTimer) {
+        observeTimer = setTimeout(flushObservations, 1500);
+      }
+    };
 
     const cleanup = () => {
       if (disposed) return;
@@ -212,6 +308,10 @@ export default defineContentScript({
       bridge.dispose();
       controller?.dispose();
       controller = undefined;
+      if (observeTimer !== undefined) {
+        clearTimeout(observeTimer);
+        observeTimer = undefined;
+      }
       window.removeEventListener('KXC_VIEWER_DETECTED', viewer);
       window.removeEventListener('KXC_GRAPHQL_PROCESSED', graphql);
       window.removeEventListener('KXC_NATIVE_BLOCK_DETECTED', nativeBlock);
@@ -242,22 +342,43 @@ export default defineContentScript({
       if (
         force ||
         lastConfig !== state.data.config ||
-        lastSnapshot !== state.data.snapshot
+        lastSnapshot !== state.data.snapshot ||
+        lastHandleHistory !== state.data.handleHistory ||
+        lastProtectedAnchors !== state.data.protectedAnchors
       ) {
         lastConfig = state.data.config;
         lastSnapshot = state.data.snapshot;
+        lastHandleHistory = state.data.handleHistory;
+        lastProtectedAnchors = state.data.protectedAnchors;
+        const redactedMainConfig: FilterConfig = {
+          ...lastConfig,
+          locale: resolveLocale(lastConfig.locale),
+          ...(Array.isArray(lastConfig.installedPacks)
+            ? {
+                installedPacks: lastConfig.installedPacks.map((pack) => {
+                  const { accountTags: _omitTags, ...restPack } = pack;
+                  return restPack;
+                }),
+              }
+            : {}),
+        };
+        delete redactedMainConfig.accountNotes;
+        delete redactedMainConfig.customApiBaseUrl;
         window.dispatchEvent(
           new CustomEvent('KXC_SYNC_STATE', {
             detail: {
-              config: {
-                ...lastConfig,
-                locale: resolveLocale(lastConfig.locale),
-              },
+              config: redactedMainConfig,
               crowdSnapshot: lastSnapshot,
+              protectedAnchors: lastProtectedAnchors ?? {},
             },
           })
         );
-        controller?.update(lastConfig, lastSnapshot);
+        controller?.update(
+          lastConfig,
+          lastSnapshot,
+          lastHandleHistory,
+          lastProtectedAnchors
+        );
       }
     };
 
@@ -388,6 +509,9 @@ export default defineContentScript({
         }
         try {
           controller.ingest(decisions, authors);
+          for (const entry of Object.values(authors)) {
+            if (entry?.author) queueAuthorObservation(entry.author);
+          }
         } catch {
           // Never allow untrusted MAIN-world payloads to abort content processing
         }
@@ -510,7 +634,13 @@ export default defineContentScript({
     ui = createdUi;
     ui.mount();
     const state = getState();
-    if (state.data) controller.update(state.data.config, state.data.snapshot);
+    if (state.data)
+      controller.update(
+        state.data.config,
+        state.data.snapshot,
+        state.data.handleHistory,
+        state.data.protectedAnchors
+      );
     controller.start();
     buffer
       .splice(0)

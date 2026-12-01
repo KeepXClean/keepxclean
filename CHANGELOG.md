@@ -4,6 +4,19 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-01
+
+### Added
+- **Zero-Overhead X-Ray HUD & Progressive-Disclosure Inline UX (`@keepxclean/shared` & `@keepxclean/extension`)**: Extracts `listedCount`, `affiliatedLabel`, `parodyLabel` (`Parody` / `Commentary` / `Fan`), `professionalCategory`, X native `article` title/preview, `mediaAltText`, `bookmarkCount`, `quoteCount`, and local same-UID `@handle` rename history (`kxc_handle_history_v1`) directly from existing GraphQL responses with zero extra API calls; keeps 90%+ clean tweets clutter-free while docking rich X-Ray diagnostics inside native `#layers [data-testid="HoverCard"]` and expandable profile header bars.
+- **Full-Scene Global Impersonation Radar & Perceptual Avatar `dHash`**: Expanded lookalike impersonator detection from `TweetDetail` replies to all scenes (`timeline`, `reply`, `search`, `profile`, `HoverCard`), backed by `BUILTIN_PROTECTED_ANCHORS` + dynamic local anchors (`kxc_protected_anchors_v1` auto-indexing `following`, `whitelistUids`, `Business`/`Government`, and `>= 50k` VIPs + manual pins), zero-width/mixed-script homoglyph normalization, visual confusable skeleton (`I/l/1/|`, `0/O`, `rn->m`), scam affix stripping, 64-bit perceptual avatar `dHash` (`pbs.twimg.com`), side-by-side anchor comparison folded bars, and automatic `Parody` account exemption (unless phishing lures are present).
+- **Private Cyber Notebook (`config.accountNotes`) & 2-Second Quick-Tagging**: Added `[🏷️]` quick-tag hover buttons and top-level `QuickTagPopover` (draft-safe across HoverCard dismissal) with 5 localized presets (`gem`, `clown`, `ai_matrix`, `marketing`, `watch`), 5 color tones, custom labels (`<= 24` chars), private memos (`<= 160` chars), bound tweet evidence snapshots, optional `chrome.storage.sync` (`<= 500` entries, newest `updatedAt` wins), and backward-compatible `.kxc-pack.json` `accountTags` import/export (stripping private memos by default on export).
+- **Structured Anti-Framing Crowd Verdicts & D1 `0006` Migration (`@keepxclean/server`)**: Added objective tags `impersonation`, `ai_slop`, and `crypto_shill` plus `(target_uid -> impersonated_uid)` consensus aggregation (`0006_crowd_verdicts_v050.sql`, `/v1/verdicts/report`) with anti-framing guards (`>= 2` independent `>= 30d` voters or `>= 10` for `>= 50k` targets, plus Snowflake age & follower asymmetry validation, zero free-text UGC stored on server).
+- **Accounts Cyber Notebook & Protected Anchors Tabs, X Mute Import, Official Starter Packs & Sandbox Replay**: Added "Cyber Notebook" and "Protected Anchors" tabs in `#/accounts`, existing X Mute-list import (`/i/api/1.1/mutes/users/ids.json`) in `ImportWizard`, built-in Official Starter Packs gallery in `#/keywords?tab=packs`, 1-click "Replay in Sandbox" from `#/history` and CollapseBar to `#/rules`, Fast-Boot `localStorage` cache compaction in `page-interceptor.content.ts`, interactive X-Ray showcase on `keepxclean.com`, and automated `*-firefox.zip` GitHub Release artifacts in CI.
+
+### Changed
+- **Smooth `v0.4.0 -> v0.5.0` Preset Upgrade Migration (`presetVersion: 5`)**: Preserves 100% of user settings, lists, and `chrome.storage.sync` state without conflict prompts while enabling `showInlineXRayPills: true` and `accountNotes: {}` defaults.
+- Maintained strictly zero new extension permissions (`['storage', 'alarms']` only on both Chrome MV3 and Firefox MV3).
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

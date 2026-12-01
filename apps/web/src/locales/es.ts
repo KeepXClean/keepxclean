@@ -16,7 +16,7 @@ export const es: TranslationDictionary = {
     faq: 'Preguntas',
     privacy: 'Privacidad',
     github: 'GitHub',
-    downloadCta: 'Obtener v0.4.0',
+    downloadCta: 'Obtener v0.5.0',
     addToChrome: 'Añadir a Chrome',
     cwsBadge: 'En revisión en Chrome Web Store',
     cwsReviewBadge: 'En revisión en Chrome Web Store',
@@ -32,8 +32,8 @@ export const es: TranslationDictionary = {
     headlineHighlight: 'tu timeline y respuestas de X',
     subheadline:
       'Filtrado determinista local sobre las respuestas GraphQL de X en < 1ms. Protección oficial de @grok, bloqueo de respuestas repetidas, paquetes públicos en 10 idiomas, paquetes sin conexión y sincronización opcional sin permisos nuevos.',
-    ctaDownload: 'Descargar versión (v0.4.0)',
-    ctaPrimary: 'Descargar versión (v0.4.0)',
+    ctaDownload: 'Descargar versión (v0.5.0)',
+    ctaPrimary: 'Descargar versión (v0.5.0)',
     ctaStore: 'Añadir a Chrome',
     ctaSecondary: 'Ver código en GitHub',
     ctaGitHub: 'Ver código en GitHub',
@@ -83,7 +83,7 @@ export const es: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        '¡KeepXClean v0.4.0 ya está disponible! Motor determinista local en <1ms con protección oficial de @grok, filtro de respuestas repetidas y paquetes públicos en 10 idiomas, sin permisos adicionales.',
+        '¡KeepXClean v0.5.0 ya está disponible! Motor determinista local en <1ms con protección oficial de @grok, filtro de respuestas repetidas y paquetes públicos en 10 idiomas, sin permisos adicionales.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -254,6 +254,30 @@ export const es: TranslationDictionary = {
         desc: 'Añade excepciones directamente desde la barra plegada en palabras propias, 45 reglas públicas y paquetes offline, y elige entre Solo local, Silenciar en X o Bloquear en X.',
       },
     },
+    v050Highlights: {
+      badge: 'Nuevo en v0.5.0',
+      title: 'HUD de Rayos X, radar global anti-suplantación y libreta privada',
+      xrayHud: {
+        tag: 'HUD X-Ray sin peticiones extra',
+        title: 'Panel X-Ray en tarjetas emergentes, listas y cambios de @usuario',
+        desc: 'Muestra listas en las que figura, afiliación oficial, etiquetas de parodia, artículos de X, texto Alt y cambios locales de @usuario al pasar el cursor, dejando limpias las publicaciones normales.',
+      },
+      globalImpersonation: {
+        tag: 'Radar global de imitadores',
+        title: 'Defensa anti-suplantación en toda la web y huella dHash de avatar',
+        desc: 'Detecta esqueletos homóglifos, sufijos de estafa y avatares clonados en cronologías, respuestas, búsqueda y perfiles frente a cuentas protegidas, eximiendo parodias declaradas.',
+      },
+      cyberNotebook: {
+        tag: 'Libreta privada de cuentas',
+        title: 'Etiquetas en 2 segundos, evidencia del post y paquetes .kxc-pack',
+        desc: 'Etiqueta cuentas en 1 clic (Fuente clave, Contrarian, Matriz IA, Promoción, En observación) con notas privadas, captura del post, sync opcional y exportación .kxc-pack.json sin notas privadas.',
+      },
+      crowdVerdictsAndSync: {
+        tag: 'Veredictos seguros · Silenciados',
+        title: 'Veredictos comunitarios estructurados e importación de silenciados',
+        desc: 'Añade etiquetas objetivas (Imitador, Spam IA, Cripto) con consenso anti-sabotaje, importación de cuentas silenciadas de X, repetición en el simulador y caché de arranque compacto.',
+      },
+    },
   },
   architecture: {
     badge: 'Arquitectura local',
@@ -312,10 +336,10 @@ export const es: TranslationDictionary = {
     sectionDesc:
       'Descargar archivo ZIP · Descomprimir · Activar modo de desarrollador y cargar carpeta.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.4.0 · Listo para limpiar',
+    readyStatus: 'KeepXClean v0.5.0 · Listo para limpiar',
     step1Title: 'Paso 1: Descarga el archivo (.zip)',
     step1Desc:
-      'Descarga la última versión de keepxclean (v0.4.0) desde GitHub Releases y descomprímela en una carpeta.',
+      'Descarga la última versión de keepxclean (v0.5.0) desde GitHub Releases y descomprímela en una carpeta.',
     step1Action: 'Descargar archivo ZIP',
     step2Title: 'Paso 2: Activa el modo de desarrollador',
     step2Desc:
@@ -384,7 +408,7 @@ export const es: TranslationDictionary = {
     install: 'Guía de instalación',
     faq: 'Preguntas frecuentes',
     githubRepo: 'Repositorio en GitHub',
-    releaseZip: 'Versión v0.4.0 (.zip)',
+    releaseZip: 'Versión v0.5.0 (.zip)',
     statsApi: 'API de estadísticas comunitarias',
     issues: 'Notificar problemas',
     privacyPolicy: 'Política de privacidad (Bilingüe)',

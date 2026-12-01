@@ -2416,8 +2416,58 @@ async function run() {
       '[browser-e2e] ✓ Scenario 11: #/rules highFrequency & Dry-Run Sandbox, #/keywords excludeWords & #/history Suspected FP triage verified'
     );
 
+    // -------------------------------------------------------------------------
+    // Scenario 12 (v0.5.0): Cyber Notebook & Protected Anchors in #/accounts
+    // -------------------------------------------------------------------------
+    const s12Accounts = await context.newPage();
+    const s12Errors = attachErrorCollector(s12Accounts, 's12-accounts');
+    await s12Accounts.goto(
+      `chrome-extension://${extensionId}/options.html#/accounts?tab=notes`,
+      { waitUntil: 'domcontentloaded' }
+    );
+    await s12Accounts
+      .locator('.kxc-color-dots')
+      .waitFor({ state: 'visible', timeout: 8_000 });
+    await sendKxcCommand(s12Accounts, {
+      type: 'note.save',
+      note: {
+        uid: '9800501',
+        screenName: 'xray_verified_dev',
+        name: 'XRay Dev',
+        presetId: 'gem',
+        label: '💎 High-Signal',
+        color: 'emerald',
+        memo: 'Browser E2E notebook check',
+        updatedAt: Date.now(),
+      },
+    });
+    await s12Accounts.reload({ waitUntil: 'domcontentloaded' });
+    await s12Accounts
+      .locator('.kxc-color-dots')
+      .waitFor({ state: 'visible', timeout: 8_000 });
+    await s12Accounts.waitForFunction(
+      () => document.body.innerText.includes('xray_verified_dev'),
+      { timeout: 8_000 }
+    );
+    await s12Accounts.goto(
+      `chrome-extension://${extensionId}/options.html#/accounts?tab=anchors`,
+      { waitUntil: 'domcontentloaded' }
+    );
+    await s12Accounts.waitForFunction(
+      () => document.body.innerText.includes('VitalikButerin'),
+      { timeout: 8_000 }
+    );
+    assert(
+      s12Errors.length === 0,
+      `Scenario 12 accounts errors: ${s12Errors.join('; ')}`
+    );
+    await closeExtensionPages(context, extensionId);
     console.log(
-      '[browser-e2e] ALL 15 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0) PASSED'
+      '[browser-e2e] ✓ Scenario 12 (v0.5.0): #/accounts Cyber Notebook & Protected Anchors tabs verified'
+    );
+
+    console.log(
+      '[browser-e2e] ALL 16 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0 + 1 v0.5.0) PASSED'
     );
   } finally {
     await context?.close().catch(() => undefined);

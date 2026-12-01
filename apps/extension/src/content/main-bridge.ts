@@ -435,6 +435,7 @@ export function createMainBridge() {
         'NATIVE_BLOCK_USER',
         'NATIVE_MUTE_USER',
         'FETCH_EXISTING_BLOCKS',
+        'FETCH_EXISTING_MUTES',
         'RESOLVE_USER_HANDLE',
       ].includes(message.action)
     )

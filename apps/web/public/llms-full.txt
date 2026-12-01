@@ -1,6 +1,6 @@
-# KeepXClean — Comprehensive Technical & Product Reference (`v0.4.0`)
+# KeepXClean — Comprehensive Technical & Product Reference (`v0.5.0`)
 
-> KeepXClean is an open-source (MIT), local-first Manifest V3 browser extension for X (`x.com` / `twitter.com`) that deterministically filters spam, reply bots, personal Blue-verified impression farmers, OP lookalike impersonators, external scam link cards, engagement bait, and promoted ads in under 1 ms per post — requiring zero account registration, zero cloud AI calls, and zero telemetry.
+> KeepXClean is an open-source (MIT), local-first Manifest V3 browser extension for X (`x.com` / `twitter.com`) that deterministically filters spam, reply bots, personal Blue-verified impression farmers, full-scene lookalike impersonators, external scam link cards, engagement bait, and promoted ads in under 1 ms per post — while adding a zero-overhead X-Ray HoverCard HUD and Private Cyber Notebook with zero account registration, zero cloud AI calls, and zero telemetry.
 
 - **Website**: https://keepxclean.com/
 - **Privacy Policy**: https://keepxclean.com/privacy/
@@ -28,7 +28,11 @@
 
 - **Promoted Ads (`promoted_ad`)**: Strips promoted timeline and notification ads silently without cluttering interception logs.
 - **Local Allowlist & Blocklist (`local_blocklist`)**: Instant O(1) UID lookup; whitelisted accounts always pass. Supports permanent blocks or Timed Mutes (`24h`, `7d`, `30d`).
-- **OP Lookalike Impersonators (`impersonation`)**: Detects reply accounts mimicking the focal author's display name or handle with low follower ratios.
+- **Full-Scene Global Impersonation Radar (`impersonation`, upgraded in `v0.5.0`)**: Detects lookalike accounts across `timeline`, `reply`, `search`, `profile`, and `HoverCard` against `BUILTIN_PROTECTED_ANCHORS` and dynamic local anchors (`kxc_protected_anchors_v1`), using zero-width/homoglyph normalization, visual confusable skeletons (`I/l/1/|`, `0/O`, `rn->m`), scam affix stripping, 64-bit perceptual avatar `dHash`, and crowd consensus `imp` — while automatically exempting X `Parody`/`Commentary`/`Fan` declared accounts unless phishing lures are present.
+- **X-Ray HoverCard HUD & Private Cyber Notebook (`v0.5.0`)**:
+  - Extracts `listedCount`, `affiliatedLabel`, `parodyLabel`, `professionalCategory`, X native `article` title/preview, `mediaAltText`, and local same-UID `@handle` rename history (`kxc_handle_history_v1`) from existing GraphQL payloads with zero extra API requests.
+  - Progressive-disclosure inline UX keeps normal tweets clean and docks rich diagnostics inside native `#layers [data-testid="HoverCard"]` and expandable profile header bars.
+  - Private Cyber Notebook (`config.accountNotes`) supports 5 localized presets (`gem`, `clown`, `ai_matrix`, `marketing`, `watch`), custom labels, private memos, bound tweet snapshots, optional `chrome.storage.sync`, and `.kxc-pack.json` `accountTags` sharing (with private memos stripped by default).
 - **Reply Spam, Duplicate Replies & Personal Blue Reply-Guys (`reply_spam`)**:
   - Catches pure-emoji replies, ultra-short filler replies, and same-thread copy-paste duplicate replies.
   - **Personal Blue-Verified Reply-Guy Sub-Rules (`v0.4.0`)**: Enabled in `Standard` (`< 2,000` followers) and `Strict` (`< 5,000` followers) to catch low-follower personal Blue accounts posting textless image/video reactions, canned impression-farming phrases (`"This!"`, `"Agreed"`, `"Underrated take"`, etc.), or chronic `>= 50/day` reply floods — plus an opt-in strict toggle to fold all low-follower personal Blue replies.
@@ -44,7 +48,7 @@
   - 45 built-in regex rules across `Universal` + 9 regional language packs (`zh`, `ja`, `ko`, `en`, `es`, `pt`, `fr`, `de`, `ru`) spanning 5 categories (`cliche`, `crypto`, `follow`, `nsfw`, `scam`).
   - **Inline `+ Exclude Word` (`v0.4.0`)**: Add plain-text exception substrings directly from any expanded folded bar across custom keywords, built-in cloud keywords (`cloudKeywordExcludeWords`), and installed `.kxc-pack.json` rule packs (`keywordExcludeWords`).
 - **Language Filter (`language_filter`)**: Allowlist or blocklist languages with automatic local `zh`/`ja` Kanji script disambiguation and media/code/universal-content exemptions.
-- **Objective Community Crowd-Block (`crowd_block`)**: Optional public snapshot counting only objective tags (`scam`, `nsfw`, `bot`, `spam`, `ad`) with a 5× high-follower shield.
+- **Objective Community Crowd-Block & Consensus Verdicts (`crowd_block`)**: Optional public snapshot counting only objective tags (`scam`, `nsfw`, `bot`, `spam`, `ad`, `impersonation`, `ai_slop`, `crypto_shill`) with a 5× high-follower shield and multi-voter anti-framing consensus (`imp`) for impersonator claims.
 
 ### Built-In Context Exemptions
 - Viewer's own account (`viewer_self`), own focal post reader replies (`own_post_reply`), followed accounts (`followed_author`), accounts following the viewer in replies (`follower_reply`), OP/followed conversation branches (`conversation_trusted`), author self-threads (`self_thread`), nested replies (`nested_reply`), high-like replies (`high_like_reply`), followed creators' substantive Quote Tweets (`substantive_quote`), `Business`/`Government` institutional verification (`institutional_verified`), `/i/bookmarks` safe mode (`bookmarks_scene`), and `/notifications` safe mode (`notifications_scene`).
@@ -57,5 +61,5 @@
 - **Zero Credentials or Telemetry**: Never reads passwords or DMs; never sends X cookies or bearer/CSRF headers off `x.com`; contains zero analytics SDKs or remote code execution.
 - **3-Way Native X Sync (`nativeXSyncMode`: `none` | `mute` | `block`)**: Defaults to `'none'` (local-only). Users can opt into one-way X Native Mute (`/i/api/1.1/mutes/users/create.json`) or X Native Block (`/i/api/1.1/blocks/create.json`). User-initiated native X mutes are intentionally never hooked back into blocklists or community reports.
 - **Timed Mute Privacy Isolation**: Any temporary account mute (`24h`, `7d`, `30d`) strictly forces `nativeX = 'not_requested'` and `community = 'not_requested'`.
-- **Dual-Track Community Tagging**: Rule-intercepted blocks pre-fill objective tags (`scam`, `nsfw`, `bot`, `spam`, `ad`), whereas unflagged manual quick-blocks and native X menu blocks default to `'other'` (with a 6-second tag upgrade window on native X blocks).
-- **Optional Cross-Device Sync (`chrome.storage.sync`)**: Opt-in chunked sync (`<= 6 KB` per chunk) for rules, 7-scene `sceneModes`, `cloudKeywordExcludeWords`, and installed packs; device-local blocklists, allowlists, `nativeXSyncMode`, and interception logs never leave the device.
+- **Dual-Track Community Tagging & Anti-Framing Verdicts**: Rule-intercepted blocks pre-fill objective tags (`scam`, `nsfw`, `bot`, `spam`, `ad`, `impersonation`, `ai_slop`, `crypto_shill`), whereas unflagged manual quick-blocks and native X menu blocks default to `'other'` (with a 6-second tag upgrade window on native X blocks and multi-voter anti-framing validation on `/v1/verdicts/report`).
+- **Optional Cross-Device Sync (`chrome.storage.sync`)**: Opt-in chunked sync (`<= 6 KB` per chunk) for rules, 7-scene `sceneModes`, `cloudKeywordExcludeWords`, installed packs, and private `accountNotes` (`<= 500` entries); device-local blocklists, allowlists, handle rename history, protected anchors, `nativeXSyncMode`, and interception logs never leave the device.

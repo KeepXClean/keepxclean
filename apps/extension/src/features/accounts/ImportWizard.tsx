@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, Loader2 } from 'lucide-react';
-import { formatCount, useI18n } from '../../i18n';
+import { formatCount, useI18n, useXRayUiI18n } from '../../i18n';
 import { command } from '../../services/client';
 import { mutate, useApp } from '../../state/store';
-import { Banner, Button, Empty, Field, Modal, Pill } from '../../ui/components';
+import {
+  Banner,
+  Button,
+  Empty,
+  Field,
+  Modal,
+  Pill,
+  Segmented,
+} from '../../ui/components';
 
 export function ImportWizard({
   onClose,
@@ -14,14 +22,17 @@ export function ImportWizard({
 }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
   const [tabs, setTabs] = useState<{ id: number; title: string }[]>([]),
     [tabId, setTabId] = useState(''),
+    [source, setSource] = useState<'blocks' | 'mutes'>('blocks'),
     [jobId, setJobId] = useState(initialJobId),
     [share, setShare] = useState(false),
     [move, setMove] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const job = (data?.imports ?? []).find((x) => x.id === jobId);
+  const activeSource = job?.source ?? source;
   const config = data!.config;
   useEffect(() => {
     void command<{ id: number; title: string; current?: boolean }[]>({
@@ -78,14 +89,16 @@ export function ImportWizard({
               loading={busy}
               disabled={!tabId}
               onClick={() =>
-                void action(async () =>
+                void action(async () => {
+                  if (source === 'mutes') setShare(false);
                   setJobId(
                     await mutate<string>({
                       type: 'import.read',
                       tabId: Number(tabId),
+                      source,
                     })
-                  )
-                )
+                  );
+                })
               }
             >
               <Download size={15} />
@@ -128,6 +141,20 @@ export function ImportWizard({
         {error && <Banner kind="error">{error}</Banner>}
         {!job && (
           <>
+            <Field label={xr.importSourceLabel}>
+              <Segmented<'blocks' | 'mutes'>
+                label={xr.importSourceLabel}
+                value={source}
+                options={[
+                  { value: 'blocks', label: xr.importSourceBlocks },
+                  { value: 'mutes', label: xr.importSourceMutes },
+                ]}
+                onChange={(next) => {
+                  setSource(next);
+                  if (next === 'mutes') setShare(false);
+                }}
+              />
+            </Field>
             {tabs.length ? (
               <Field
                 label={m.importWizard.selectTabLabel}
@@ -230,6 +257,9 @@ export function ImportWizard({
               />
               {m.importWizard.shareCommunityCheckbox}
             </label>
+            {activeSource === 'mutes' && (
+              <p className="small muted">{xr.importMutesPrivacyHint}</p>
+            )}
             {!config.enableCrowdReport && (
               <p className="small muted">{m.importWizard.crowdDisabledHint}</p>
             )}

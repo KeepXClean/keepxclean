@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, FlaskConical, RotateCcw } from 'lucide-react';
 import {
   createDefaultCrowdSnapshot,
@@ -11,9 +11,14 @@ import {
   type TimelineFeed,
   type TweetScene,
 } from '@keepxclean/shared';
-import { resolveAdjustRuleTarget } from '../../content/ContentApp';
-import { useI18n } from '../../i18n';
+import {
+  resolveAdjustRuleTarget,
+  SANDBOX_REPLAY_STORAGE_KEY,
+} from '../../content/ContentApp';
+import { useI18n, useXRayUiI18n } from '../../i18n';
+import { useApp } from '../../state/store';
 import { Banner, Button, Field, Panel, Pill } from '../../ui/components';
+import { useHashQuery } from '../../ui/useHashQuery';
 
 export type SandboxSceneOption =
   | 'for_you'
@@ -88,7 +93,10 @@ export function RulesDryRunSandbox({
   snapshot?: CrowdBlockSnapshot;
   onJumpToRule: (ruleKey: keyof FilterRulesConfig) => void;
 }) {
+  const { data } = useApp();
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
+  const hashQuery = useHashQuery();
   const s = m.rules.sandbox;
   const signalLabels = getSuspectedSignalLabels(locale);
 
@@ -99,6 +107,7 @@ export function RulesDryRunSandbox({
   const [dailyRate, setDailyRate] = useState(DEFAULT_DAILY_RATE);
   const [bio, setBio] = useState('');
   const [quotedText, setQuotedText] = useState('');
+  const [replayHandle, setReplayHandle] = useState<string | null>(null);
 
   const [following, setFollowing] = useState(false);
   const [followedBy, setFollowedBy] = useState(false);
@@ -108,6 +117,147 @@ export function RulesDryRunSandbox({
   const [ownPost, setOwnPost] = useState(false);
   const [quoteTweet, setQuoteTweet] = useState(false);
   const [blueVerified, setBlueVerified] = useState(false);
+  const [replayMeta, setReplayMeta] = useState<{
+    authorUid?: string;
+    authorScreenName?: string;
+    authorName?: string;
+    cardText?: string;
+    mediaAltText?: string;
+    urls?: string[];
+    lang?: string;
+  } | null>(null);
+
+  const replayAction = hashQuery.get('action');
+  const replayFocus = hashQuery.get('focus');
+
+  useEffect(() => {
+    if (replayAction !== 'replay') return;
+    let cancelled = false;
+    const applyPayload = (raw: {
+      authorUid?: string;
+      authorScreenName?: string;
+      authorName?: string;
+      text?: string;
+      cardText?: string;
+      mediaAltText?: string;
+      urls?: string[];
+      lang?: string;
+      scene?: string;
+      isReply?: boolean;
+      followersCount?: number;
+      favoriteCount?: number;
+      dailyTweetRate?: number;
+      authorBio?: string;
+      isBlueVerified?: boolean;
+    }) => {
+      if (cancelled) return;
+      setSampleText(typeof raw.text === 'string' ? raw.text : '');
+      const sc = raw.scene;
+      if (
+        sc === 'reply' ||
+        sc === 'search' ||
+        sc === 'profile' ||
+        sc === 'bookmarks' ||
+        sc === 'notifications'
+      ) {
+        setSceneOption(sc);
+      } else {
+        setSceneOption('for_you');
+      }
+      setFollowers(
+        typeof raw.followersCount === 'number' && raw.followersCount >= 0
+          ? String(Math.floor(raw.followersCount))
+          : DEFAULT_FOLLOWERS
+      );
+      setLikes(
+        typeof raw.favoriteCount === 'number' && raw.favoriteCount >= 0
+          ? String(Math.floor(raw.favoriteCount))
+          : DEFAULT_LIKES
+      );
+      setDailyRate(
+        typeof raw.dailyTweetRate === 'number' && raw.dailyTweetRate >= 0
+          ? String(Math.round(raw.dailyTweetRate * 10) / 10)
+          : DEFAULT_DAILY_RATE
+      );
+      setBio(typeof raw.authorBio === 'string' ? raw.authorBio : '');
+      setBlueVerified(Boolean(raw.isBlueVerified));
+      setFollowing(false);
+      setFollowedBy(false);
+      setNestedReply(Boolean(raw.isReply) && sc !== 'reply');
+      setTrustedThread(false);
+      setSelfThread(false);
+      setOwnPost(false);
+      setQuoteTweet(false);
+      setQuotedText('');
+      setReplayHandle(raw.authorScreenName || replayFocus || 'sample');
+      setReplayMeta({
+        ...(typeof raw.authorUid === 'string' ? { authorUid: raw.authorUid } : {}),
+        ...(typeof raw.authorScreenName === 'string'
+          ? { authorScreenName: raw.authorScreenName }
+          : {}),
+        ...(typeof raw.authorName === 'string'
+          ? { authorName: raw.authorName }
+          : {}),
+        ...(typeof raw.cardText === 'string' ? { cardText: raw.cardText } : {}),
+        ...(typeof raw.mediaAltText === 'string'
+          ? { mediaAltText: raw.mediaAltText }
+          : {}),
+        ...(Array.isArray(raw.urls)
+          ? { urls: raw.urls.filter((u): u is string => typeof u === 'string') }
+          : {}),
+        ...(typeof raw.lang === 'string' ? { lang: raw.lang } : {}),
+      });
+    };
+
+    const matchedLog = replayFocus
+      ? (data?.logs ?? []).find(
+          (l) => l.tweetId === replayFocus || l.id === replayFocus
+        )
+      : undefined;
+
+    void (async () => {
+      try {
+        const stored = await chrome.storage.local.get(
+          SANDBOX_REPLAY_STORAGE_KEY
+        );
+        const rec = stored[SANDBOX_REPLAY_STORAGE_KEY] as
+          | Record<string, unknown>
+          | undefined;
+        if (rec && typeof rec === 'object') {
+          if (
+            !replayFocus ||
+            rec.tweetId === replayFocus ||
+            !matchedLog
+          ) {
+            applyPayload(rec as Parameters<typeof applyPayload>[0]);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to matched log
+      }
+      if (matchedLog) {
+        applyPayload({
+          authorUid: matchedLog.authorUid,
+          authorScreenName:
+            matchedLog.authorScreenName || matchedLog.authorUid,
+          authorName: matchedLog.authorName,
+          text: matchedLog.tweetSnippet,
+          scene: matchedLog.scene,
+          isReply: matchedLog.isReply,
+          followersCount: matchedLog.authorFollowers,
+          favoriteCount: matchedLog.favoriteCount,
+          dailyTweetRate: matchedLog.authorDailyRate,
+          authorBio: matchedLog.authorBio,
+          isBlueVerified: matchedLog.authorIsBlue,
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [replayAction, replayFocus, data?.logs]);
 
   const isDirty =
     sampleText !== '' ||
@@ -142,11 +292,14 @@ export function RulesDryRunSandbox({
     setOwnPost(false);
     setQuoteTweet(false);
     setBlueVerified(false);
+    setReplayHandle(null);
+    setReplayMeta(null);
   }
 
   const hasContent =
     sampleText.trim().length > 0 ||
     bio.trim().length > 0 ||
+    Boolean(replayHandle) ||
     (quoteTweet && quotedText.trim().length > 0);
 
   const dryRunResult = useMemo(() => {
@@ -155,8 +308,25 @@ export function RulesDryRunSandbox({
     const parsedFollowers = Math.floor(parseNonNegNumber(followers, 120));
     const parsedLikes = Math.floor(parseNonNegNumber(likes, 0));
     const parsedDailyRate = parseNonNegNumber(dailyRate, 5);
+    const dynamicAnchors = Object.values(data?.protectedAnchors ?? {});
     const input: DryRunInput = {
       text: sampleText,
+      ...(replayMeta?.cardText ? { cardText: replayMeta.cardText } : {}),
+      ...(replayMeta?.mediaAltText
+        ? { mediaAltText: replayMeta.mediaAltText }
+        : {}),
+      ...(replayMeta?.urls && replayMeta.urls.length > 0
+        ? { urls: replayMeta.urls }
+        : {}),
+      ...(replayMeta?.lang ? { lang: replayMeta.lang } : {}),
+      ...(replayMeta?.authorUid ? { authorUid: replayMeta.authorUid } : {}),
+      ...(replayMeta?.authorScreenName
+        ? { authorScreenName: replayMeta.authorScreenName }
+        : {}),
+      ...(replayMeta?.authorName ? { authorName: replayMeta.authorName } : {}),
+      ...(dynamicAnchors.length > 0
+        ? { protectedAnchors: dynamicAnchors }
+        : {}),
       scene,
       ...(timelineFeed ? { timelineFeed } : {}),
       isReply:
@@ -207,6 +377,8 @@ export function RulesDryRunSandbox({
     quoteTweet,
     blueVerified,
     quotedText,
+    replayMeta,
+    data?.protectedAnchors,
     config,
     snapshot,
   ]);
@@ -322,6 +494,13 @@ export function RulesDryRunSandbox({
       }
     >
       <div className="sandbox-stack">
+        {replayHandle && (
+          <div data-kxc-sandbox-replay-banner="true">
+            <Banner onDismiss={() => setReplayHandle(null)}>
+              {xr.replayingBanner(replayHandle)}
+            </Banner>
+          </div>
+        )}
         <Field label={s.sampleTextLabel}>
           <textarea
             className="input sandbox-textarea"

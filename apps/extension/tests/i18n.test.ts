@@ -14,6 +14,7 @@ import {
   getI18n,
   LOCALES,
   setActiveLocaleSetting,
+  XRAY_UI_LOCALES,
 } from '../src/i18n/core';
 import { summarizeRule } from '../src/features/rules/RulesPage';
 import { validateKeyword } from '../src/services/validation';
@@ -287,6 +288,15 @@ describe('extension internationalization (10 locales)', () => {
         errDict as unknown as Record<string, unknown>,
         locale,
         'ERROR_LOCALES'
+      );
+
+      const xrayUiDict = XRAY_UI_LOCALES[locale];
+      expect(xrayUiDict, `Missing XRAY_UI_LOCALES for ${locale}`).toBeDefined();
+      assertCompleteDictionary(
+        XRAY_UI_LOCALES.en as unknown as Record<string, unknown>,
+        xrayUiDict as unknown as Record<string, unknown>,
+        locale,
+        'XRAY_UI_LOCALES'
       );
 
       const dict = LOCALES[locale];

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -10,12 +10,39 @@ import {
   Repeat2,
   Heart,
   BarChart3,
+  Tag,
 } from 'lucide-react';
 import {
   formatHandle,
+  type SandboxAccountNote,
   type SandboxDisplayMode,
+  type SandboxNotePresetId,
   type SandboxTweet,
 } from './types';
+
+const NOTE_PRESET_DEFS: Array<{
+  id: SandboxNotePresetId;
+  color: SandboxAccountNote['color'];
+  zhCN: string;
+  zhTW: string;
+  en: string;
+}> = [
+  { id: 'gem', color: 'emerald', zhCN: '💎 优质信源', zhTW: '💎 優質信源', en: '💎 High-Signal' },
+  { id: 'clown', color: 'amber', zhCN: '🤡 乐子/反指', zhTW: '🤡 樂子/反指', en: '🤡 Contrarian' },
+  { id: 'ai_matrix', color: 'violet', zhCN: '🤖 AI矩阵', zhTW: '🤖 AI矩陣', en: '🤖 AI Matrix' },
+  { id: 'marketing', color: 'sky', zhCN: '📢 营销洗稿', zhTW: '📢 行銷洗稿', en: '📢 Shill / Farm' },
+  { id: 'watch', color: 'rose', zhCN: '👀 待观察', zhTW: '👀 待觀察', en: '👀 Watchlist' },
+];
+
+export function formatSandboxNoteLabel(
+  presetId: SandboxNotePresetId,
+  locale: string
+): string {
+  const def = NOTE_PRESET_DEFS.find((d) => d.id === presetId) ?? NOTE_PRESET_DEFS[0];
+  if (locale === 'zh-TW') return def.zhTW;
+  if (locale.startsWith('zh')) return def.zhCN;
+  return def.en;
+}
 
 export function XVerifiedBadge({ size = 15 }: { size?: number }) {
   return (
@@ -47,6 +74,8 @@ export interface TweetItemProps {
   staggerIndex: number;
   onQuickClean: (tweet: SandboxTweet) => void;
   onWhitelist: (authorHandle: string) => void;
+  accountNote?: SandboxAccountNote;
+  onSaveNote?: (authorHandle: string, note: SandboxAccountNote | null) => void;
   showProtectionHints?: boolean;
   showDuplicateKeptHint?: boolean;
   locale?: string;
@@ -59,16 +88,97 @@ export function TweetItem({
   staggerIndex,
   onQuickClean,
   onWhitelist,
+  accountNote,
+  onSaveNote,
   showProtectionHints = false,
   showDuplicateKeptHint = false,
   locale = 'zh-CN',
 }: TweetItemProps) {
   const [expanded, setExpanded] = useState(false);
+  const [xrayOpen, setXrayOpen] = useState(false);
+  const [xrayPinned, setXrayPinned] = useState(false);
+  const [tagMenuOpen, setTagMenuOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (!isFiltered || displayMode !== 'folded') {
       setExpanded(false);
     }
+    setXrayOpen(false);
+    setXrayPinned(false);
+    setTagMenuOpen(false);
   }, [isFiltered, displayMode]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimerRef.current) {
+        clearTimeout(hoverCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!xrayOpen && !tagMenuOpen) return;
+    const handleOutside = (ev: MouseEvent | PointerEvent) => {
+      const target = ev.target as Node | null;
+      if (target && wrapperRef.current && !wrapperRef.current.contains(target)) {
+        setXrayOpen(false);
+        setXrayPinned(false);
+        setTagMenuOpen(false);
+      }
+    };
+    const handleKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setXrayOpen(false);
+        setXrayPinned(false);
+        setTagMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [xrayOpen, tagMenuOpen]);
+
+  const handleAvatarMouseEnter = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    setTagMenuOpen(false);
+    setXrayOpen(true);
+  };
+
+  const handleAvatarMouseLeave = () => {
+    if (xrayPinned) return;
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+    }
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setXrayOpen(false);
+      hoverCloseTimerRef.current = null;
+    }, 90);
+  };
+
+  const handleAvatarClick = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    setTagMenuOpen(false);
+    if (xrayOpen && xrayPinned) {
+      setXrayOpen(false);
+      setXrayPinned(false);
+    } else {
+      setXrayOpen(true);
+      setXrayPinned(true);
+    }
+  };
+
+  const isZhTW = locale === 'zh-TW';
   const isZh = locale.startsWith('zh');
 
   // Intercepted & Hide Mode: completely collapse to 0 height
@@ -180,6 +290,30 @@ export function TweetItem({
                 </div>
               )}
 
+              {tweet.author.impersonatedTargetHandle && (
+                <div
+                  className="sandbox-impersonator-compare"
+                  data-testid="sandbox-impersonator-compare"
+                >
+                  <span className="sandbox-imp-label">
+                    {isZhTW
+                      ? `🎭 真身對比：假冒 ${tweet.author.impersonatedTargetHandle}（粉絲 ${tweet.author.followersCount ?? '0'} vs 真身 ${tweet.author.impersonatedTargetFollowers ?? '48.2K'}）`
+                      : isZh
+                      ? `🎭 真身对比：冒充 ${tweet.author.impersonatedTargetHandle}（粉丝 ${tweet.author.followersCount ?? '0'} vs 真身 ${tweet.author.impersonatedTargetFollowers ?? '48.2K'}）`
+                      : `🎭 Anchor Compare: Spoofing ${tweet.author.impersonatedTargetHandle} (${tweet.author.followersCount ?? '0'} vs real ${tweet.author.impersonatedTargetFollowers ?? '48.2K'} followers)`}
+                  </span>
+                  {tweet.author.previousHandle && (
+                    <span className="sandbox-rename-pill">
+                      {isZhTW
+                        ? `🔄 曾用 ${tweet.author.previousHandle}`
+                        : isZh
+                        ? `🔄 曾用 ${tweet.author.previousHandle}`
+                        : `🔄 Was ${tweet.author.previousHandle}`}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Reveal original tweet content */}
               <div className="tweet-card" style={{ opacity: 0.9 }}>
                 <div className="tweet-avatar-col">
@@ -217,19 +351,128 @@ export function TweetItem({
     );
   }
 
+  const hasPopoverOpen = xrayOpen || tagMenuOpen;
+
   // Normal visible X reply
   return (
     <div
-      className={`tweet-item-wrapper stagger-${staggerIndex}`}
+      ref={wrapperRef}
+      className={`tweet-item-wrapper stagger-${staggerIndex}${
+        hasPopoverOpen ? ' popover-open' : ''
+      }`}
       data-tweet-id={tweet.id}
     >
       <article className="tweet-card">
         <div className="tweet-avatar-col">
-          <img
-            src={tweet.author.avatar}
-            alt={tweet.author.name}
-            className="tweet-avatar"
-          />
+          <div
+            className="sandbox-avatar-xray-anchor"
+            onMouseEnter={handleAvatarMouseEnter}
+            onMouseLeave={handleAvatarMouseLeave}
+          >
+            <button
+              type="button"
+              className="sandbox-avatar-trigger"
+              aria-expanded={xrayOpen}
+              aria-label={
+                isZhTW
+                  ? `查看 ${tweet.author.name} 帳號透視卡`
+                  : isZh
+                  ? `查看 ${tweet.author.name} 账号透视卡`
+                  : `Inspect ${tweet.author.name} X-Ray card`
+              }
+              onClick={handleAvatarClick}
+            >
+              <img
+                src={tweet.author.avatar}
+                alt={tweet.author.name}
+                className="tweet-avatar"
+              />
+            </button>
+            {xrayOpen && (
+              <div
+                className="sandbox-xray-hovercard"
+                data-testid="sandbox-xray-hovercard"
+                role="region"
+                aria-label={
+                  isZhTW
+                    ? `${tweet.author.name} 帳號透視資訊`
+                    : isZh
+                    ? `${tweet.author.name} 账号透视信息`
+                    : `${tweet.author.name} X-Ray diagnostics`
+                }
+              >
+                <div className="sandbox-xray-top">
+                  <strong>{tweet.author.name}</strong>
+                  <span>{formatHandle(tweet.author.handle)}</span>
+                </div>
+                <div className="sandbox-xray-metrics">
+                  {tweet.author.accountAge && (
+                    <span className="sandbox-xray-chip">
+                      {isZhTW
+                        ? `註冊 ${tweet.author.accountAge}`
+                        : isZh
+                        ? `注册 ${tweet.author.accountAge}`
+                        : `Joined ${tweet.author.accountAge}`}
+                    </span>
+                  )}
+                  {tweet.author.followersCount && (
+                    <span className="sandbox-xray-chip">
+                      {isZhTW
+                        ? `粉絲 ${tweet.author.followersCount}`
+                        : isZh
+                        ? `粉丝 ${tweet.author.followersCount}`
+                        : `${tweet.author.followersCount} followers`}
+                    </span>
+                  )}
+                  {tweet.author.listedCount && (
+                    <span className="sandbox-xray-chip positive">
+                      {isZhTW
+                        ? `清單收錄 ${tweet.author.listedCount}`
+                        : isZh
+                        ? `列表收录 ${tweet.author.listedCount}`
+                        : `Listed ${tweet.author.listedCount}`}
+                    </span>
+                  )}
+                  {tweet.author.dailyPostsRate && (
+                    <span className="sandbox-xray-chip">
+                      {tweet.author.dailyPostsRate}
+                    </span>
+                  )}
+                  {tweet.author.previousHandle && (
+                    <span className="sandbox-xray-chip warning">
+                      {isZh
+                        ? `🔄 曾用 ${tweet.author.previousHandle}`
+                        : `🔄 Was ${tweet.author.previousHandle}`}
+                    </span>
+                  )}
+                </div>
+                {onSaveNote && (
+                  <div className="sandbox-xray-note-row">
+                    {NOTE_PRESET_DEFS.slice(0, 3).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={accountNote?.presetId === preset.id}
+                        className={`sandbox-note-preset-btn ${
+                          accountNote?.presetId === preset.id ? 'active' : ''
+                        }`}
+                        onClick={() =>
+                          onSaveNote(
+                            tweet.author.handle,
+                            accountNote?.presetId === preset.id
+                              ? null
+                              : { presetId: preset.id, color: preset.color }
+                          )
+                        }
+                      >
+                        {isZhTW ? preset.zhTW : isZh ? preset.zhCN : preset.en}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         <div className="tweet-content-col">
           <div className="tweet-header-row">
@@ -245,6 +488,24 @@ export function TweetItem({
                 {formatHandle(tweet.author.handle)}
               </span>
               <span className="tweet-timestamp">· {tweet.createdAt}</span>
+              {accountNote && (
+                <span
+                  className={`sandbox-note-pill tone-${accountNote.color}`}
+                  data-testid="sandbox-note-pill"
+                >
+                  {formatSandboxNoteLabel(accountNote.presetId, locale)}
+                </span>
+              )}
+              {tweet.author.previousHandle && (
+                <span
+                  className="sandbox-rename-pill"
+                  data-testid="sandbox-rename-pill"
+                >
+                  {isZh
+                    ? `🔄 曾用 ${tweet.author.previousHandle}`
+                    : `🔄 Was ${tweet.author.previousHandle}`}
+                </span>
+              )}
               {tweet.sponsoredTag && (
                 <span className="tweet-sponsored-tag">
                   {tweet.sponsoredTag}
@@ -274,18 +535,70 @@ export function TweetItem({
                   type="button"
                   className="btn-quick-clean"
                   aria-label={
-                    isZh
+                    isZhTW
+                      ? `攔截 ${formatHandle(tweet.author.handle)}`
+                      : isZh
                       ? `净空拦截 ${formatHandle(tweet.author.handle)}`
                       : `Clean ${formatHandle(tweet.author.handle)}`
                   }
                   onClick={() => onQuickClean(tweet)}
                 >
                   <Ban size={12} />
-                  <span>{isZh ? '净空' : 'Clean'}</span>
+                  <span>{isZhTW ? '淨空' : isZh ? '净空' : 'Clean'}</span>
                 </button>
+                {onSaveNote && (
+                  <button
+                    type="button"
+                    className="btn-quick-tag"
+                    data-testid="sandbox-quick-tag-btn"
+                    aria-expanded={tagMenuOpen}
+                    aria-label={
+                      isZhTW
+                        ? `貼標籤 ${formatHandle(tweet.author.handle)}`
+                        : isZh
+                        ? `贴标签 ${formatHandle(tweet.author.handle)}`
+                        : `Tag ${formatHandle(tweet.author.handle)}`
+                    }
+                    onClick={() => {
+                      setXrayOpen(false);
+                      setXrayPinned(false);
+                      setTagMenuOpen((prev) => !prev);
+                    }}
+                  >
+                    <Tag size={12} />
+                  </button>
+                )}
               </div>
             )}
           </div>
+          {tagMenuOpen && onSaveNote && (
+            <div
+              className="sandbox-quick-tag-popover"
+              data-testid="sandbox-quick-tag-popover"
+            >
+              {NOTE_PRESET_DEFS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={accountNote?.presetId === preset.id}
+                  className={`sandbox-note-preset-btn ${
+                    accountNote?.presetId === preset.id ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    onSaveNote(
+                      tweet.author.handle,
+                      accountNote?.presetId === preset.id
+                        ? null
+                        : { presetId: preset.id, color: preset.color }
+                    );
+                    setTagMenuOpen(false);
+                  }}
+                >
+                  {isZhTW ? preset.zhTW : isZh ? preset.zhCN : preset.en}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="tweet-body-text">{tweet.content}</p>
 
           {/* Authentic X Reply Engagement Bar */}

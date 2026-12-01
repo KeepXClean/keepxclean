@@ -2981,8 +2981,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       expect(qtDry.activeExemptions).toContain('substantive_quote');
     });
 
-    it('T1-V3-F18-04: getDryRunExemptionLabels defines all 20 DryRunExemptionKey labels across all 10 supported locales', () => {
-      const all20Keys: Shared.DryRunExemptionKey[] = [
+    it('T1-V3-F18-04: getDryRunExemptionLabels defines all 22 DryRunExemptionKey labels across all 10 supported locales', () => {
+      const all22Keys: Shared.DryRunExemptionKey[] = [
         'viewer_self',
         'whitelist',
         'bookmarks_scene',
@@ -2998,6 +2998,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         'substantive_quote',
         'creator_bio_substantive',
         'institutional_verified',
+        'parody_declared',
+        'alt_text_substantive',
         'quoted_citation',
         'zh_ja_script_corrected',
         'keyword_exclude_word',
@@ -3006,8 +3008,8 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       ];
       for (const locale of Shared.SUPPORTED_LOCALES) {
         const labels = Shared.getDryRunExemptionLabels(locale);
-        expect(Object.keys(labels).sort()).toEqual([...all20Keys].sort());
-        for (const k of all20Keys) {
+        expect(Object.keys(labels).sort()).toEqual([...all22Keys].sort());
+        for (const k of all22Keys) {
           expect(labels[k].trim().length).toBeGreaterThan(0);
         }
       }
@@ -3079,7 +3081,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       for (const preset of ['light', 'standard', 'strict'] as const) {
         const cfg = Shared.createDefaultConfig(preset);
         expect(cfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
-        expect(cfg.presetVersion).toBe(4);
+        expect(cfg.presetVersion).toBe(5);
         expect(cfg.exemptFollowers).toBe(true);
         expect(cfg.sceneModes?.lists).toBe('inherit');
       }
@@ -3087,7 +3089,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       const base = Shared.createDefaultConfig('standard');
       base.presetVersion = undefined;
       const applied = Shared.applyPresetToConfig(base, 'strict');
-      expect(applied.presetVersion).toBe(4);
+      expect(applied.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       expect(applied.rules.highFrequency.maxDailyTweets).toBe(80);
       expect(applied.sceneModes?.lists).toBe('inherit');
     });
@@ -3106,7 +3108,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       for (const preset of ['light', 'standard', 'strict'] as const) {
         const legacy = createLegacyV020ConfigFixture(preset);
         const migrated = validateConfig(legacy);
-        expect(migrated.presetVersion).toBe(4);
+        expect(migrated.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
         expect(migrated.preset).toBe(preset);
         expect(migrated.rules.highFrequency.maxDailyTweets).toBe(
           expectedByPreset[preset].maxDailyTweets
@@ -3168,7 +3170,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       const migrated = validateConfig(legacyCustom);
 
       expect(migrated.preset).toBe('custom');
-      expect(migrated.presetVersion).toBe(4);
+      expect(migrated.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       expect(migrated.rules.highFrequency.maxDailyTweets).toBe(37);
       expect(migrated.rules.highFrequency.slidingWindowMaxTweets).toBe(5);
       expect(migrated.rules.replySpam.minWeightedLength).toBe(7);
@@ -3190,7 +3192,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         const persisted = bg.chromeEnv.localStore[
           Shared.STORAGE_KEYS.CONFIG
         ] as Shared.FilterConfig;
-        expect(persisted.presetVersion).toBe(4);
+        expect(persisted.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
         expect(persisted.rules.highFrequency.maxDailyTweets).toBe(150);
         expect(persisted.whitelistUids['8800222']).toBeDefined();
 
@@ -3221,7 +3223,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
         expect(syncRes.ok).toBe(true);
 
         const { config: synced } = reconstructCloudSyncPayload(bg.chromeEnv.syncStore);
-        expect(synced.presetVersion).toBe(4);
+        expect(synced.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
         expect(synced.exemptFollowers).toBe(false);
         expect(synced.sceneModes?.lists).toBe('inherit');
         expect(synced.whitelistUids).toBeUndefined();

@@ -9,12 +9,16 @@ import {
   createDefaultCrowdSnapshot,
   deriveAccountAgeDaysFromRestId,
   getBridgeMessages,
+  MAX_PROTECTED_ANCHORS,
+  maybeUpsertProtectedAnchor,
   processGraphqlResponsePayload,
   resolveLocale,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
+  type AccountListEntry,
   type CrowdBlockSnapshot,
   type FilterConfig,
+  type ProtectedAnchor,
 } from '@keepxclean/shared';
 
 // Default public X Web Client Bearer token (used as fallback if not yet captured from headers)
@@ -29,6 +33,7 @@ export default defineContentScript({
     const FAST_BOOT_CACHE_KEY = '__kxc_fast_boot_cache_v1__';
     let currentConfig: FilterConfig = createDefaultConfig('standard');
     let currentSnapshot: CrowdBlockSnapshot = createDefaultCrowdSnapshot();
+    let currentProtectedAnchors: Record<string, ProtectedAnchor> = {};
     const windowTracker = new SlidingWindowTracker();
     const duplicateTracker = new ThreadDuplicateTracker();
     const healthTracker = new ParseHealthTracker({ emitOnFirstHealthy: true });
@@ -37,6 +42,86 @@ export default defineContentScript({
       string,
       { uid: string; screenName: string; name?: string; avatarUrl?: string }
     >();
+
+    function sanitizeProtectedAnchorsSilent(
+      raw: unknown
+    ): Record<string, ProtectedAnchor> {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      const out: Record<string, ProtectedAnchor> = {};
+      const keys = Object.keys(raw as Record<string, unknown>);
+      const limit = Math.min(keys.length, MAX_PROTECTED_ANCHORS);
+      for (let i = 0; i < limit; i++) {
+        const uid = keys[i]!;
+        if (!/^\d{1,25}$/.test(uid)) continue;
+        const item = (raw as Record<string, unknown>)[uid];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const rec = item as Record<string, unknown>;
+        const sn = rec.screenName;
+        const name = rec.name;
+        const fl = rec.followersCount;
+        if (
+          typeof sn !== 'string' ||
+          !/^[a-zA-Z0-9_]{1,15}$/.test(sn) ||
+          typeof name !== 'string' ||
+          typeof fl !== 'number' ||
+          !Number.isFinite(fl) ||
+          fl < 0
+        ) {
+          continue;
+        }
+        out[uid] = {
+          uid,
+          screenName: sn,
+          name: name.slice(0, 200),
+          followersCount: fl,
+          ...(rec.pinned === true ? { pinned: true } : {}),
+          ...(typeof rec.updatedAt === 'number' &&
+          Number.isFinite(rec.updatedAt)
+            ? { updatedAt: rec.updatedAt }
+            : {}),
+          ...(typeof rec.avatarDhash === 'string' &&
+          /^[0-9a-f]{16}$/i.test(rec.avatarDhash)
+            ? { avatarDhash: rec.avatarDhash.toLowerCase() }
+            : {}),
+        };
+      }
+      return out;
+    }
+
+    function compactFastBootConfig(config: FilterConfig): FilterConfig {
+      const compactAccountMap = (
+        map: Record<string, AccountListEntry>
+      ): Record<string, AccountListEntry> => {
+        const out: Record<string, AccountListEntry> = {};
+        for (const [uid, entry] of Object.entries(map)) {
+          out[uid] = {
+            uid,
+            screenName: '',
+            addedAt: 0,
+            ...(entry.expiresAt !== undefined
+              ? { expiresAt: entry.expiresAt }
+              : {}),
+          };
+        }
+        return out;
+      };
+      const clone: FilterConfig = {
+        ...config,
+        whitelistUids: compactAccountMap(config.whitelistUids),
+        localBlocklistUids: compactAccountMap(config.localBlocklistUids),
+        ...(Array.isArray(config.installedPacks)
+          ? {
+              installedPacks: config.installedPacks.map((pack) => {
+                const { accountTags: _omitTags, ...restPack } = pack;
+                return restPack;
+              }),
+            }
+          : {}),
+      };
+      delete clone.accountNotes;
+      delete clone.customApiBaseUrl;
+      return clone;
+    }
 
     // 0. Synchronously hydrate from localStorage fast-boot cache so even 0ms initial XHRs use user's exact rules
     try {
@@ -47,6 +132,11 @@ export default defineContentScript({
           currentConfig = validateConfigSilent(parsedCache.config);
         if (parsedCache?.crowdSnapshot) {
           currentSnapshot = validateSnapshotSilent(parsedCache.crowdSnapshot);
+        }
+        if (parsedCache?.protectedAnchors) {
+          currentProtectedAnchors = sanitizeProtectedAnchorsSilent(
+            parsedCache.protectedAnchors
+          );
         }
       }
     } catch {
@@ -147,18 +237,47 @@ export default defineContentScript({
       void emitViewerFromUid(lastTwidUid);
     }
 
+    function fnv1aMapDigest(
+      entries: Array<[string, string | number | undefined]>
+    ): string {
+      entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < entries.length; i++) {
+        const str = `${entries[i]![0]}:${entries[i]![1] ?? ''};`;
+        for (let j = 0; j < str.length; j++) {
+          hash ^= str.charCodeAt(j);
+          hash = Math.imul(hash, 0x01000193);
+        }
+      }
+      return `${entries.length}:${(hash >>> 0).toString(16)}`;
+    }
+
     function duplicateStateFingerprint(
       config: FilterConfig,
       snapshot: CrowdBlockSnapshot,
-      viewerUid = ''
+      viewerUid = '',
+      anchors: Record<string, ProtectedAnchor> = {}
     ): string {
       return JSON.stringify({
         enabled: config.enabled,
         exemptFollowing: config.exemptFollowing,
         exemptFollowers: config.exemptFollowers,
         viewerUid,
-        whitelistUids: config.whitelistUids,
-        localBlocklistUids: config.localBlocklistUids,
+        whitelistDigest: fnv1aMapDigest(
+          Object.keys(config.whitelistUids).map((u) => [u, 1])
+        ),
+        blocklistDigest: fnv1aMapDigest(
+          Object.entries(config.localBlocklistUids).map(([u, e]) => [
+            u,
+            e.expiresAt ?? 0,
+          ])
+        ),
+        anchorsDigest: fnv1aMapDigest(
+          Object.entries(anchors).map(([u, a]) => [
+            u,
+            `${a.screenName}:${a.avatarDhash ?? ''}`,
+          ])
+        ),
         sceneModes: config.sceneModes,
         enableCloudKeywords: config.enableCloudKeywords,
         enabledCloudLangGroups: config.enabledCloudLangGroups,
@@ -166,7 +285,12 @@ export default defineContentScript({
         cloudKeywordExcludeWords: config.cloudKeywordExcludeWords,
         rules: config.rules,
         installedPacks: config.installedPacks,
-        snapshotCounts: snapshot.counts,
+        snapshotCountsDigest: fnv1aMapDigest(
+          Object.entries(snapshot.counts).map(([u, c]) => [
+            u,
+            `${c.c}:${c.p ? 1 : 0}:${c.imp?.u ?? ''}`,
+          ])
+        ),
         snapshotCloudKeywords: snapshot.cloudKeywords,
       });
     }
@@ -174,28 +298,36 @@ export default defineContentScript({
     let lastDuplicateStateFp = duplicateStateFingerprint(
       currentConfig,
       currentSnapshot,
-      currentViewerUid
+      currentViewerUid,
+      currentProtectedAnchors
     );
 
     // Listen for config & crowd snapshot updates from ISOLATED content script
     window.addEventListener('KXC_SYNC_STATE', ((e: CustomEvent) => {
       let nextConfig = currentConfig;
       let nextSnapshot = currentSnapshot;
+      let nextAnchors = currentProtectedAnchors;
       try {
         if (e.detail?.config)
           nextConfig = validateConfigSilent(e.detail.config);
         if (e.detail?.crowdSnapshot)
           nextSnapshot = validateSnapshotSilent(e.detail.crowdSnapshot);
+        if (e.detail?.protectedAnchors !== undefined)
+          nextAnchors = sanitizeProtectedAnchorsSilent(
+            e.detail.protectedAnchors
+          );
       } catch {
         return;
       }
       currentConfig = nextConfig;
       currentSnapshot = nextSnapshot;
+      currentProtectedAnchors = nextAnchors;
       syncViewerFromCookie();
       const nextFp = duplicateStateFingerprint(
         currentConfig,
         currentSnapshot,
-        currentViewerUid
+        currentViewerUid,
+        currentProtectedAnchors
       );
       if (nextFp !== lastDuplicateStateFp) {
         lastDuplicateStateFp = nextFp;
@@ -205,8 +337,9 @@ export default defineContentScript({
         window.localStorage.setItem(
           FAST_BOOT_CACHE_KEY,
           JSON.stringify({
-            config: currentConfig,
+            config: compactFastBootConfig(currentConfig),
             crowdSnapshot: currentSnapshot,
+            protectedAnchors: currentProtectedAnchors,
           })
         );
       } catch {
@@ -319,6 +452,7 @@ export default defineContentScript({
         }
 
         const activeViewerUid = currentViewerUid || undefined;
+        const anchorList = Object.values(currentProtectedAnchors);
         const processed = processGraphqlResponsePayload(
           parsed,
           url,
@@ -327,7 +461,10 @@ export default defineContentScript({
           currentSnapshot,
           windowTracker,
           duplicateTracker,
-          activeViewerUid ? { viewerUid: activeViewerUid } : undefined
+          {
+            ...(activeViewerUid ? { viewerUid: activeViewerUid } : {}),
+            ...(anchorList.length > 0 ? { protectedAnchors: anchorList } : {}),
+          }
         );
 
         const healthReport = healthTracker.observe({
@@ -363,6 +500,7 @@ export default defineContentScript({
           Object.keys(processed.authorsByScreenName).length > 0;
 
         if (hasAuthors) {
+          const nowMs = Date.now();
           for (const { author } of Object.values(
             processed.authorsByScreenName
           )) {
@@ -373,6 +511,12 @@ export default defineContentScript({
                 name: author.name || undefined,
                 avatarUrl: author.avatarUrl,
               });
+              maybeUpsertProtectedAnchor(
+                currentProtectedAnchors,
+                author,
+                Boolean(currentConfig.whitelistUids[author.restId]),
+                nowMs
+              );
             }
           }
           while (knownAuthorsByHandle.size > 3000) {
@@ -626,6 +770,7 @@ export default defineContentScript({
           'NATIVE_BLOCK_USER',
           'NATIVE_MUTE_USER',
           'FETCH_EXISTING_BLOCKS',
+          'FETCH_EXISTING_MUTES',
           'RESOLVE_USER_HANDLE',
         ].includes(command)
       )
@@ -686,7 +831,8 @@ export default defineContentScript({
         return;
       }
       if (
-        command === 'FETCH_EXISTING_BLOCKS' &&
+        (command === 'FETCH_EXISTING_BLOCKS' ||
+          command === 'FETCH_EXISTING_MUTES') &&
         !/^-?\d+$/.test(cursor ?? '-1')
       ) {
         reply({ ok: false, error: bm.invalidCursor });
@@ -754,7 +900,9 @@ export default defineContentScript({
           ? '/i/api/1.1/blocks/create.json'
           : isMute
             ? '/i/api/1.1/mutes/users/create.json'
-            : `/i/api/1.1/blocks/ids.json?stringify_ids=true&count=5000&cursor=${encodeURIComponent(cursor ?? '-1')}`;
+            : command === 'FETCH_EXISTING_MUTES'
+              ? `/i/api/1.1/mutes/users/ids.json?stringify_ids=true&count=5000&cursor=${encodeURIComponent(cursor ?? '-1')}`
+              : `/i/api/1.1/blocks/ids.json?stringify_ids=true&count=5000&cursor=${encodeURIComponent(cursor ?? '-1')}`;
         const response = await origFetch.call(
           window,
           `${location.origin}${path}`,

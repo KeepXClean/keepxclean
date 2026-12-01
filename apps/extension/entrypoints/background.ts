@@ -17,12 +17,15 @@ import {
 } from '../src/background/cloud-sync';
 import {
   appendLogs,
+  deleteProtectedAnchor,
   dismissParseHealth,
   enqueue,
   initializeStorage,
+  observeAuthorsInStorage,
   readConfig,
   readState,
   recoverConfig,
+  saveProtectedAnchor,
   setOnConfigWrittenHook,
   updateParseHealth,
   writeConfig,
@@ -45,6 +48,7 @@ import {
   scheduleNextTimedMuteAlarm,
   startBlock,
   startImport,
+  submitVerdict,
   TIMED_MUTE_PRUNE_ALARM,
   undoBlock,
 } from '../src/background/jobs';
@@ -176,10 +180,31 @@ export default defineBackground(() => {
       case 'pack.uninstall':
       case 'account.save':
       case 'account.delete':
+      case 'note.save':
+      case 'note.delete':
+      case 'note.importPackTags':
         return enqueue(async () => {
           const next = applyConfigCommand(await readConfig(), action);
           await checkServicePermission(next);
           await writeConfig(next);
+        });
+      case 'anchor.save':
+        return enqueue(() => saveProtectedAnchor(action.anchor));
+      case 'anchor.delete':
+        return enqueue(() => deleteProtectedAnchor(action.uid));
+      case 'xray.observe':
+        return enqueue(() => observeAuthorsInStorage(action.authors));
+      case 'verdict.submit':
+        return submitVerdict({
+          tabId: action.tabId ?? sender.tab?.id,
+          targetUid: action.targetUid,
+          targetScreenName: action.targetScreenName,
+          targetName: action.targetName,
+          targetFollowers: action.targetFollowers,
+          tag: action.tag,
+          impersonatedUid: action.impersonatedUid,
+          impersonatedScreenName: action.impersonatedScreenName,
+          impersonatedFollowers: action.impersonatedFollowers,
         });
       case 'cloudSync.enable':
         return enableCloudSync();
@@ -274,7 +299,14 @@ export default defineBackground(() => {
           action.entry,
           sender.tab?.id,
           action.followers,
-          action.nativeAlreadyDone
+          action.nativeAlreadyDone,
+          action.impersonatedUid
+            ? {
+                uid: action.impersonatedUid,
+                screenName: action.impersonatedScreenName,
+                followers: action.impersonatedFollowers,
+              }
+            : undefined
         );
       case 'block.reason':
         return changeReason(action.id, action.tag);
@@ -285,7 +317,7 @@ export default defineBackground(() => {
       case 'block.retry':
         return retryBlock(action.id, action.stage);
       case 'import.read':
-        return startImport(action.tabId);
+        return startImport(action.tabId, action.source);
       case 'import.apply':
         return applyImport(action.id, action.share, action.moveConflicts);
       case 'import.cancel':

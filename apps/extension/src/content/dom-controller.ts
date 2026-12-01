@@ -1,26 +1,34 @@
 import {
   evaluateAuthorProfile,
+  evaluateAuthorXRay,
   evaluateTweet,
+  INLINE_NEWBIE_MAX_AGE_DAYS,
   mergeAuthors,
   RESERVED_X_PATHS,
+  resolveLocale,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
+  type AuthorXRayReport,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
   type ExtractedTweet,
   type FilterConfig,
   type FocalTweetAuthor,
+  type HandleHistoryRecord,
   type InterceptionDecision,
+  type ProtectedAnchor,
 } from '@keepxclean/shared';
+import { resolveEffectiveAccountNote } from './QuickTagPopover';
 import { detectXPageDark } from '../ui/theme';
 
 export interface InlineItem {
   id: string;
   container: HTMLElement;
-  kind: 'quick' | 'collapse' | 'profile' | 'nav';
+  kind: 'quick' | 'collapse' | 'profile' | 'nav' | 'badge' | 'hovercard';
   author?: ExtractedAuthor;
   tweet?: ExtractedTweet;
   decision?: InterceptionDecision;
+  xray?: AuthorXRayReport;
   expanded?: boolean;
   badges?: string[];
   hasCrowdBadge?: boolean;
@@ -171,7 +179,12 @@ function isValidAuthor(value: unknown): value is ExtractedAuthor {
     isOptionalBoolean(value.following) &&
     isOptionalBoolean(value.followedBy) &&
     isOptionalString(value.verifiedType) &&
-    isOptionalBoolean(value.defaultProfileImage)
+    isOptionalBoolean(value.defaultProfileImage) &&
+    isOptionalNumber(value.listedCount) &&
+    isOptionalString(value.affiliatedLabel) &&
+    isOptionalString(value.parodyLabel) &&
+    isOptionalString(value.professionalCategory) &&
+    isOptionalString(value.avatarDhash)
   );
 }
 
@@ -199,6 +212,11 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     isOptionalNumber(value.replyCount) &&
     isOptionalNumber(value.favoriteCount) &&
     isOptionalNumber(value.viewCount) &&
+    isOptionalNumber(value.bookmarkCount) &&
+    isOptionalNumber(value.quoteCount) &&
+    isOptionalString(value.mediaAltText) &&
+    isOptionalString(value.articleTitle) &&
+    isOptionalString(value.articlePreview) &&
     (value.scene === undefined ||
       (typeof value.scene === 'string' && VALID_TWEET_SCENES.has(value.scene))) &&
     (value.timelineFeed === undefined ||
@@ -258,6 +276,7 @@ interface ArticleRecord {
   article: HTMLElement;
   cell: HTMLElement;
   quick?: InlineItem;
+  badge?: InlineItem;
   collapse?: InlineItem;
   expanded: boolean;
 }
@@ -282,6 +301,8 @@ export class DomController {
   private dirty = new Set<HTMLElement>();
   private config?: FilterConfig;
   private snapshot?: CrowdBlockSnapshot;
+  private handleHistory: Record<string, HandleHistoryRecord> = {};
+  private protectedAnchors: Record<string, ProtectedAnchor> = {};
   private viewerUid?: string;
   private nav?: InlineItem;
   private navResize?: ResizeObserver;
@@ -290,6 +311,7 @@ export class DomController {
   private themeListeners = new Set<() => void>();
   private pageDark = false;
   private profile?: InlineItem;
+  private hovercard?: InlineItem;
   private path = location.pathname;
   private style = document.createElement('style');
   constructor(
@@ -325,17 +347,56 @@ export class DomController {
     const themeAttr = nextDark ? 'dark' : 'light';
     for (const record of this.articles.values()) {
       if (record.quick) record.quick.container.dataset.theme = themeAttr;
+      if (record.badge) record.badge.container.dataset.theme = themeAttr;
       if (record.collapse) record.collapse.container.dataset.theme = themeAttr;
     }
     if (this.nav) this.nav.container.dataset.theme = themeAttr;
     if (this.profile) this.profile.container.dataset.theme = themeAttr;
+    if (this.hovercard) this.hovercard.container.dataset.theme = themeAttr;
     if (changed) {
       this.syncNavAppearance();
       this.themeListeners.forEach((fn) => fn());
     }
   };
+  private computeXRay(author: ExtractedAuthor): AuthorXRayReport {
+    return evaluateAuthorXRay(author, {
+      locale: resolveLocale(this.config?.locale ?? 'auto'),
+      handleHistory: this.handleHistory[author.restId],
+      crowdSnapshot: this.snapshot,
+      crowdEnabled: this.config?.rules.crowdBlock.enabled,
+      minCrowdBlockCount: this.config?.rules.crowdBlock.minBlockCount,
+      protectedAnchors: Object.values(this.protectedAnchors),
+      viewerUid: this.viewerUid,
+      whitelistUids: this.config?.whitelistUids,
+    });
+  }
+  applyAvatarDhash(uid: string, dhash: string) {
+    if (!uid || !/^[0-9a-f]{16}$/i.test(dhash)) return;
+    const normalized = dhash.toLowerCase();
+    let changed = false;
+    for (const author of this.authors.values()) {
+      if (author.restId === uid && author.avatarDhash !== normalized) {
+        author.avatarDhash = normalized;
+        changed = true;
+      }
+    }
+    for (const tweet of this.tweets.values()) {
+      if (tweet.author.restId === uid && tweet.author.avatarDhash !== normalized) {
+        tweet.author.avatarDhash = normalized;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.scan();
+    }
+  }
   private evalOptions() {
-    return this.viewerUid ? { viewerUid: this.viewerUid } : undefined;
+    const anchorList = Object.values(this.protectedAnchors);
+    if (!this.viewerUid && anchorList.length === 0) return undefined;
+    return {
+      ...(this.viewerUid ? { viewerUid: this.viewerUid } : {}),
+      ...(anchorList.length > 0 ? { protectedAnchors: anchorList } : {}),
+    };
   }
   setViewer(uid?: string) {
     const normalized =
@@ -374,8 +435,12 @@ export class DomController {
   getSnapshot = () => this.items;
   private emit() {
     this.items = [...this.articles.values()]
-      .flatMap((r) => [r.quick, r.collapse].filter(Boolean) as InlineItem[])
-      .concat([this.nav, this.profile].filter(Boolean) as InlineItem[]);
+      .flatMap(
+        (r) => [r.quick, r.badge, r.collapse].filter(Boolean) as InlineItem[]
+      )
+      .concat(
+        [this.nav, this.profile, this.hovercard].filter(Boolean) as InlineItem[]
+      );
     this.listeners.forEach((fn) => fn());
   }
   private create(
@@ -386,7 +451,13 @@ export class DomController {
     const host = document.createElement('kxc-inline');
     host.dataset.kxcUi = 'true';
     host.dataset.kxcKind = kind;
-    host.style.display = kind === 'quick' ? 'inline-flex' : 'block';
+    host.style.display =
+      kind === 'quick' || kind === 'badge' ? 'inline-flex' : 'block';
+    if (kind === 'badge') {
+      host.style.alignItems = 'center';
+      host.style.verticalAlign = 'middle';
+      host.style.marginLeft = '6px';
+    }
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = this.css;
@@ -547,9 +618,17 @@ export class DomController {
   findAuthor(uid: string) {
     return [...this.authors.values()].find((a) => a.restId === uid);
   }
-  update(config: FilterConfig, snapshot: CrowdBlockSnapshot) {
+  update(
+    config: FilterConfig,
+    snapshot: CrowdBlockSnapshot,
+    handleHistory?: Record<string, HandleHistoryRecord>,
+    protectedAnchors?: Record<string, ProtectedAnchor>
+  ) {
     this.config = config;
     this.snapshot = snapshot;
+    if (handleHistory !== undefined) this.handleHistory = handleHistory;
+    if (protectedAnchors !== undefined)
+      this.protectedAnchors = protectedAnchors;
     if (this.earlyWindowTweets.length > 0) {
       const buffered = this.earlyWindowTweets;
       this.earlyWindowTweets = [];
@@ -583,6 +662,7 @@ export class DomController {
       if (obsolete) {
         this.restore(obsolete);
         this.remove(obsolete.quick);
+        this.remove(obsolete.badge);
         this.articles.delete(article);
       }
       return;
@@ -592,6 +672,7 @@ export class DomController {
     if (record && (record.tweetId !== id || !record.cell.isConnected)) {
       this.restore(record);
       this.remove(record.quick);
+      this.remove(record.badge);
       this.articles.delete(article);
       record = undefined;
     }
@@ -713,6 +794,66 @@ export class DomController {
         hasGrokGap: quickAnchor.hasGrokGap,
       };
     }
+
+    // Progressive-disclosure inline X-Ray micro-pills next to [data-testid="User-Name"]
+    const userNameContainer = article.querySelector<HTMLElement>(
+      '[data-testid="User-Name"]'
+    );
+    const hasAuthorId = Boolean(
+      author &&
+        typeof author.restId === 'string' &&
+        NUMERIC_UID_RE.test(author.restId)
+    );
+    const effectiveNote =
+      hasAuthorId && this.config
+        ? resolveEffectiveAccountNote(this.config, author!.restId)
+        : undefined;
+    const xray =
+      hasAuthorId && this.config?.enabled
+        ? this.computeXRay(author!)
+        : undefined;
+    const showHighSignalXRay =
+      this.config?.showInlineXRayPills !== false &&
+      Boolean(
+        xray &&
+          (xray.previousHandles.length > 0 ||
+            Boolean(xray.impersonatedTarget) ||
+            (tweet?.scene === 'reply' &&
+              author!.accountAgeDays > 0 &&
+              author!.accountAgeDays < INLINE_NEWBIE_MAX_AGE_DAYS))
+      );
+    const shouldMountBadge = Boolean(
+      this.config?.enabled &&
+        !decision?.blocked &&
+        userNameContainer &&
+        hasAuthorId &&
+        (effectiveNote || showHighSignalXRay)
+    );
+    if (!shouldMountBadge || !userNameContainer || !author) {
+      if (record.badge) {
+        this.remove(record.badge);
+        record.badge = undefined;
+      }
+    } else {
+      const existingBadgeHost = record.badge
+        ? ((record.badge.container.getRootNode() as ShadowRoot)
+            .host as HTMLElement)
+        : undefined;
+      if (
+        !record.badge ||
+        !existingBadgeHost?.isConnected ||
+        existingBadgeHost.parentElement !== userNameContainer
+      ) {
+        this.remove(record.badge);
+        record.badge = this.create('badge', userNameContainer);
+      }
+      record.badge = {
+        ...record.badge,
+        author,
+        tweet,
+        xray,
+      };
+    }
   }
   private globals() {
     const nav = document.querySelector<HTMLElement>(
@@ -805,7 +946,9 @@ export class DomController {
             author,
             this.config,
             this.snapshot,
-            this.viewerUid
+            this.viewerUid,
+            undefined,
+            Object.values(this.protectedAnchors)
           )
         : undefined;
     const badges = profileEval?.riskBadges ?? [];
@@ -831,9 +974,55 @@ export class DomController {
       this.profile = {
         ...this.profile,
         author,
+        xray: this.computeXRay(author),
         badges,
         hasCrowdBadge,
         isSelf: Boolean(this.viewerUid && author.restId === this.viewerUid),
+      };
+    }
+
+    // Native X HoverCard bottom X-Ray Dock (#layers [data-testid="HoverCard"])
+    const hoverCardEl = document.querySelector<HTMLElement>(
+      '[data-testid="HoverCard"]'
+    );
+    let hoverAuthor: ExtractedAuthor | undefined;
+    if (hoverCardEl && this.config?.enabled) {
+      const links = hoverCardEl.querySelectorAll<HTMLAnchorElement>('a[href]');
+      for (const a of links) {
+        const href = a.getAttribute('href') ?? '';
+        const m = href.match(/^\/([a-zA-Z0-9_]{1,15})\/?$/);
+        if (!m) continue;
+        const candidateHandle = m[1]!.toLowerCase();
+        if (RESERVED_X_PATHS.has(candidateHandle)) continue;
+        hoverAuthor = this.authors.get(candidateHandle);
+        break;
+      }
+    }
+    if (!hoverCardEl || !hoverAuthor || !this.config?.enabled) {
+      if (this.hovercard) {
+        this.remove(this.hovercard);
+        this.hovercard = undefined;
+      }
+    } else {
+      const existingHoverHost = this.hovercard
+        ? ((this.hovercard.container.getRootNode() as ShadowRoot)
+            .host as HTMLElement)
+        : undefined;
+      if (
+        !this.hovercard ||
+        !existingHoverHost?.isConnected ||
+        existingHoverHost.parentElement !== hoverCardEl
+      ) {
+        this.remove(this.hovercard);
+        this.hovercard = this.create('hovercard', hoverCardEl);
+      }
+      this.hovercard = {
+        ...this.hovercard,
+        author: hoverAuthor,
+        xray: this.computeXRay(hoverAuthor),
+        isSelf: Boolean(
+          this.viewerUid && hoverAuthor.restId === this.viewerUid
+        ),
       };
     }
   }
@@ -890,6 +1079,7 @@ export class DomController {
       if (!article.isConnected) {
         this.restore(record);
         this.remove(record.quick);
+        this.remove(record.badge);
         this.articles.delete(article);
       }
     document
@@ -919,12 +1109,25 @@ export class DomController {
       ) {
         return;
       }
+      let hasExternalMutation = false;
       for (const mutation of records) {
         const root =
           mutation.target instanceof HTMLElement
             ? mutation.target
             : mutation.target.parentElement;
         if (!root || root.closest('[data-kxc-ui]')) continue;
+        const nonKxcAdded =
+          mutation.addedNodes.length === 0 ||
+          Array.from(mutation.addedNodes).some(
+            (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
+          );
+        const nonKxcRemoved =
+          mutation.removedNodes.length === 0 ||
+          Array.from(mutation.removedNodes).some(
+            (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
+          );
+        if (!nonKxcAdded && !nonKxcRemoved) continue;
+        hasExternalMutation = true;
         const article = root.closest<HTMLElement>(
           'article[data-testid="tweet"]'
         );
@@ -938,7 +1141,7 @@ export class DomController {
               .forEach((a) => this.dirty.add(a));
           }
       }
-      if (!this.frame)
+      if (hasExternalMutation && !this.frame)
         this.frame = requestAnimationFrame(() => {
           this.frame = 0;
           if (
@@ -955,6 +1158,7 @@ export class DomController {
               if (!article.isConnected) {
                 this.restore(record);
                 this.remove(record.quick);
+                this.remove(record.badge);
                 this.articles.delete(article);
               }
             this.dirty.forEach((article) => {
@@ -986,9 +1190,11 @@ export class DomController {
     for (const record of this.articles.values()) {
       this.restore(record);
       this.remove(record.quick);
+      this.remove(record.badge);
     }
     this.remove(this.nav);
     this.remove(this.profile);
+    this.remove(this.hovercard);
     this.style.remove();
     document.documentElement.removeAttribute('data-kxc-x-dark');
     this.earlyWindowTweets = [];

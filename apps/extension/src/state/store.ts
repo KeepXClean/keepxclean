@@ -17,9 +17,14 @@ import {
   type AppState,
   type Command,
 } from '../services/model';
+import {
+  normalizeHandleHistory,
+  normalizeProtectedAnchors,
+} from '../background/repository';
 import { normalizeParseHealth } from '../services/parse-health';
 import {
   validateAccount,
+  validateAccountNote,
   validateConfig,
   validateDomainRule,
   validateInstalledPack,
@@ -46,6 +51,8 @@ const RELEVANT_STORAGE_KEYS = [
   STORAGE_KEYS.CONFIG,
   STORAGE_KEYS.CROWD_SNAPSHOT,
   STORAGE_KEYS.INTERCEPTION_LOGS,
+  STORAGE_KEYS.HANDLE_HISTORY,
+  STORAGE_KEYS.PROTECTED_ANCHORS,
   UI_KEYS.stats,
   UI_KEYS.sync,
   UI_KEYS.cloudSync,
@@ -62,6 +69,7 @@ function getExpectedStorageKeys(action: Command): readonly string[] | null {
     case 'tabs.reloadX':
     case 'options.open':
     case 'viewer.set':
+    case 'verdict.submit':
       return [];
     case 'config.patch':
     case 'config.preset':
@@ -76,12 +84,22 @@ function getExpectedStorageKeys(action: Command): readonly string[] | null {
     case 'cloudKeyword.customize':
     case 'cloudLangGroup.toggle':
     case 'target.disable':
+    case 'target.addExclude':
+    case 'target.removeExclude':
     case 'pack.install':
     case 'pack.toggle':
     case 'pack.uninstall':
     case 'account.save':
     case 'account.delete':
+    case 'note.save':
+    case 'note.delete':
+    case 'note.importPackTags':
       return [STORAGE_KEYS.CONFIG];
+    case 'anchor.save':
+    case 'anchor.delete':
+      return [STORAGE_KEYS.PROTECTED_ANCHORS];
+    case 'xray.observe':
+      return null;
     case 'block.start':
     case 'block.undo':
     case 'block.reason':
@@ -127,6 +145,7 @@ function isActionReflectedInState(
       case 'tabs.reloadX':
       case 'options.open':
       case 'viewer.set':
+      case 'verdict.submit':
         return true;
       case 'config.patch': {
         for (const [k, v] of Object.entries(action.patch)) {
@@ -229,6 +248,7 @@ function isActionReflectedInState(
         expectedReset.exemptFollowing = defaults.exemptFollowing;
         expectedReset.exemptFollowers = defaults.exemptFollowers;
         expectedReset.profileSceneBadgeOnly = defaults.profileSceneBadgeOnly;
+        expectedReset.showInlineXRayPills = defaults.showInlineXRayPills;
         expectedReset.sceneModes = structuredClone(defaults.sceneModes);
         expectedReset.rules.keywords.enabled = defaults.rules.keywords.enabled;
         expectedReset.rules.languageFilter = structuredClone(
@@ -333,7 +353,8 @@ function isActionReflectedInState(
           Boolean(
             payload.keywords?.some((k) => k.id === id) ||
               payload.domains?.some((d) => d.id === id) ||
-              payload.blockedUids?.some((u) => u.uid === id)
+              payload.blockedUids?.some((u) => u.uid === id) ||
+              payload.accountTags?.some((t) => t.uid === id)
           )
         );
         if (!validDisabled) return false;
@@ -343,6 +364,10 @@ function isActionReflectedInState(
           installedAt: installed.installedAt,
           ...(installed.disabledItemIds && installed.disabledItemIds.length > 0
             ? { disabledItemIds: installed.disabledItemIds }
+            : {}),
+          ...(installed.keywordExcludeWords &&
+          Object.keys(installed.keywordExcludeWords).length > 0
+            ? { keywordExcludeWords: installed.keywordExcludeWords }
             : {}),
         });
         return digest(installed) === digest(expectedInstalled);
@@ -379,6 +404,38 @@ function isActionReflectedInState(
             : state.config.localBlocklistUids;
         return !Object.prototype.hasOwnProperty.call(targetMap, action.uid);
       }
+      case 'note.save': {
+        const normalized = validateAccountNote(action.note);
+        const found = state.config.accountNotes?.[normalized.uid];
+        return (
+          found !== undefined &&
+          found.label === normalized.label &&
+          found.color === normalized.color &&
+          found.updatedAt === normalized.updatedAt
+        );
+      }
+      case 'note.delete':
+        return (
+          !state.config.accountNotes ||
+          !Object.prototype.hasOwnProperty.call(
+            state.config.accountNotes,
+            action.uid
+          )
+        );
+      case 'note.importPackTags':
+        return true;
+      case 'anchor.save':
+        return Boolean(state.protectedAnchors?.[action.anchor.uid]);
+      case 'anchor.delete':
+        return (
+          !state.protectedAnchors ||
+          !Object.prototype.hasOwnProperty.call(
+            state.protectedAnchors,
+            action.uid
+          )
+        );
+      case 'xray.observe':
+        return true;
       case 'block.start':
         return (
           Object.prototype.hasOwnProperty.call(
@@ -525,6 +582,8 @@ const keySeq = {
   logs: 0,
   operations: 0,
   imports: 0,
+  handleHistory: 0,
+  protectedAnchors: 0,
 };
 const inFlightTickets = new Set<MutationTicket>();
 
@@ -536,6 +595,10 @@ function getKeySeqForStorageKey(storageKey: string): number {
       return keySeq.snapshot;
     case STORAGE_KEYS.INTERCEPTION_LOGS:
       return keySeq.logs;
+    case STORAGE_KEYS.HANDLE_HISTORY:
+      return keySeq.handleHistory;
+    case STORAGE_KEYS.PROTECTED_ANCHORS:
+      return keySeq.protectedAnchors;
     case UI_KEYS.stats:
       return keySeq.stats;
     case UI_KEYS.sync:
@@ -571,6 +634,12 @@ function mergeFreshWithNewerKeySeq(
       ? { operations: current.data.operations }
       : {}),
     ...(keySeq.imports > minSeq ? { imports: current.data.imports } : {}),
+    ...(keySeq.handleHistory > minSeq
+      ? { handleHistory: current.data.handleHistory }
+      : {}),
+    ...(keySeq.protectedAnchors > minSeq
+      ? { protectedAnchors: current.data.protectedAnchors }
+      : {}),
   };
 }
 
@@ -731,11 +800,22 @@ function onStorage(
       data.operations = changes[UI_KEYS.operations].newValue ?? [];
     if (changes[UI_KEYS.imports])
       data.imports = changes[UI_KEYS.imports].newValue ?? [];
+    if (changes[STORAGE_KEYS.HANDLE_HISTORY])
+      data.handleHistory = normalizeHandleHistory(
+        changes[STORAGE_KEYS.HANDLE_HISTORY].newValue
+      );
+    if (changes[STORAGE_KEYS.PROTECTED_ANCHORS])
+      data.protectedAnchors = normalizeProtectedAnchors(
+        changes[STORAGE_KEYS.PROTECTED_ANCHORS].newValue
+      );
 
     const storageSeq = ++nextStateSeq;
     if (changes[STORAGE_KEYS.CONFIG]) keySeq.config = storageSeq;
     if (changes[STORAGE_KEYS.CROWD_SNAPSHOT]) keySeq.snapshot = storageSeq;
     if (changes[STORAGE_KEYS.INTERCEPTION_LOGS]) keySeq.logs = storageSeq;
+    if (changes[STORAGE_KEYS.HANDLE_HISTORY]) keySeq.handleHistory = storageSeq;
+    if (changes[STORAGE_KEYS.PROTECTED_ANCHORS])
+      keySeq.protectedAnchors = storageSeq;
     if (changes[UI_KEYS.stats]) keySeq.stats = storageSeq;
     if (changes[UI_KEYS.sync]) keySeq.sync = storageSeq;
     if (changes[UI_KEYS.cloudSync]) keySeq.cloudSync = storageSeq;

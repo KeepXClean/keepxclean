@@ -11,8 +11,8 @@ Spam-Antworten, kopierte Antwort-Duplikate im selben Thread, falsche Profile und
 • Weniger Störungen. Mehr Kontext.
 Unerwünschte Beiträge einklappen, den Grund prüfen, direkt zur passenden Regel springen oder einen Treffer per Klick deaktivieren sowie Regel-Statistiken lokal als PNG-Bericht exportieren.
 
-• Behalte die Menschen, denen du vertraust.
-Sperr- und Freigabelisten mit dauerhaften Konto-IDs verwalten und vorhandene X-Sperrlisten direkt über die Schnellstart-Karte oder die Konten-Seite importieren.
+• Vertraue den Richtigen – mit X-Ray-Kontext und privaten Notizen.
+Prüfe Kontoalter, Listenanzahl, Parodie-Hinweise und lokale @Handle-Wechsel direkt in der HoverCard, erkenne Nachahmer über alle Ansichten hinweg, vergib private 2-Sekunden-Tags und importiere deine X-Sperr- oder Stummschaltliste per dauerhafter ID.
 
 • Lokal filtern. Bewusst entscheiden.
 10 Sprachen, helle oder dunkle Designs und lokaler Parse-Gesundheitscheck. Optionale Geräte-Synchronisierung (chrome.storage.sync), X-Sperrsynchronisierung und Community-Meldungen sind standardmäßig ausgeschaltet.
@@ -21,7 +21,7 @@ LOKALE VERARBEITUNG UND DATENSCHUTZ
 
 KeepXClean fordert keine Passwörter oder Direktnachrichten an. X-Cookies werden lokal zur Kontoerkennung und für vom Nutzer ausgelöste X-Aktionen gelesen. Sitzungscookies und Autorisierungswerte werden nur gegenüber X verwendet und nie an KeepXClean-Server gesendet. Optionale Community-Meldungen sind in der Datenschutzerklärung beschrieben.
 
-Optionale Meldungen enthalten öffentliche Daten des gemeldeten Kontos, den Grund sowie eine SHA-256-Kennung und das Kontoalter des Meldenden. X-Sitzungscookies und Autorisierungswerte werden nicht an KeepXClean gesendet. Optionale Synchronisierung über chrome.storage.sync (standardmäßig aus) gleicht nur Filterregeln und Einstellungen ab, während lokale Sperrlisten, Whitelists und Protokolle auf dem Gerät bleiben; der Gesundheitscheck läuft rein lokal ohne Telemetrie.
+Optionale Meldungen enthalten öffentliche Daten des gemeldeten Kontos, den Grund sowie eine SHA-256-Kennung und das Kontoalter des Meldenden. X-Sitzungscookies und Autorisierungswerte werden nicht an KeepXClean gesendet. Optionale Synchronisierung über chrome.storage.sync (standardmäßig aus) gleicht nur Filterregeln, Einstellungen und private Kontonotizen ab, während lokale Sperrlisten, Whitelists und Protokolle auf dem Gerät bleiben; der Gesundheitscheck läuft rein lokal ohne Telemetrie.
 
 KeepXClean ist ein unabhängiges Projekt und steht in keiner Verbindung zu X Corp. Es wird nicht von X Corp. empfohlen oder hergestellt.
 

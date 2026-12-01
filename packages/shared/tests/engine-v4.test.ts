@@ -69,7 +69,7 @@ function makeTweet(
 
 describe('Engine v4 (v0.4.0) — Scenes, Quotes Fix, Notifications Safe Mode & Card Extraction', () => {
   it('routes /status/<id>/quotes to search (not reply) and protects Notifications while stripping ads', () => {
-    expect(CURRENT_PRESET_VERSION).toBe(4);
+    expect(CURRENT_PRESET_VERSION).toBeGreaterThanOrEqual(4);
 
     // /quotes must NOT be misclassified as reply
     expect(

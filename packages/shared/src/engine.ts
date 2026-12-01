@@ -13,6 +13,7 @@ import {
   MIN_DUPLICATE_REPLY_WEIGHTED_LENGTH,
   OFFICIAL_GROK_SCREEN_NAME,
   OFFICIAL_GROK_UID,
+  SUBSTANTIVE_ALT_TEXT_MIN_WEIGHT,
   SUSPECTED_FP_MIN_FOLLOWERS,
 } from './constants';
 import {
@@ -31,6 +32,7 @@ import {
   resolveEnabledCloudLangGroups,
 } from './presets';
 import {
+  OBJECTIVE_BLOCK_REASON_TAGS,
   type AccountListEntry,
   type BlockReasonTag,
   type CloudKeywordLangGroup,
@@ -44,12 +46,14 @@ import {
   type ExtractedTweet,
   type FilterConfig,
   type FocalTweetAuthor,
+  type ImpersonatedTargetInfo,
   type InterceptionDecision,
   type InterceptionLogEntry,
   type InterceptionMode,
   type KeywordMatchScope,
   type KeywordRuleItem,
   type MatchedTarget,
+  type ProtectedAnchor,
   type RuleEvidence,
   type SceneModeKey,
   type SceneModeOverride,
@@ -57,6 +61,10 @@ import {
   type SuspectedFalsePositiveSignal,
   type TriggeredRuleId,
 } from './types';
+import {
+  detectGlobalImpersonation,
+  normalizeAntiEvasionText,
+} from './xray';
 
 const MAX_REGEX_CACHE_ENTRIES = 2000;
 const MAX_DOMAIN_CACHE_ENTRIES = 2000;
@@ -1756,10 +1764,15 @@ class TweetMatchContext {
           : [];
         const baseText = this.isPureRtText ? '' : (tweet.text ?? '');
         const cardText = this.isPureRtText ? '' : (tweet.cardText ?? '');
-        const text = cardText
+        const altText = this.isPureRtText ? '' : (tweet.mediaAltText ?? '');
+        const extraMeta =
+          cardText && altText
+            ? `${cardText}\n${altText}`
+            : cardText || altText;
+        const rawCombinedText = extraMeta
           ? baseText
-            ? `${baseText}\n${cardText}`
-            : cardText
+            ? `${baseText}\n${extraMeta}`
+            : extraMeta
           : baseText;
         const primaryUrls = this.getPrimaryUrls();
         const urlStr =
@@ -1770,10 +1783,12 @@ class TweetMatchContext {
           slot: 'primary',
           author,
           targets: {
-            text,
-            bio: author.bio ?? '',
-            name: `${author.name ?? ''} @${author.screenName ?? ''}`,
-            url: urlStr,
+            text: normalizeAntiEvasionText(rawCombinedText),
+            bio: normalizeAntiEvasionText(author.bio ?? ''),
+            name: normalizeAntiEvasionText(
+              `${author.name ?? ''} @${author.screenName ?? ''}`
+            ),
+            url: normalizeAntiEvasionText(urlStr),
           },
         };
       }
@@ -1807,10 +1822,10 @@ class TweetMatchContext {
             slot: 'rt',
             author: rt,
             targets: {
-              text: rtText,
-              bio: rt.bio ?? '',
-              name: nameTarget,
-              url: urlStr,
+              text: normalizeAntiEvasionText(rtText),
+              bio: normalizeAntiEvasionText(rt.bio ?? ''),
+              name: normalizeAntiEvasionText(nameTarget),
+              url: normalizeAntiEvasionText(urlStr),
             },
           };
         }
@@ -1844,10 +1859,10 @@ class TweetMatchContext {
           slot: 'qt',
           author: qt,
           targets: {
-            text: qtText,
-            bio: qt.bio ?? '',
-            name: nameTarget,
-            url: urlStr,
+            text: normalizeAntiEvasionText(qtText),
+            bio: normalizeAntiEvasionText(qt.bio ?? ''),
+            name: normalizeAntiEvasionText(nameTarget),
+            url: normalizeAntiEvasionText(urlStr),
           },
         };
       }
@@ -2761,17 +2776,20 @@ export function evaluateAuthorProfile(
   config: FilterConfig,
   crowdSnapshot?: CrowdBlockSnapshot | null,
   viewerUid?: string,
-  nowMs?: number
+  nowMs?: number,
+  protectedAnchors?: readonly ProtectedAnchor[]
 ): {
   riskBadges: string[];
   primaryReason?: string;
   primaryRuleId?: TriggeredRuleId;
   hasCrowdBadge?: boolean;
+  impersonatedTarget?: ImpersonatedTargetInfo;
 } {
   const riskBadges: string[] = [];
   let primaryReason: string | undefined;
   let primaryRuleId: TriggeredRuleId | undefined;
   let hasCrowdBadge = false;
+  let impersonatedTarget: ImpersonatedTargetInfo | undefined;
 
   const resolvedViewerUid =
     typeof viewerUid === 'string' && viewerUid.length > 0
@@ -2843,6 +2861,7 @@ export function evaluateAuthorProfile(
   // 3. High-frequency daily posting (official @grok & institutional Business/Government accounts exempted)
   const grokProtected = isProtectedOfficialGrok(author, config);
   const institutionalVerified = isInstitutionalVerifiedAuthor(author);
+
   if (
     !grokProtected &&
     !institutionalVerified &&
@@ -2855,6 +2874,28 @@ export function evaluateAuthorProfile(
       'high_frequency_daily',
       msg.highFreqDailyBadge(Math.round(author.dailyTweetRate))
     );
+  }
+
+  if (
+    !grokProtected &&
+    !institutionalVerified &&
+    config.rules.replySpam.enabled &&
+    config.rules.replySpam.detectImpersonation
+  ) {
+    impersonatedTarget = detectGlobalImpersonation(author, {
+      protectedAnchors,
+      crowdSnapshot,
+      minCrowdBlockCount: config.rules.crowdBlock.minBlockCount,
+      crowdEnabled: config.rules.crowdBlock.enabled,
+      viewerUid: resolvedViewerUid,
+      whitelistUids: config.whitelistUids,
+    });
+    if (impersonatedTarget) {
+      recordRisk(
+        'impersonation',
+        msg.impersonationReason(impersonatedTarget.screenName)
+      );
+    }
   }
 
   // 4. Account quality risks
@@ -2885,7 +2926,13 @@ export function evaluateAuthorProfile(
     );
   }
 
-  return { riskBadges, primaryReason, primaryRuleId, hasCrowdBadge };
+  return {
+    riskBadges,
+    primaryReason,
+    primaryRuleId,
+    hasCrowdBadge,
+    ...(impersonatedTarget ? { impersonatedTarget } : {}),
+  };
 }
 
 function resolveSceneModeKey(tweet: ExtractedTweet): SceneModeKey | undefined {
@@ -3201,13 +3248,21 @@ function evaluateTweetCore(
 
   const profileEval = isFollowedAuthor
     ? { riskBadges: [] as string[] }
-    : evaluateAuthorProfile(author, config, crowdSnapshot, viewerUid, nowMs);
+    : evaluateAuthorProfile(
+        author,
+        config,
+        crowdSnapshot,
+        viewerUid,
+        nowMs,
+        options?.protectedAnchors
+      );
   const riskBadges = [...profileEval.riskBadges];
 
   let triggeredRuleId: TriggeredRuleId | undefined;
   let reasonText: string | undefined;
   let evidence: RuleEvidence[] = [];
   let matchedTarget: MatchedTarget | undefined;
+  let triggeredImpersonatedTarget: ImpersonatedTargetInfo | undefined;
   let triggeredHitContext:
     | { slot: AuthorSlot; author: ExtractedAuthor }
     | undefined;
@@ -3886,6 +3941,113 @@ function evaluateTweetCore(
     }
   }
 
+  // Rule D-Imp: Global Full-Scene Impersonation Radar (covers Timeline, Search, Quotes, Replies & Profile)
+  if (
+    !triggeredRuleId &&
+    config.rules.replySpam.enabled &&
+    config.rules.replySpam.detectImpersonation &&
+    hasAutoTargets
+  ) {
+    const onParodyExempted = exemptionSink
+      ? () => {
+          exemptionSink.add('parody_declared');
+        }
+      : undefined;
+
+    if (!isFollowedAuthor && !isFocalThreadAuthor && !grokProtected) {
+      const impHit = detectGlobalImpersonation(author, {
+        focalAuthor: tweet.focalAuthor,
+        protectedAnchors: options?.protectedAnchors,
+        crowdSnapshot,
+        minCrowdBlockCount: config.rules.crowdBlock.minBlockCount,
+        crowdEnabled: config.rules.crowdBlock.enabled,
+        tweetAndUrlText: `${tweet.text ?? ''} ${tweetUrls.join(' ')}`,
+        isReplyContext,
+        viewerUid,
+        whitelistUids: config.whitelistUids,
+        onParodyExempted,
+      });
+      if (impHit) {
+        triggeredImpersonatedTarget = impHit;
+        trigger(
+          'impersonation',
+          msg.impersonationReason(impHit.screenName),
+          [
+            {
+              label: msg.evidence.focalAuthor,
+              value: impHit.name
+                ? `${impHit.name} (@${impHit.screenName})`
+                : `@${impHit.screenName}`,
+            },
+            { label: msg.evidence.authorFollowers, value: author.followersCount },
+          ],
+          { kind: 'rule', id: 'replySpam' }
+        );
+      }
+    }
+
+    if (!triggeredRuleId && secondaryCandidates.length > 0) {
+      for (const secCand of secondaryCandidates) {
+        const sec = secCand.author;
+        if (isProtectedOfficialGrok(sec, config)) continue;
+        const secText =
+          secCand.slot === 'rt'
+            ? matchCtx.getEffectiveRtText()
+            : (tweet.quotedText ?? '');
+        const secImp = detectGlobalImpersonation(sec, {
+          protectedAnchors: options?.protectedAnchors,
+          crowdSnapshot,
+          minCrowdBlockCount: config.rules.crowdBlock.minBlockCount,
+          crowdEnabled: config.rules.crowdBlock.enabled,
+          tweetAndUrlText: secText,
+          isReplyContext: false,
+          viewerUid,
+          whitelistUids: config.whitelistUids,
+        });
+        if (secImp) {
+          triggeredImpersonatedTarget = secImp;
+          trigger(
+            'impersonation',
+            msg.impersonationReason(secImp.screenName),
+            [
+              {
+                key: 'hit_uid',
+                label: msg.evidence.matchedUid,
+                value: sec.restId,
+              },
+              {
+                label: msg.evidence.focalAuthor,
+                value: secImp.name
+                  ? `${secImp.name} (@${secImp.screenName})`
+                  : `@${secImp.screenName}`,
+              },
+              { label: msg.evidence.authorFollowers, value: sec.followersCount },
+            ],
+            { kind: 'rule', id: 'replySpam' },
+            secCand
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  const hasSubstantiveSafeAltText = (() => {
+    const rawAlt = tweet.mediaAltText;
+    if (!rawAlt || !rawAlt.trim()) return false;
+    const normAlt = normalizeAntiEvasionText(rawAlt);
+    if (
+      HIGH_RISK_BIO_LINK_RE.test(normAlt) ||
+      IMPERSONATOR_LURE_RE.test(normAlt)
+    ) {
+      return false;
+    }
+    return (
+      computeWeightedTextLength(stripMentionsAndUrls(normAlt)) >=
+      SUBSTANTIVE_ALT_TEXT_MIN_WEIGHT
+    );
+  })();
+
   // Rule D: Behavior-based Reply Spam & Impersonator Detection
   if (
     !triggeredRuleId &&
@@ -3967,27 +4129,7 @@ function evaluateTweetCore(
       return cachedIsLowEffort;
     };
 
-    if (
-      r.detectImpersonation &&
-      tweet.focalAuthor &&
-      isLikelyImpersonator(
-        author,
-        tweet.focalAuthor,
-        `${tweet.text ?? ''} ${tweetUrls.join(' ')}`
-      )
-    ) {
-      trigger(
-        'impersonation',
-        msg.impersonationReason(tweet.focalAuthor.screenName),
-        [
-          {
-            label: msg.evidence.focalAuthor,
-            value: `${tweet.focalAuthor.name} (@${tweet.focalAuthor.screenName})`,
-          },
-          { label: msg.evidence.authorFollowers, value: author.followersCount },
-        ]
-      );
-    } else if (r.blockBioLinkSpam && author.followersCount < r.bioLinkMaxFollowers) {
+    if (r.blockBioLinkSpam && author.followersCount < r.bioLinkMaxFollowers) {
       if (hasHighRiskBioLink) {
         trigger('reply_spam', msg.replyBioLinkReason, [
           { label: msg.evidence.followers, value: author.followersCount },
@@ -4022,7 +4164,11 @@ function evaluateTweetCore(
       tweetUrls.length === 0 &&
       author.followersCount < 2000
     ) {
-      trigger('reply_spam', msg.replyPureMediaReason);
+      if (hasSubstantiveSafeAltText) {
+        exemptionSink?.add('alt_text_substantive');
+      } else {
+        trigger('reply_spam', msg.replyPureMediaReason);
+      }
     }
 
     if (
@@ -4119,13 +4265,17 @@ function evaluateTweetCore(
           Boolean(tweet.hasMedia) &&
           tweetUrls.length === 0
         ) {
-          trigger('reply_spam', msg.replyBlueMediaReason, [
-            { label: msg.evidence.followers, value: author.followersCount },
-            {
-              label: msg.evidence.blueFollowersThreshold,
-              value: blueMaxFollowers,
-            },
-          ]);
+          if (hasSubstantiveSafeAltText) {
+            exemptionSink?.add('alt_text_substantive');
+          } else {
+            trigger('reply_spam', msg.replyBlueMediaReason, [
+              { label: msg.evidence.followers, value: author.followersCount },
+              {
+                label: msg.evidence.blueFollowersThreshold,
+                value: blueMaxFollowers,
+              },
+            ]);
+          }
         } else if (cleanedReply.length > 0 || tweetUrls.length > 0) {
           const startIdx = getFirstNonDecorIdx();
           const blueBoundedLen =
@@ -4309,6 +4459,9 @@ function evaluateTweetCore(
       riskBadges,
       evidence,
       matchedTarget,
+      ...(triggeredImpersonatedTarget
+        ? { impersonatedTarget: triggeredImpersonatedTarget }
+        : {}),
     };
   }
 
@@ -4363,6 +4516,9 @@ function evaluateTweetCore(
     riskBadges,
     evidence,
     matchedTarget,
+    ...(triggeredImpersonatedTarget
+      ? { impersonatedTarget: triggeredImpersonatedTarget }
+      : {}),
     ...(suspectedSignals.length > 0
       ? {
           suspectedFalsePositive: true,
@@ -4539,6 +4695,7 @@ export function evaluateDryRun(
   const friendsCount = input?.friendsCount ?? baseAuthor.friendsCount ?? 150;
   const followedBy = input?.followedBy ?? baseAuthor.followedBy;
   const verifiedType = input?.verifiedType ?? baseAuthor.verifiedType;
+  const parodyLabel = input?.parodyLabel ?? baseAuthor.parodyLabel;
 
   const author: ExtractedAuthor = {
     restId: authorRestId,
@@ -4559,16 +4716,27 @@ export function evaluateDryRun(
       baseAuthor.followRatio ?? friendsCount / Math.max(1, followersCount),
     mediaCount: baseAuthor.mediaCount ?? 0,
     favouritesCount: baseAuthor.favouritesCount ?? 0,
+    ...(baseAuthor.listedCount !== undefined
+      ? { listedCount: baseAuthor.listedCount }
+      : {}),
     isBlueVerified: Boolean(
       input?.isBlueVerified ?? baseAuthor.isBlueVerified ?? false
     ),
     following: Boolean(input?.following ?? baseAuthor.following ?? false),
     ...(followedBy !== undefined ? { followedBy: Boolean(followedBy) } : {}),
     ...(verifiedType ? { verifiedType } : {}),
+    ...(baseAuthor.affiliatedLabel
+      ? { affiliatedLabel: baseAuthor.affiliatedLabel }
+      : {}),
+    ...(parodyLabel ? { parodyLabel } : {}),
+    ...(baseAuthor.professionalCategory
+      ? { professionalCategory: baseAuthor.professionalCategory }
+      : {}),
     defaultProfileImage: Boolean(
       input?.defaultProfileImage ?? baseAuthor.defaultProfileImage ?? false
     ),
     ...(baseAuthor.avatarUrl ? { avatarUrl: baseAuthor.avatarUrl } : {}),
+    ...(baseAuthor.avatarDhash ? { avatarDhash: baseAuthor.avatarDhash } : {}),
   };
 
   const viewerUid =
@@ -4681,6 +4849,7 @@ export function evaluateDryRun(
       : {}),
     text,
     ...(input?.cardText ? { cardText: input.cardText } : {}),
+    ...(input?.mediaAltText ? { mediaAltText: input.mediaAltText } : {}),
     ...(effectiveRetweetedText !== undefined
       ? { retweetedText: effectiveRetweetedText }
       : {}),
@@ -4726,6 +4895,9 @@ export function evaluateDryRun(
     {
       viewerUid,
       ...(input?.nowMs !== undefined ? { nowMs: input.nowMs } : {}),
+      ...(input?.protectedAnchors
+        ? { protectedAnchors: input.protectedAnchors }
+        : {}),
     },
     exemptionSet
   );
@@ -4745,13 +4917,9 @@ export function evaluateDryRun(
   };
 }
 
-const OBJECTIVE_CROWD_TAGS = new Set<BlockReasonTag>([
-  'spam',
-  'nsfw',
-  'scam',
-  'ad',
-  'bot',
-]);
+const OBJECTIVE_CROWD_TAGS = new Set<BlockReasonTag>(
+  OBJECTIVE_BLOCK_REASON_TAGS
+);
 
 function mapCategoryOrIdToObjectiveTag(
   packCategory?: string,
@@ -4765,12 +4933,18 @@ function mapCategoryOrIdToObjectiveTag(
   if (cat === 'nsfw' || idLower.includes('nsfw')) {
     return 'nsfw';
   }
+  if (cat === 'crypto') {
+    return 'crypto_shill';
+  }
+  if (idLower.includes('aislop') || idLower.includes('ai-reply')) {
+    return 'ai_slop';
+  }
   return 'spam';
 }
 
 /**
- * Dual-track objective tag inference for v0.4.0 crowd reporting:
- * - Returns an objective tag (`scam` / `nsfw` / `bot` / `spam` / `ad`) ONLY when an item was caught by an objective rule;
+ * Dual-track objective tag inference for v0.4.0/v0.5.0 crowd reporting:
+ * - Returns an objective tag (`impersonation` / `scam` / `nsfw` / `crypto_shill` / `ai_slop` / `bot` / `spam` / `ad`) ONLY when an item was caught by an objective rule;
  * - Returns `'other'` for un-intercepted posts, `local_blocklist`, and `language_filter` so subjective/language preferences never pollute `crowdBlock`.
  */
 export function inferObjectiveBlockTag(
@@ -4791,7 +4965,7 @@ export function inferObjectiveBlockTag(
     case 'language_filter':
       return 'other';
     case 'impersonation':
-      return 'scam';
+      return 'impersonation';
     case 'promoted_ad':
       return 'ad';
     case 'high_frequency_daily':

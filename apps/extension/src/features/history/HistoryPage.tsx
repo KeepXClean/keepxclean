@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Ban,
   ChevronRight,
+  FlaskConical,
   Image as ImageIcon,
   Trash2,
   UserRoundCheck,
@@ -14,7 +15,13 @@ import {
   type InterceptionLogEntry,
   type TriggeredRuleId,
 } from '@keepxclean/shared';
-import { formatCount, formatDateTime, useI18n } from '../../i18n';
+import { SANDBOX_REPLAY_STORAGE_KEY } from '../../content/ContentApp';
+import {
+  formatCount,
+  formatDateTime,
+  useI18n,
+  useXRayUiI18n,
+} from '../../i18n';
 import { defaultStats, rollStats } from '../../services/model';
 import { mutate, useApp } from '../../state/store';
 import {
@@ -71,9 +78,37 @@ function blocklistLog(log: InterceptionLogEntry, reason: string) {
   });
 }
 
+async function replayLogInSandbox(log: InterceptionLogEntry) {
+  try {
+    await chrome.storage.local.set({
+      [SANDBOX_REPLAY_STORAGE_KEY]: {
+        tweetId: log.tweetId,
+        authorUid: log.authorUid,
+        authorScreenName: log.authorScreenName || log.authorUid,
+        authorName: log.authorName,
+        text: log.tweetSnippet,
+        scene: log.scene,
+        followersCount: log.authorFollowers,
+        favoriteCount: log.favoriteCount,
+        dailyTweetRate: log.authorDailyRate,
+        authorBio: log.authorBio,
+        isBlueVerified: log.authorIsBlue,
+        isReply: log.isReply ?? log.scene === 'reply',
+        savedAt: Date.now(),
+      },
+    });
+  } catch {
+    // Ignore storage write error
+  }
+  const nextHash = `#/rules?action=replay&focus=${encodeURIComponent(log.tweetId)}`;
+  location.hash = nextHash;
+  window.dispatchEvent(new Event('hashchange'));
+}
+
 export function HistoryPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
   const {
     config,
     logs = [],
@@ -617,6 +652,17 @@ export function HistoryPage() {
                                 )}
                               </>
                             )}
+                            {log.ruleId !== 'promoted_ad' && (
+                              <Button
+                                variant="ghost icon sm"
+                                data-kxc-replay-log={log.tweetId}
+                                aria-label={xr.replaySandboxBtn}
+                                title={xr.replaySandboxBtn}
+                                onClick={() => void replayLogInSandbox(log)}
+                              >
+                                <FlaskConical size={14} />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost icon sm"
                               aria-label={m.history.viewDetailAria(log.tweetId)}
@@ -683,6 +729,17 @@ export function HistoryPage() {
                 </a>
               ) : (
                 <>
+                  <Button
+                    data-kxc-detail-replay="true"
+                    onClick={() => {
+                      const target = detail;
+                      setDetail(null);
+                      void replayLogInSandbox(target);
+                    }}
+                  >
+                    <FlaskConical size={14} />
+                    {xr.replaySandboxBtn}
+                  </Button>
                   {!Object.prototype.hasOwnProperty.call(
                     config.localBlocklistUids,
                     detail.authorUid

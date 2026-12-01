@@ -3,17 +3,32 @@ import {
   ArrowUpRight,
   Download,
   Plus,
+  Share2,
   Trash2,
   UserRoundCheck,
 } from 'lucide-react';
 import {
+  BUILTIN_PROTECTED_ANCHORS,
   createDefaultCrowdSnapshot,
   getBlockReasonLabels,
   type AccountListEntry,
+  type AccountNoteEntry,
   type BlockReasonTag,
   type TimedMutePreset,
 } from '@keepxclean/shared';
-import { formatCount, formatDateTime, useI18n } from '../../i18n';
+import {
+  formatCount,
+  formatDateTime,
+  useI18n,
+  useXRayUiI18n,
+} from '../../i18n';
+import {
+  AnchorEditorModal,
+  ExportNotesPackModal,
+  NotebookPanel,
+  NoteEditorModal,
+  ProtectedAnchorsPanel,
+} from './NotebookAndAnchors';
 import { command } from '../../services/client';
 import type { ResolvedAccount } from '../../services/model';
 import { mutate, useApp } from '../../state/store';
@@ -206,11 +221,13 @@ function AccountEditor({
 export function AccountsPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const xr = useXRayUiI18n();
   const {
     config,
     snapshot = createDefaultCrowdSnapshot(),
     imports = [],
     logs = [],
+    protectedAnchors = {},
   } = data!;
   const reasonLabels = getBlockReasonLabels(locale);
   const hashQuery = useHashQuery();
@@ -218,9 +235,16 @@ export function AccountsPage() {
   const focusParam = hashQuery.get('focus');
   const tabParam = hashQuery.get('tab');
 
-  const [tab, setTab] = useState<'black' | 'white' | 'community'>('black'),
+  const [tab, setTab] = useState<
+      'black' | 'white' | 'notes' | 'anchors' | 'community'
+    >('black'),
     [query, setQuery] = useState(''),
     [editor, setEditor] = useState(false),
+    [noteEditor, setNoteEditor] = useState<AccountNoteEntry | 'new' | null>(
+      null
+    ),
+    [exportNotesOpen, setExportNotesOpen] = useState(false),
+    [anchorEditorOpen, setAnchorEditorOpen] = useState(false),
     [wizard, setWizard] = useState<string | null>(null),
     [removing, setRemoving] = useState<AccountListEntry | null>(null),
     [whitelisting, setWhitelisting] = useState<AccountListEntry | null>(null),
@@ -230,6 +254,8 @@ export function AccountsPage() {
     if (
       tabParam === 'black' ||
       tabParam === 'white' ||
+      tabParam === 'notes' ||
+      tabParam === 'anchors' ||
       tabParam === 'community'
     ) {
       setTab(tabParam);
@@ -325,17 +351,54 @@ export function AccountsPage() {
   );
   const page = usePagination(filtered, tab + query);
 
+  const noteEntries = Object.values(config.accountNotes ?? {});
+  const totalProtectedAnchorCount = new Set([
+    ...BUILTIN_PROTECTED_ANCHORS.map((a) => a.uid),
+    ...Object.keys(protectedAnchors),
+  ]).size;
+
   return (
     <Page
       title={m.accounts.pageTitle}
       description={m.accounts.pageDesc}
       action={
-        <div className="row">
+        <div className="row wrap" style={{ gap: 8 }}>
           <Button onClick={() => setWizard('new')}>
             <Download size={15} />
             {m.accounts.importFromXBtn}
           </Button>
-          {tab !== 'community' && (
+          {tab === 'notes' && (
+            <>
+              {noteEntries.length > 0 && (
+                <Button
+                  data-kxc-export-notes-btn="true"
+                  onClick={() => setExportNotesOpen(true)}
+                >
+                  <Share2 size={15} />
+                  {xr.exportNotesPackBtn}
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                data-kxc-add-note-btn="true"
+                onClick={() => setNoteEditor('new')}
+              >
+                <Plus size={15} />
+                {xr.addNoteBtn}
+              </Button>
+            </>
+          )}
+          {tab === 'anchors' && (
+            <Button
+              variant="primary"
+              data-kxc-add-anchor-btn="true"
+              onClick={() => setAnchorEditorOpen(true)}
+            >
+              <Plus size={15} />
+              {xr.pinAnchorBtn}
+            </Button>
+          )}
+          {(tab === 'black' || tab === 'white') && (
             <Button variant="primary" onClick={() => setEditor(true)}>
               <Plus size={15} />
               {m.accounts.addAccountBtn}
@@ -361,6 +424,14 @@ export function AccountsPage() {
             ),
           },
           {
+            value: 'notes',
+            label: xr.tabNotes(noteEntries.length),
+          },
+          {
+            value: 'anchors',
+            label: xr.tabAnchors(totalProtectedAnchorCount),
+          },
+          {
             value: 'community',
             label: m.accounts.tabCommunity(objectiveCommunityEntries.length),
           },
@@ -375,6 +446,16 @@ export function AccountsPage() {
           {notice}
         </Banner>
       )}
+      {tab === 'notes' ? (
+        <NotebookPanel
+          query={query}
+          onQueryChange={setQuery}
+          onEditNote={(n) => setNoteEditor(n)}
+        />
+      ) : tab === 'anchors' ? (
+        <ProtectedAnchorsPanel query={query} onQueryChange={setQuery} />
+      ) : (
+        <>
       <Banner>
         {tab === 'white'
           ? m.accounts.bannerWhite
@@ -588,6 +669,8 @@ export function AccountsPage() {
           />
         )}
       </Panel>
+        </>
+      )}
       {imports.length > 0 && (
         <Panel title={m.accounts.recentImportsTitle}>
           <div className="stack-sm">
@@ -616,7 +699,7 @@ export function AccountsPage() {
           </div>
         </Panel>
       )}
-      {editor && tab !== 'community' && (
+      {editor && (tab === 'black' || tab === 'white') && (
         <AccountEditor
           list={tab}
           onClose={() => setEditor(false)}
@@ -627,6 +710,32 @@ export function AccountsPage() {
                 tab === 'white'
               )
             )
+          }
+        />
+      )}
+      {noteEditor && (
+        <NoteEditorModal
+          initial={noteEditor === 'new' ? undefined : noteEditor}
+          onClose={() => setNoteEditor(null)}
+          onSaved={(saved) =>
+            setNotice(xr.noteSavedToast(saved.screenName || saved.uid))
+          }
+        />
+      )}
+      {exportNotesOpen && (
+        <ExportNotesPackModal
+          notes={noteEntries}
+          onClose={() => setExportNotesOpen(false)}
+          onExported={(packName) =>
+            setNotice(m.keywords.packs.exportedNotice(packName))
+          }
+        />
+      )}
+      {anchorEditorOpen && (
+        <AnchorEditorModal
+          onClose={() => setAnchorEditorOpen(false)}
+          onSaved={(handle) =>
+            setNotice(m.accounts.addedNotice(`@${handle}`, true))
           }
         />
       )}

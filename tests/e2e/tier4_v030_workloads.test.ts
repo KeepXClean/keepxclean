@@ -912,7 +912,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
         const stateRes = await bg.sendCommand({ type: 'state.get' });
         expect(stateRes.ok).toBe(true);
         const cfg = (stateRes as any).data.config as Shared.FilterConfig;
-        expect(cfg.presetVersion).toBe(4);
+        expect(cfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
         expect(cfg.preset).toBe(preset);
         expect(cfg.rules.highFrequency.maxDailyTweets).toBe(
           preset === 'light' ? 200 : preset === 'standard' ? 150 : 80
@@ -932,7 +932,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
 
         await bg.sendCommand({ type: 'cloudSync.enable' });
         const { config: synced } = reconstructCloudSyncPayload(bg.chromeEnv.syncStore);
-        expect(synced.presetVersion).toBe(4);
+        expect(synced.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       } finally {
         await bg.cleanup();
       }
@@ -947,7 +947,7 @@ describe('Tier 4: KeepXClean v0.3.0 Realistic End-to-End User Workloads', () => 
       const cfg = bgCustom.chromeEnv.localStore[
         Shared.STORAGE_KEYS.CONFIG
       ] as Shared.FilterConfig;
-      expect(cfg.presetVersion).toBe(4);
+      expect(cfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       expect(cfg.preset).toBe('custom');
       expect(cfg.rules.highFrequency.maxDailyTweets).toBe(37);
       const customBackup = bgCustom.chromeEnv.localStore.kxc_pre_ui_config_backup as

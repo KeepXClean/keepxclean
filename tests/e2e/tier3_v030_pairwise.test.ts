@@ -1244,7 +1244,7 @@ describe('Tier 3: KeepXClean v0.3.0 Pairwise & 3-Way Cross-Feature Interactions'
     }
 
     const { config: syncedCfg } = reconstructCloudSyncPayload(exportedSyncStore);
-    expect(syncedCfg.presetVersion).toBe(4);
+    expect(syncedCfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
     expect(syncedCfg.exemptFollowers).toBe(false);
     expect(syncedCfg.sceneModes?.lists).toBe('collapse');
     expect(syncedCfg.rules?.keywords?.items?.[0]?.excludeWords).toEqual([

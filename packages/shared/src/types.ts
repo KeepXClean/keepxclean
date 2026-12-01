@@ -59,7 +59,141 @@ export type KeywordMatchScope = 'text' | 'bio' | 'name' | 'url';
 
 export type LanguageFilterMode = 'allow' | 'block';
 
-export type BlockReasonTag = 'spam' | 'nsfw' | 'scam' | 'ad' | 'bot' | 'other';
+export type BlockReasonTag =
+  | 'spam'
+  | 'nsfw'
+  | 'scam'
+  | 'ad'
+  | 'bot'
+  | 'impersonation'
+  | 'ai_slop'
+  | 'crypto_shill'
+  | 'other';
+
+export type ObjectiveBlockReasonTag = Exclude<BlockReasonTag, 'other'>;
+
+export const OBJECTIVE_BLOCK_REASON_TAGS: readonly ObjectiveBlockReasonTag[] = [
+  'spam',
+  'nsfw',
+  'scam',
+  'ad',
+  'bot',
+  'impersonation',
+  'ai_slop',
+  'crypto_shill',
+] as const;
+
+export type AccountNoteColor = 'emerald' | 'amber' | 'violet' | 'sky' | 'rose';
+
+export const ACCOUNT_NOTE_COLORS: readonly AccountNoteColor[] = [
+  'emerald',
+  'amber',
+  'violet',
+  'sky',
+  'rose',
+] as const;
+
+export type AccountNotePresetId =
+  | 'gem'
+  | 'clown'
+  | 'ai_matrix'
+  | 'marketing'
+  | 'watch'
+  | 'custom';
+
+export const ACCOUNT_NOTE_PRESET_IDS: readonly AccountNotePresetId[] = [
+  'gem',
+  'clown',
+  'ai_matrix',
+  'marketing',
+  'watch',
+  'custom',
+] as const;
+
+export interface AccountNoteEvidence {
+  tweetId: string;
+  authorScreenName: string;
+  snippet: string;
+  capturedAt: number;
+}
+
+export interface AccountNoteEntry {
+  uid: string;
+  screenName: string;
+  name?: string;
+  avatarUrl?: string;
+  presetId: AccountNotePresetId;
+  label: string;
+  color: AccountNoteColor;
+  memo?: string;
+  evidence?: AccountNoteEvidence;
+  updatedAt: number;
+}
+
+export interface ProtectedAnchor {
+  uid: string;
+  screenName: string;
+  name: string;
+  followersCount: number;
+  avatarUrl?: string;
+  avatarDhash?: string;
+  pinned?: boolean;
+  updatedAt?: number;
+}
+
+export interface HandleHistoryRecord {
+  current: string;
+  previous: Array<{ screenName: string; seenAt: number }>;
+  updatedAt: number;
+}
+
+export type ImpersonationSignalKind =
+  | 'handle_confusable'
+  | 'handle_affix'
+  | 'name_lure'
+  | 'avatar_clone'
+  | 'crowd_consensus';
+
+export interface ImpersonatedTargetInfo {
+  uid: string;
+  screenName: string;
+  name?: string;
+  followersCount?: number;
+  source: 'local_radar' | 'crowd_consensus';
+  signal?: ImpersonationSignalKind;
+}
+
+export type ParodyDeclarationLabel = 'Parody' | 'Commentary' | 'Fan';
+
+export type AuthorXRayBadgeKind = 'positive' | 'neutral' | 'warning' | 'danger';
+
+export type AuthorXRayBadgeId =
+  | 'high_listed'
+  | 'veteran_account'
+  | 'young_account'
+  | 'renamed_handle'
+  | 'hyper_poster'
+  | 'mutual_farm'
+  | 'blue_paid'
+  | 'org_verified'
+  | 'parody_declared'
+  | 'affiliated_org'
+  | 'impersonation_risk';
+
+export interface AuthorXRayBadge {
+  id: AuthorXRayBadgeId;
+  label: string;
+  kind: AuthorXRayBadgeKind;
+  detail?: string;
+}
+
+export interface AuthorXRayReport {
+  badges: AuthorXRayBadge[];
+  previousHandles: string[];
+  impersonatedTarget?: ImpersonatedTargetInfo;
+  listedCount: number;
+  verificationSummary: 'business' | 'government' | 'blue_paid' | 'none';
+}
 
 export type SuspectedFalsePositiveSignal =
   | 'high_followers'
@@ -174,6 +308,7 @@ export interface RulePackPayload {
   keywords?: KeywordRuleItem[];
   domains?: DomainRuleItem[];
   blockedUids?: AccountListEntry[];
+  accountTags?: AccountNoteEntry[];
 }
 
 export interface InstalledRulePack extends RulePackPayload {
@@ -307,6 +442,7 @@ export interface FilterConfig {
   exemptFollowing: boolean;
   exemptFollowers: boolean;
   profileSceneBadgeOnly: boolean;
+  showInlineXRayPills?: boolean;
   /**
    * Action & Cloud Privacy Settings
    */
@@ -327,6 +463,10 @@ export interface FilterConfig {
    * Offline Shareable Topic Rule Packs (kxc-pack-v1)
    */
   installedPacks?: InstalledRulePack[];
+  /**
+   * Private Account Notes & Cyber Notebook Tags keyed by immutable numeric X rest_id
+   */
+  accountNotes?: Record<string, AccountNoteEntry>;
   /**
    * Local Whitelist & Blocklist keyed by immutable numeric X rest_id
    */
@@ -349,12 +489,17 @@ export interface ExtractedAuthor {
   followRatio: number;
   mediaCount: number;
   favouritesCount: number;
+  listedCount?: number;
   isBlueVerified: boolean;
   following: boolean;
   followedBy?: boolean;
   verifiedType?: 'Business' | 'Government' | string;
+  affiliatedLabel?: string;
+  parodyLabel?: ParodyDeclarationLabel;
+  professionalCategory?: string;
   defaultProfileImage: boolean;
   avatarUrl?: string;
+  avatarDhash?: string;
 }
 
 export interface FocalTweetAuthor {
@@ -369,6 +514,7 @@ export interface ExtractedTweet {
   createdAtMs?: number;
   text: string;
   cardText?: string;
+  mediaAltText?: string;
   retweetedText?: string;
   retweetedCardText?: string;
   quotedText?: string;
@@ -389,6 +535,8 @@ export interface ExtractedTweet {
   replyCount: number;
   favoriteCount: number;
   viewCount: number;
+  bookmarkCount?: number;
+  quoteCount?: number;
   scene: TweetScene;
   timelineFeed?: TimelineFeed;
   author: ExtractedAuthor;
@@ -436,6 +584,7 @@ export interface InterceptionDecision {
   riskBadges: string[];
   evidence?: RuleEvidence[];
   matchedTarget?: MatchedTarget;
+  impersonatedTarget?: ImpersonatedTargetInfo;
   suspectedFalsePositive?: boolean;
   suspectedSignals?: SuspectedFalsePositiveSignal[];
 }
@@ -454,14 +603,30 @@ export interface InterceptionLogEntry {
   authorScreenName: string;
   authorName: string;
   authorAvatar?: string;
+  authorFollowers?: number;
+  authorDailyRate?: number;
+  authorIsBlue?: boolean;
+  authorBio?: string;
+  favoriteCount?: number;
+  isReply?: boolean;
   tweetSnippet: string;
   scene: TweetScene;
   ruleId: TriggeredRuleId;
   reasonText: string;
   timestamp: number;
   evidence?: RuleEvidence[];
+  impersonatedTarget?: ImpersonatedTargetInfo;
   suspectedFalsePositive?: boolean;
   suspectedSignals?: SuspectedFalsePositiveSignal[];
+}
+
+export interface CrowdImpersonationConsensus {
+  /** Verified real target numeric rest_id */
+  u: string;
+  /** Real target @screenName (if known) */
+  h?: string;
+  /** Number of independent >=30d voters agreeing on this impersonated target */
+  c: number;
 }
 
 export interface CrowdAccountEntry {
@@ -471,6 +636,10 @@ export interface CrowdAccountEntry {
   t?: BlockReasonTag;
   /** True if target has >= 50,000 followers (requires higher threshold to auto-block) */
   p?: boolean;
+  /** Objective verdict breakdown across tags */
+  tags?: Partial<Record<ObjectiveBlockReasonTag, number>>;
+  /** Consensus impersonated target when >= threshold independent voters agree */
+  imp?: CrowdImpersonationConsensus;
 }
 
 export interface CrowdBlockSnapshot {
@@ -497,6 +666,9 @@ export interface BlockReportPayload {
   targetName?: string;
   targetFollowersCount?: number;
   tag?: BlockReasonTag;
+  impersonatedUid?: string;
+  impersonatedScreenName?: string;
+  impersonatedFollowersCount?: number;
   reporterUidHash: string;
   reporterAccountAgeDays: number;
   reporterFollowersCount?: number;
@@ -511,6 +683,7 @@ export interface BatchBlockImportPayload {
 export interface EvaluateTweetOptions {
   viewerUid?: string;
   nowMs?: number;
+  protectedAnchors?: readonly ProtectedAnchor[];
 }
 
 export type DryRunExemptionKey =
@@ -529,6 +702,8 @@ export type DryRunExemptionKey =
   | 'substantive_quote'
   | 'creator_bio_substantive'
   | 'institutional_verified'
+  | 'parody_declared'
+  | 'alt_text_substantive'
   | 'quoted_citation'
   | 'zh_ja_script_corrected'
   | 'keyword_exclude_word'
@@ -540,6 +715,7 @@ export type DryRunExemptionId = DryRunExemptionKey;
 export interface DryRunInput {
   text: string;
   cardText?: string;
+  mediaAltText?: string;
   tweetId?: string;
   createdAtMs?: number;
   nowMs?: number;
@@ -574,6 +750,7 @@ export interface DryRunInput {
   followedBy?: boolean;
   isBlueVerified?: boolean;
   verifiedType?: 'Business' | 'Government' | string;
+  parodyLabel?: ParodyDeclarationLabel;
   defaultProfileImage?: boolean;
   inReplyToTweetId?: string;
   inReplyToUserId?: string;
@@ -588,6 +765,7 @@ export interface DryRunInput {
   retweetedUrls?: string[];
   retweetedAuthor?: Partial<ExtractedAuthor>;
   viewerUid?: string;
+  protectedAnchors?: readonly ProtectedAnchor[];
 }
 
 export interface DryRunResult {

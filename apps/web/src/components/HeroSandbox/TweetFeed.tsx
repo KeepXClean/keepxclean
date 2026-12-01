@@ -11,8 +11,10 @@ import {
 import {
   formatHandle,
   isTweetIntercepted,
+  normalizeSandboxHandle,
   PRESET_WEIGHT,
   type FilterState,
+  type SandboxAccountNote,
   type SandboxScene,
   type SandboxTweet,
 } from './types';
@@ -24,6 +26,8 @@ export interface TweetFeedProps {
   filterState: FilterState;
   onQuickClean: (tweet: SandboxTweet) => void;
   onWhitelist: (authorHandle: string) => void;
+  accountNotes?: Record<string, SandboxAccountNote>;
+  onSaveNote?: (authorHandle: string, note: SandboxAccountNote | null) => void;
   onChangeScene?: (scene: SandboxScene) => void;
   locale?: string;
 }
@@ -34,6 +38,8 @@ export function TweetFeed({
   filterState,
   onQuickClean,
   onWhitelist,
+  accountNotes,
+  onSaveNote,
   onChangeScene,
   locale = 'zh-CN',
 }: TweetFeedProps) {
@@ -63,6 +69,8 @@ export function TweetFeed({
         staggerIndex={idx % 6}
         onQuickClean={onQuickClean}
         onWhitelist={onWhitelist}
+        accountNote={accountNotes?.[normalizeSandboxHandle(reply.author.handle)]}
+        onSaveNote={onSaveNote}
         showProtectionHints={showProtectionHints}
         showDuplicateKeptHint={showDuplicateKeptHint}
         locale={locale}

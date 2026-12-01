@@ -1,8 +1,10 @@
 import type {
+  AccountNotePresetId,
   BlockReasonTag,
   DryRunExemptionKey,
   KeywordMatchScope,
   KeywordRuleItem,
+  ParodyDeclarationLabel,
   SupportedLocale,
   SuspectedFalsePositiveSignal,
   UILocaleSetting,
@@ -125,6 +127,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Scam / Phishing',
     ad: 'Stealth Ad / Promo',
     bot: 'AI / Bot',
+    impersonation: 'Impersonator / Clone',
+    ai_slop: 'AI Slop / Copypasta',
+    crypto_shill: 'Token Shill / Rebate',
     other: 'Low-quality',
   },
   'zh-CN': {
@@ -133,6 +138,9 @@ const BLOCK_REASON_DICT: Record<
     scam: '诈骗/钓鱼',
     ad: '软广/带货',
     bot: 'AI/机器人',
+    impersonation: '高仿号/李鬼',
+    ai_slop: 'AI洗稿/复读',
+    crypto_shill: '喊单/返佣',
     other: '低质账号',
   },
   'zh-TW': {
@@ -141,6 +149,9 @@ const BLOCK_REASON_DICT: Record<
     scam: '詐騙/釣魚',
     ad: '軟廣/帶貨',
     bot: 'AI/機器人',
+    impersonation: '高仿號/冒充',
+    ai_slop: 'AI洗稿/複讀',
+    crypto_shill: '喊單/返傭',
     other: '低質帳號',
   },
   ja: {
@@ -149,6 +160,9 @@ const BLOCK_REASON_DICT: Record<
     scam: '詐欺/フィッシング',
     ad: 'ステマ/宣伝',
     bot: 'AI/ボット',
+    impersonation: 'なりすまし/偽物',
+    ai_slop: 'AI量産/コピペ',
+    crypto_shill: '仮想通貨煽り/アフィ',
     other: '低品質アカウント',
   },
   ko: {
@@ -157,6 +171,9 @@ const BLOCK_REASON_DICT: Record<
     scam: '사기/피싱',
     ad: '광고/홍보',
     bot: 'AI/봇',
+    impersonation: '사칭/모방 계정',
+    ai_slop: 'AI 짜깁기/복붙',
+    crypto_shill: '코인 선동/레퍼럴',
     other: '저품질 계정',
   },
   es: {
@@ -165,6 +182,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Estafa / Phishing',
     ad: 'Promo encubierta',
     bot: 'IA / Bot',
+    impersonation: 'Suplantación / Clon',
+    ai_slop: 'IA basura / Copypasta',
+    crypto_shill: 'Shill cripto / Referidos',
     other: 'Baja calidad',
   },
   pt: {
@@ -173,6 +193,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Golpe / Phishing',
     ad: 'Anúncio oculto',
     bot: 'IA / Bot',
+    impersonation: 'Impostor / Clone',
+    ai_slop: 'Lixo de IA / Copypasta',
+    crypto_shill: 'Shill cripto / Indicação',
     other: 'Baixa qualidade',
   },
   fr: {
@@ -181,6 +204,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Arnaque / Phishing',
     ad: 'Pub déguisée',
     bot: 'IA / Bot',
+    impersonation: 'Usurpateur / Clone',
+    ai_slop: 'Contenu IA / Copié-collé',
+    crypto_shill: 'Shill crypto / Parrainage',
     other: 'Faible qualité',
   },
   de: {
@@ -189,6 +215,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Betrug / Phishing',
     ad: 'Schleichwerbung',
     bot: 'KI / Bot',
+    impersonation: 'Nachahmer / Klon',
+    ai_slop: 'KI-Müll / Copy-Paste',
+    crypto_shill: 'Krypto-Shill / Referral',
     other: 'Niedrige Qualität',
   },
   ru: {
@@ -197,6 +226,9 @@ const BLOCK_REASON_DICT: Record<
     scam: 'Скам / Фишинг',
     ad: 'Скрытая реклама',
     bot: 'ИИ / Бот',
+    impersonation: 'Клон / Фейк',
+    ai_slop: 'ИИ-мусор / Копипаста',
+    crypto_shill: 'Крипто-шилл / Рефералки',
     other: 'Низкое качество',
   },
 };
@@ -314,6 +346,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Exempted: Quote Tweet with substantive commentary',
     creator_bio_substantive: 'Exempted: creator multi-link bio with substantive reply',
     institutional_verified: 'Exempted: verified Business / Government organization',
+    parody_declared: 'Exempted: declared Parody / Fan account without phishing lures',
+    alt_text_substantive: 'Exempted: media reply with descriptive accessibility alt-text',
     quoted_citation: 'Exempted: quoted/cited phrase desensitized in reply',
     zh_ja_script_corrected: 'Exempted: Han-only post corrected from ja to zh',
     keyword_exclude_word: 'Exempted: matched custom keyword exclude word',
@@ -336,6 +370,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: '已豁免：受保护账号带实质评论的引用贴',
     creator_bio_substantive: '已豁免：创作者聚合主页外链但正文有实质评论',
     institutional_verified: '已豁免：金标企业 / 灰标机构认证号',
+    parody_declared: '已豁免：已声明恶搞/粉丝号且无钓鱼导流特征',
+    alt_text_substantive: '已豁免：含实质无障碍描述（Alt Text）的图片回复',
     quoted_citation: '已豁免：评论区引号/书名号举例语境降敏',
     zh_ja_script_corrected: '已豁免：含汉字无假名推文自动按中文（zh）纠偏',
     keyword_exclude_word: '已豁免：命中自定义关键词的排除词（例外词）',
@@ -358,6 +394,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: '已豁免：受保護帳號帶實質評論的引用貼文',
     creator_bio_substantive: '已豁免：創作者聚合主頁外鏈但內文具實質評論',
     institutional_verified: '已豁免：金標企業 / 灰標機構認證號',
+    parody_declared: '已豁免：已聲明惡搞/粉絲號且無釣魚導流特徵',
+    alt_text_substantive: '已豁免：含實質無障礙描述（Alt Text）的圖片回覆',
     quoted_citation: '已豁免：回覆區引號/書名號舉例語境降敏',
     zh_ja_script_corrected: '已豁免：含漢字無假名推文自動按中文（zh）糾偏',
     keyword_exclude_word: '已豁免：命中自訂關鍵字的排除詞（例外詞）',
@@ -380,6 +418,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: '除外：保護対象アカウントのコメント付き引用',
     creator_bio_substantive: '除外：集約リンク持ちクリエイターの通常長文返信',
     institutional_verified: '除外：金バッジ企業／グレーバッジ公的機関',
+    parody_declared: '除外：パロディ／ファン明記アカウント（誘導なし）',
+    alt_text_substantive: '除外：説明的な代替テキスト（Alt）付き画像返信',
     quoted_citation: '除外：返信内の引用符・括弧による例示表現',
     zh_ja_script_corrected: '除外：かなを含まない漢字文を中国語（zh）に補正',
     keyword_exclude_word: '除外：カスタムキーワードの除外語に一致',
@@ -402,6 +442,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: '예외 적용: 보호 계정의 실질적 의견이 담긴 인용글',
     creator_bio_substantive: '예외 적용: 멀티링크 크리에이터의 정상 의견 답글',
     institutional_verified: '예외 적용: 골드(기업) / 그레이(기관) 공식 인증 계정',
+    parody_declared: '예외 적용: 패러디/팬 명시 계정 (피싱 유도 없음)',
+    alt_text_substantive: '예외 적용: 설명적인 대체 텍스트(Alt)가 있는 이미지 답글',
     quoted_citation: '예외 적용: 답글 내 따옴표 인용 예시 표현 감도 완화',
     zh_ja_script_corrected: '예외 적용: 가나 없는 한자 게시물을 중국어(zh)로 보정',
     keyword_exclude_word: '예외 적용: 사용자 키워드의 제외어(예외어) 일치',
@@ -425,6 +467,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Exento: cita con comentario sustantivo',
     creator_bio_substantive: 'Exento: creador con multienlace y respuesta sustantiva',
     institutional_verified: 'Exento: organización verificada (Business / Government)',
+    parody_declared: 'Exento: cuenta declarada de parodia/fans sin phishing',
+    alt_text_substantive: 'Exento: imagen con texto alternativo (Alt) descriptivo',
     quoted_citation: 'Exento: cita entre comillas desensibilizada en respuesta',
     zh_ja_script_corrected: 'Exento: texto Han sin kana corregido de ja a zh',
     keyword_exclude_word: 'Exento: coincide con palabra de exclusión',
@@ -447,6 +491,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Isento: post citado com comentário substantivo',
     creator_bio_substantive: 'Isento: criador com multilink na bio e resposta substantiva',
     institutional_verified: 'Isento: organização verificada (Business / Government)',
+    parody_declared: 'Isento: conta declarada de paródia/fã sem golpes',
+    alt_text_substantive: 'Isento: resposta com imagem e texto alternativo (Alt) descritivo',
     quoted_citation: 'Isento: trecho entre aspas suavizado na resposta',
     zh_ja_script_corrected: 'Isento: texto Han sem kana corrigido de ja para zh',
     keyword_exclude_word: 'Isento: corresponde a palavra de exclusão',
@@ -470,6 +516,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Exempté : citation avec commentaire substantiel',
     creator_bio_substantive: 'Exempté : créateur multi-lien avec réponse substantielle',
     institutional_verified: 'Exempté : organisation certifiée (Business / Government)',
+    parody_declared: 'Exempté : compte parodique / fan déclaré sans hameçonnage',
+    alt_text_substantive: 'Exempté : image avec texte alternatif (Alt) descriptif',
     quoted_citation: 'Exempté : expression citée entre guillemets en réponse',
     zh_ja_script_corrected: 'Exempté : texte Han sans kana corrigé de ja vers zh',
     keyword_exclude_word: 'Exempté : mot d’exclusion détecté',
@@ -493,6 +541,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Ausgenommen: Zitat mit inhaltlichem Kommentar',
     creator_bio_substantive: 'Ausgenommen: Creator-Sammellink mit inhaltlicher Antwort',
     institutional_verified: 'Ausgenommen: verifizierte Organisation (Business / Government)',
+    parody_declared: 'Ausgenommen: deklariertes Parodie-/Fan-Konto ohne Phishing',
+    alt_text_substantive: 'Ausgenommen: Bild-Antwort mit aussagekräftigem Alt-Text',
     quoted_citation: 'Ausgenommen: zitiertes Beispiel in Anführungszeichen',
     zh_ja_script_corrected: 'Ausgenommen: Han-Text ohne Kana von ja auf zh korrigiert',
     keyword_exclude_word: 'Ausgenommen: Ausschlusswort des Stichworts erkannt',
@@ -516,6 +566,8 @@ const DRY_RUN_EXEMPTION_DICT: Record<
     substantive_quote: 'Исключение: цитата с содержательным комментарием',
     creator_bio_substantive: 'Исключение: автор с мультиссылкой и развёрнутым ответом',
     institutional_verified: 'Исключение: подтверждённая организация (Business / Government)',
+    parody_declared: 'Исключение: заявленный пародийный/фан-аккаунт без фишинга',
+    alt_text_substantive: 'Исключение: медиа-ответ с подробным Alt-описанием',
     quoted_citation: 'Исключение: цитируемый пример в кавычках в ответе',
     zh_ja_script_corrected: 'Исключение: текст с иероглифами без каны исправлен с ja на zh',
     keyword_exclude_word: 'Исключение: сработало слово-исключение',
@@ -2277,4 +2329,264 @@ export function getBridgeMessages(locale: SupportedLocale): BridgeMessages {
   return Object.prototype.hasOwnProperty.call(BRIDGE_MESSAGES, locale)
     ? BRIDGE_MESSAGES[locale]
     : BRIDGE_MESSAGES.en;
+}
+
+const ACCOUNT_NOTE_PRESET_DICT: Record<
+  SupportedLocale,
+  Record<AccountNotePresetId, string>
+> = {
+  en: {
+    gem: '💎 High-Signal',
+    clown: '🤡 Contrarian',
+    ai_matrix: '🤖 AI Matrix',
+    marketing: '📢 Clickbait',
+    watch: '👀 Watchlist',
+    custom: '🏷️ Custom Tag',
+  },
+  'zh-CN': {
+    gem: '💎 优质信源',
+    clown: '🤡 乐子/反指',
+    ai_matrix: '🤖 AI矩阵',
+    marketing: '📢 营销洗稿',
+    watch: '👀 待观察',
+    custom: '🏷️ 自定义标签',
+  },
+  'zh-TW': {
+    gem: '💎 優質信源',
+    clown: '🤡 樂子/反指',
+    ai_matrix: '🤖 AI矩陣',
+    marketing: '📢 行銷洗稿',
+    watch: '👀 待觀察',
+    custom: '🏷️ 自訂標籤',
+  },
+  ja: {
+    gem: '💎 良質情報源',
+    clown: '🤡 逆神/ネタ',
+    ai_matrix: '🤖 AI量産網',
+    marketing: '📢 煽りまとめ',
+    watch: '👀 要観察',
+    custom: '🏷️ カスタム',
+  },
+  ko: {
+    gem: '💎 알짜 정보원',
+    clown: '🤡 인간지표/어그로',
+    ai_matrix: '🤖 AI 매트릭스',
+    marketing: '📢 렉카/짜깁기',
+    watch: '👀 관찰 대상',
+    custom: '🏷️ 사용자 태그',
+  },
+  es: {
+    gem: '💎 Fuente clave',
+    clown: '🤡 Contrarian',
+    ai_matrix: '🤖 Red de IA',
+    marketing: '📢 Clickbait',
+    watch: '👀 En observación',
+    custom: '🏷️ Personalizado',
+  },
+  pt: {
+    gem: '💎 Fonte confiável',
+    clown: '🤡 Pé-frio / Meme',
+    ai_matrix: '🤖 Rede de IA',
+    marketing: '📢 Caça-cliques',
+    watch: '👀 Em observação',
+    custom: '🏷️ Personalizado',
+  },
+  fr: {
+    gem: '💎 Source fiable',
+    clown: '🤡 Contre-indicateur',
+    ai_matrix: '🤖 Ferme IA',
+    marketing: '📢 Piège à clics',
+    watch: '👀 À surveiller',
+    custom: '🏷️ Personnalisé',
+  },
+  de: {
+    gem: '💎 Top-Quelle',
+    clown: '🤡 Kontraindikator',
+    ai_matrix: '🤖 KI-Netzwerk',
+    marketing: '📢 Clickbait',
+    watch: '👀 Beobachten',
+    custom: '🏷️ Eigener Tag',
+  },
+  ru: {
+    gem: '💎 Ценный источник',
+    clown: '🤡 Антииндикатор',
+    ai_matrix: '🤖 ИИ-сетка',
+    marketing: '📢 Кликбейт',
+    watch: '👀 На заметке',
+    custom: '🏷️ Свой тег',
+  },
+};
+
+export function getAccountNotePresetLabels(
+  locale: SupportedLocale
+): Record<AccountNotePresetId, string> {
+  return Object.prototype.hasOwnProperty.call(ACCOUNT_NOTE_PRESET_DICT, locale)
+    ? ACCOUNT_NOTE_PRESET_DICT[locale]
+    : ACCOUNT_NOTE_PRESET_DICT.en;
+}
+
+export interface XRayMessages {
+  highListed: (count: number) => string;
+  veteranYears: (years: string) => string;
+  youngDays: (days: number) => string;
+  renamedFrom: (oldHandle: string) => string;
+  hyperPoster: (daily: number) => string;
+  mutualFarm: (following: number, followers: number) => string;
+  bluePaid: string;
+  orgBusiness: string;
+  orgGovernment: string;
+  parodyDeclared: (kind: ParodyDeclarationLabel) => string;
+  affiliatedTo: (org: string) => string;
+  impersonating: (handle: string) => string;
+}
+
+const XRAY_MESSAGES_DICT: Record<SupportedLocale, XRayMessages> = {
+  en: {
+    highListed: (c) => `In ${c} Lists`,
+    veteranYears: (y) => `${y}y veteran`,
+    youngDays: (d) => `New (${d}d)`,
+    renamedFrom: (h) => `Was @${h}`,
+    hyperPoster: (r) => `${r}/day poster`,
+    mutualFarm: (fg, fl) => `Follow-pod ratio (${fg}/${fl})`,
+    bluePaid: 'Personal Blue',
+    orgBusiness: 'Verified Business',
+    orgGovernment: 'Gov / Institution',
+    parodyDeclared: (k) => `Declared ${k}`,
+    affiliatedTo: (o) => `Affiliated: ${o}`,
+    impersonating: (h) => `Suspected clone of @${h}`,
+  },
+  'zh-CN': {
+    highListed: (c) => `被 ${c} 个列表收录`,
+    veteranYears: (y) => `${y} 年老号`,
+    youngDays: (d) => `${d} 天新号`,
+    renamedFrom: (h) => `曾用 @${h}`,
+    hyperPoster: (r) => `日均 ${r} 贴高频`,
+    mutualFarm: (fg, fl) => `互关矩阵特征 (${fg}/${fl})`,
+    bluePaid: '个人付费蓝标',
+    orgBusiness: '企业金标认证',
+    orgGovernment: '政府/机构灰标',
+    parodyDeclared: (k) =>
+      k === 'Parody' ? '官方恶搞声明' : k === 'Fan' ? '粉丝号声明' : '评论号声明',
+    affiliatedTo: (o) => `官方关联：${o}`,
+    impersonating: (h) => `疑似高仿 @${h}`,
+  },
+  'zh-TW': {
+    highListed: (c) => `被 ${c} 個列表收錄`,
+    veteranYears: (y) => `${y} 年老號`,
+    youngDays: (d) => `${d} 天新號`,
+    renamedFrom: (h) => `曾用 @${h}`,
+    hyperPoster: (r) => `日均 ${r} 貼高頻`,
+    mutualFarm: (fg, fl) => `互追矩陣特徵 (${fg}/${fl})`,
+    bluePaid: '個人付費藍標',
+    orgBusiness: '企業金標認證',
+    orgGovernment: '政府/機構灰標',
+    parodyDeclared: (k) =>
+      k === 'Parody' ? '官方惡搞聲明' : k === 'Fan' ? '粉絲號聲明' : '評論號聲明',
+    affiliatedTo: (o) => `官方關聯：${o}`,
+    impersonating: (h) => `疑似高仿 @${h}`,
+  },
+  ja: {
+    highListed: (c) => `リスト登録 ${c}`,
+    veteranYears: (y) => `歴${y}年`,
+    youngDays: (d) => `新規(${d}日)`,
+    renamedFrom: (h) => `旧 @${h}`,
+    hyperPoster: (r) => `日平均 ${r} 件`,
+    mutualFarm: (fg, fl) => `相互フォロー型 (${fg}/${fl})`,
+    bluePaid: '個人課金Blue',
+    orgBusiness: '企業金バッジ',
+    orgGovernment: '公的機関グレー',
+    parodyDeclared: (k) => `${k}明記`,
+    affiliatedTo: (o) => `提携: ${o}`,
+    impersonating: (h) => `@${h} の偽物疑い`,
+  },
+  ko: {
+    highListed: (c) => `리스트 ${c}회 등재`,
+    veteranYears: (y) => `${y}년차 계정`,
+    youngDays: (d) => `신규(${d}일)`,
+    renamedFrom: (h) => `이전 @${h}`,
+    hyperPoster: (r) => `일평균 ${r}건`,
+    mutualFarm: (fg, fl) => `맞팔 매트릭스 (${fg}/${fl})`,
+    bluePaid: '개인 유료 블루',
+    orgBusiness: '기업 골드 인증',
+    orgGovernment: '기관 그레이 인증',
+    parodyDeclared: (k) => `${k} 명시`,
+    affiliatedTo: (o) => `소속: ${o}`,
+    impersonating: (h) => `@${h} 사칭 의심`,
+  },
+  es: {
+    highListed: (c) => `En ${c} listas`,
+    veteranYears: (y) => `Veterana (${y}a)`,
+    youngDays: (d) => `Nueva (${d}d)`,
+    renamedFrom: (h) => `Antes @${h}`,
+    hyperPoster: (r) => `${r} posts/día`,
+    mutualFarm: (fg, fl) => `Patrón F4F (${fg}/${fl})`,
+    bluePaid: 'Blue personal',
+    orgBusiness: 'Empresa verificada',
+    orgGovernment: 'Institución oficial',
+    parodyDeclared: (k) => `Declarada ${k}`,
+    affiliatedTo: (o) => `Afiliada: ${o}`,
+    impersonating: (h) => `Posible clon de @${h}`,
+  },
+  pt: {
+    highListed: (c) => `Em ${c} listas`,
+    veteranYears: (y) => `Veterana (${y}a)`,
+    youngDays: (d) => `Nova (${d}d)`,
+    renamedFrom: (h) => `Era @${h}`,
+    hyperPoster: (r) => `${r} posts/dia`,
+    mutualFarm: (fg, fl) => `Padrão SDV (${fg}/${fl})`,
+    bluePaid: 'Blue pessoal',
+    orgBusiness: 'Empresa verificada',
+    orgGovernment: 'Órgão oficial',
+    parodyDeclared: (k) => `Declarada ${k}`,
+    affiliatedTo: (o) => `Afiliada: ${o}`,
+    impersonating: (h) => `Possível clone de @${h}`,
+  },
+  fr: {
+    highListed: (c) => `Dans ${c} listes`,
+    veteranYears: (y) => `Ancien (${y} ans)`,
+    youngDays: (d) => `Récent (${d}j)`,
+    renamedFrom: (h) => `Ex-@${h}`,
+    hyperPoster: (r) => `${r} posts/j`,
+    mutualFarm: (fg, fl) => `Profil F4F (${fg}/${fl})`,
+    bluePaid: 'Blue personnel',
+    orgBusiness: 'Entreprise certifiée',
+    orgGovernment: 'Institution officielle',
+    parodyDeclared: (k) => `Déclaré ${k}`,
+    affiliatedTo: (o) => `Affilié : ${o}`,
+    impersonating: (h) => `Clone suspect de @${h}`,
+  },
+  de: {
+    highListed: (c) => `In ${c} Listen`,
+    veteranYears: (y) => `${y}J aktiv`,
+    youngDays: (d) => `Neu (${d}T)`,
+    renamedFrom: (h) => `Zuvor @${h}`,
+    hyperPoster: (r) => `${r} Posts/Tag`,
+    mutualFarm: (fg, fl) => `F4F-Muster (${fg}/${fl})`,
+    bluePaid: 'Privat-Blue',
+    orgBusiness: 'Verifiziertes Unternehmen',
+    orgGovernment: 'Behörde / Institution',
+    parodyDeclared: (k) => `Deklariert: ${k}`,
+    affiliatedTo: (o) => `Verbunden: ${o}`,
+    impersonating: (h) => `Klon-Verdacht (@${h})`,
+  },
+  ru: {
+    highListed: (c) => `В ${c} списках`,
+    veteranYears: (y) => `${y} г. в X`,
+    youngDays: (d) => `Новый (${d}д)`,
+    renamedFrom: (h) => `Бывш. @${h}`,
+    hyperPoster: (r) => `${r} пост./день`,
+    mutualFarm: (fg, fl) => `Массфолловинг (${fg}/${fl})`,
+    bluePaid: 'Личный Blue',
+    orgBusiness: 'Бизнес-аккаунт',
+    orgGovernment: 'Госорганизация',
+    parodyDeclared: (k) => `Пометка ${k}`,
+    affiliatedTo: (o) => `Связан с ${o}`,
+    impersonating: (h) => `Похож на клон @${h}`,
+  },
+};
+
+export function getXRayMessages(locale: SupportedLocale): XRayMessages {
+  return Object.prototype.hasOwnProperty.call(XRAY_MESSAGES_DICT, locale)
+    ? XRAY_MESSAGES_DICT[locale]
+    : XRAY_MESSAGES_DICT.en;
 }

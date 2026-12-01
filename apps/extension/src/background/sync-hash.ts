@@ -1,5 +1,7 @@
 import {
   CURRENT_PRESET_VERSION,
+  MAX_ACCOUNT_NOTES,
+  type AccountNoteEntry,
   type FilterConfig,
 } from '@keepxclean/shared';
 import type {
@@ -18,6 +20,7 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'exemptFollowing',
   'exemptFollowers',
   'profileSceneBadgeOnly',
+  'showInlineXRayPills',
   'locale',
   'theme',
   'enableCloudKeywords',
@@ -26,6 +29,7 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'cloudKeywordExcludeWords',
   'rules',
   'installedPacks',
+  'accountNotes',
 ] as const;
 
 const V030_HIGH_FREQ_NEW_FIELDS = [
@@ -454,9 +458,62 @@ export async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
+export const MAX_SYNCED_ACCOUNT_NOTES_BYTES = 52_000;
+const syncNotesEncoder = new TextEncoder();
+
+export function compactAccountNotesForSync(
+  notes: Record<string, AccountNoteEntry> | undefined
+): Record<string, AccountNoteEntry> | undefined {
+  if (!notes) return undefined;
+  const entries = Object.values(notes);
+  if (entries.length === 0) return undefined;
+  const sorted = [...entries].sort(
+    (a, b) => b.updatedAt - a.updatedAt || a.uid.localeCompare(b.uid)
+  );
+  const out: Record<string, AccountNoteEntry> = {};
+  let usedBytes = 2; // "{}"
+  let count = 0;
+  for (const entry of sorted) {
+    if (count >= MAX_ACCOUNT_NOTES) break;
+    const compact: AccountNoteEntry = {
+      uid: entry.uid,
+      screenName: entry.screenName,
+      ...(entry.name ? { name: entry.name } : {}),
+      presetId: entry.presetId,
+      label: entry.label,
+      color: entry.color,
+      ...(entry.memo ? { memo: entry.memo } : {}),
+      ...(entry.evidence
+        ? {
+            evidence: {
+              tweetId: entry.evidence.tweetId,
+              authorScreenName: entry.evidence.authorScreenName,
+              snippet: '',
+              capturedAt: entry.evidence.capturedAt,
+            },
+          }
+        : {}),
+      updatedAt: entry.updatedAt,
+    };
+    const itemBytes =
+      syncNotesEncoder.encode(JSON.stringify(entry.uid)).byteLength +
+      1 +
+      syncNotesEncoder.encode(JSON.stringify(compact)).byteLength +
+      (count > 0 ? 1 : 0);
+    if (usedBytes + itemBytes > MAX_SYNCED_ACCOUNT_NOTES_BYTES && count > 0) {
+      break;
+    }
+    out[entry.uid] = compact;
+    usedBytes += itemBytes;
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
+}
+
 export function extractSyncedPayload(
   config: FilterConfig
 ): SyncedConfigPayload {
+  const syncedNotes = compactAccountNotesForSync(config.accountNotes);
   return {
     version: 1,
     enabled: config.enabled,
@@ -477,6 +534,7 @@ export function extractSyncedPayload(
     exemptFollowing: config.exemptFollowing,
     exemptFollowers: config.exemptFollowers ?? true,
     profileSceneBadgeOnly: config.profileSceneBadgeOnly,
+    showInlineXRayPills: config.showInlineXRayPills ?? true,
     locale: config.locale,
     theme: config.theme,
     enableCloudKeywords: config.enableCloudKeywords,
@@ -494,6 +552,7 @@ export function extractSyncedPayload(
       : {}),
     rules: structuredClone(config.rules),
     installedPacks: structuredClone(config.installedPacks ?? []),
+    ...(syncedNotes ? { accountNotes: syncedNotes } : {}),
   };
 }
 
@@ -588,7 +647,19 @@ export async function computePreMigrationSyncedHashes(
         ? (rawRules.replySpam as Record<string, unknown>)
         : {};
 
+    const stripV050Additions = (payloadObj: Record<string, unknown>) => {
+      if (
+        !Object.prototype.hasOwnProperty.call(cleanRaw, 'showInlineXRayPills')
+      ) {
+        delete payloadObj.showInlineXRayPills;
+      }
+      if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'accountNotes')) {
+        delete payloadObj.accountNotes;
+      }
+    };
+
     const stripV040Additions = (payloadObj: Record<string, unknown>) => {
+      stripV050Additions(payloadObj);
       const sm = payloadObj.sceneModes as Record<string, unknown> | undefined;
       if (sm) {
         if (
@@ -656,7 +727,16 @@ export async function computePreMigrationSyncedHashes(
       typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 3;
     canonicalCandidates.add(canonicalJson(normalizedV030));
 
-    // 3b. Pre-applyPresetToConfig current-schema payload (with stored presetVersion if present)
+    // 3b. Exact v0.4.0 (presetVersion: 4) pre-migration payload shape
+    const normalizedV040 = extractSyncedPayload(
+      prePresetValidated
+    ) as unknown as Record<string, unknown>;
+    stripV050Additions(normalizedV040);
+    normalizedV040.presetVersion =
+      typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 4;
+    canonicalCandidates.add(canonicalJson(normalizedV040));
+
+    // 3c. Pre-applyPresetToConfig current-schema payload (with stored presetVersion if present)
     const prePresetPayload = extractSyncedPayload(
       prePresetValidated
     ) as unknown as Record<string, unknown>;
@@ -672,11 +752,13 @@ export async function computePreMigrationSyncedHashes(
         typeof cleanRaw.rules === 'object' &&
         cleanRaw.rules !== null
       ) {
-        canonicalCandidates.add(
-          canonicalJson(
-            extractSyncedPayload(cleanRaw as unknown as FilterConfig)
-          )
-        );
+        const directPayload = extractSyncedPayload(
+          cleanRaw as unknown as FilterConfig
+        ) as unknown as Record<string, unknown>;
+        canonicalCandidates.add(canonicalJson(directPayload));
+        const directPreV050 = structuredClone(directPayload);
+        stripV050Additions(directPreV050);
+        canonicalCandidates.add(canonicalJson(directPreV050));
       }
     } catch {
       // Ignore if optional fields on raw config are omitted

@@ -1021,7 +1021,7 @@ describe('KeepXClean Rule Engine', () => {
       config.locale = loc;
 
       const reasonLabels = getBlockReasonLabels(loc);
-      expect(Object.keys(reasonLabels)).toHaveLength(6);
+      expect(Object.keys(reasonLabels)).toHaveLength(9);
       for (const v of Object.values(reasonLabels)) {
         expect(v.trim().length).toBeGreaterThan(0);
       }

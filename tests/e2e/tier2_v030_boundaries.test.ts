@@ -2928,7 +2928,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
       alreadyCurrent.rules.highFrequency.maxDailyTweets = 999;
 
       const revalidated = validateConfig(alreadyCurrent);
-      expect(revalidated.presetVersion).toBe(4);
+      expect(revalidated.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       expect(revalidated.rules.highFrequency.maxDailyTweets).toBe(999);
     });
 
@@ -2942,7 +2942,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
         presetVersion: 2,
       };
       const upgraded = validateConfig(v2Cfg);
-      expect(upgraded.presetVersion).toBe(4);
+      expect(upgraded.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
       expect(upgraded.rules.highFrequency.maxDailyTweets).toBe(80);
       expect(upgraded.rules.highFrequency.maxTopLevelRepliesPerAuthor).toBe(3);
     });
@@ -3005,7 +3005,7 @@ describe('Tier 2: KeepXClean v0.3.0 Boundaries, Negatives & Anti-Bypass (F01–F
         const migrated = bgGuard.chromeEnv.localStore[
           Shared.STORAGE_KEYS.CONFIG
         ] as Shared.FilterConfig;
-        expect(migrated.presetVersion).toBe(4);
+        expect(migrated.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
         expect(migrated.rules.highFrequency.maxDailyTweets).toBe(150);
         expect(bgGuard.chromeEnv.localStore.kxc_pre_ui_config_backup).toEqual(
           preExistingBackup

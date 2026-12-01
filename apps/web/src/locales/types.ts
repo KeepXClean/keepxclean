@@ -216,6 +216,15 @@ export interface BentoV040HighlightsTranslations {
   inlineExcludeAndSync: BentoHighlightItem;
 }
 
+export interface BentoV050HighlightsTranslations {
+  badge: string;
+  title: string;
+  xrayHud: BentoHighlightItem;
+  globalImpersonation: BentoHighlightItem;
+  cyberNotebook: BentoHighlightItem;
+  crowdVerdictsAndSync: BentoHighlightItem;
+}
+
 export interface BentoTranslations {
   badge: string;
   title: string;
@@ -229,6 +238,7 @@ export interface BentoTranslations {
   v020Highlights: BentoV020HighlightsTranslations;
   v030Highlights: BentoV030HighlightsTranslations;
   v040Highlights: BentoV040HighlightsTranslations;
+  v050Highlights: BentoV050HighlightsTranslations;
 }
 
 export interface ArchitectureTranslations {

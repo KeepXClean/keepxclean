@@ -1,6 +1,7 @@
 import {
   isUILocaleSetting,
   type AccountListEntry,
+  type AccountNoteEntry,
   type CrowdBlockSnapshot,
   type DomainRuleItem,
   type FilterConfig,
@@ -15,6 +16,7 @@ import {
   recordWithErrors,
   SCREEN_NAME,
   UID,
+  validateAccountNoteWithErrors,
   validateAccountWithErrors,
   validateConfigWithErrors,
   validateDomainRuleWithErrors,
@@ -49,6 +51,10 @@ export function validateInstalledPack(input: unknown): InstalledRulePack {
 
 export function validateAccount(input: unknown): AccountListEntry {
   return validateAccountWithErrors(input, getActiveErrors());
+}
+
+export function validateAccountNote(input: unknown): AccountNoteEntry {
+  return validateAccountNoteWithErrors(input, getActiveErrors());
 }
 
 export function normalizeServiceUrl(input: string): string {

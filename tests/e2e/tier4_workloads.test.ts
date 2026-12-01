@@ -304,7 +304,13 @@ describe('Tier 4: Real-World Workloads & End-to-End User Journeys', () => {
 
     const adTweet = {
       id: 'tweet-ad-1',
-      author: baseAuthor,
+      author: {
+        ...baseAuthor,
+        restId: 'user_sponsor_88',
+        screenName: 'cloud_host_inc',
+        name: 'Cloud Host Inc',
+        bio: 'Enterprise cloud hosting infrastructure',
+      },
       text: 'Sponsored advertisement for cloud hosting.',
       lang: 'en',
       urls: [],

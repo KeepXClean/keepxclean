@@ -23,6 +23,11 @@ export {
   getErrors,
   type ErrorMessages,
 } from './errors';
+export {
+  getXRayUiMessages,
+  XRAY_UI_LOCALES,
+  type XRayUiMessages,
+} from './xray-locales';
 
 export const LOCALES: Record<SupportedLocale, ExtensionMessages> = {
   en,

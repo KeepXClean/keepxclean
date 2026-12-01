@@ -911,6 +911,7 @@ export function createDefaultConfig(
     exemptFollowing: true,
     exemptFollowers: true,
     profileSceneBadgeOnly: true,
+    showInlineXRayPills: true,
     syncNativeXBlock: false,
     nativeXSyncMode: 'none',
     enableCrowdReport: false,
@@ -934,6 +935,7 @@ export function createDefaultConfig(
       },
     },
     installedPacks: [],
+    accountNotes: {},
     whitelistUids: {},
     localBlocklistUids: {},
   };
@@ -949,6 +951,7 @@ export function applyPresetToConfig(
     preset,
     presetVersion: CURRENT_PRESET_VERSION,
     exemptFollowers: current.exemptFollowers ?? true,
+    showInlineXRayPills: current.showInlineXRayPills ?? true,
     sceneModes: {
       for_you: 'inherit',
       following: 'inherit',

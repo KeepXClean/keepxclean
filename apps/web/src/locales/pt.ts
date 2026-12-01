@@ -16,7 +16,7 @@ export const pt: TranslationDictionary = {
     faq: 'Perguntas',
     privacy: 'Privacidade',
     github: 'GitHub',
-    downloadCta: 'Obter v0.4.0',
+    downloadCta: 'Obter v0.5.0',
     addToChrome: 'Adicionar ao Chrome',
     cwsBadge: 'Em análise na Chrome Web Store',
     cwsReviewBadge: 'Em análise na Chrome Web Store',
@@ -32,8 +32,8 @@ export const pt: TranslationDictionary = {
     headlineHighlight: 'nas respostas e no feed do X',
     subheadline:
       'Filtragem determinística local sobre as respostas GraphQL do X em < 1ms. Proteção oficial do @grok, bloqueio de respostas repetidas, pacotes públicos em 10 idiomas, pacotes offline e sincronização opcional sem permissões novas.',
-    ctaDownload: 'Baixar versão (v0.4.0)',
-    ctaPrimary: 'Baixar versão (v0.4.0)',
+    ctaDownload: 'Baixar versão (v0.5.0)',
+    ctaPrimary: 'Baixar versão (v0.5.0)',
     ctaStore: 'Adicionar ao Chrome',
     ctaSecondary: 'Ver código no GitHub',
     ctaGitHub: 'Ver código no GitHub',
@@ -83,7 +83,7 @@ export const pt: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.4.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
+        'KeepXClean v0.5.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -254,6 +254,30 @@ export const pt: TranslationDictionary = {
         desc: 'Adicione exceções direto na barra recolhida para palavras próprias, 45 regras públicas e pacotes offline, escolhendo entre Somente local, Silenciar no X ou Bloquear no X.',
       },
     },
+    v050Highlights: {
+      badge: 'Novidades da v0.5.0',
+      title: 'HUD Raio-X, radar global anti-impostores e caderno privado',
+      xrayHud: {
+        tag: 'HUD Raio-X sem requisições extras',
+        title: 'Painel Raio-X no HoverCard, contagem de listas e histórico de @handle',
+        desc: 'Exibe listagens públicas, afiliações oficiais, rótulos de paródia, X Articles, texto Alt e histórico local de trocas de @handle no cartão flutuante, mantendo os posts limpos.',
+      },
+      globalImpersonation: {
+        tag: 'Radar global de impostores',
+        title: 'Defesa anti-personificação em todas as cenas e dHash de avatar',
+        desc: 'Detecta esqueletos homóglifos, sufixos de golpe e avatares clonados no feed, respostas, busca e perfis contra âncoras protegidas, isentando contas declaradas de paródia.',
+      },
+      cyberNotebook: {
+        tag: 'Caderno privado de contas',
+        title: 'Tags em 2 segundos, evidência do post e pacotes .kxc-pack',
+        desc: 'Marque contas em 1 clique (Fonte de valor, Indicador reverso, Matriz IA, Promoção, Observação) com notas privadas, post vinculado, sync opcional e exportação segura .kxc-pack.json.',
+      },
+      crowdVerdictsAndSync: {
+        tag: 'Vereditos seguros · Silenciados',
+        title: 'Vereditos comunitários estruturados e importação de silenciados',
+        desc: 'Inclui tags objetivas (Impostor, Spam de IA, Cripto) com consenso antifraude, importação de silenciados do X, replay do histórico no simulador e compactação do cache inicial.',
+      },
+    },
   },
   architecture: {
     badge: 'Arquitetura Local-First',
@@ -312,10 +336,10 @@ export const pt: TranslationDictionary = {
     sectionDesc:
       'Baixar arquivo ZIP · Descompactar pasta · Ativar Modo de desenvolvedor no Chrome e carregar.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.4.0 · Pronto para limpar',
+    readyStatus: 'KeepXClean v0.5.0 · Pronto para limpar',
     step1Title: 'Passo 1: Baixar o pacote (.zip)',
     step1Desc:
-      'Baixe o arquivo keepxclean (v0.4.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
+      'Baixe o arquivo keepxclean (v0.5.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
     step1Action: 'Baixar arquivo ZIP',
     step2Title: 'Passo 2: Ativar o Modo de desenvolvedor',
     step2Desc:
@@ -384,7 +408,7 @@ export const pt: TranslationDictionary = {
     install: 'Guia de Instalação',
     faq: 'Perguntas Frequentes',
     githubRepo: 'Repositório no GitHub',
-    releaseZip: 'Versão v0.4.0 (.zip)',
+    releaseZip: 'Versão v0.5.0 (.zip)',
     statsApi: 'API de Estatísticas',
     issues: 'Rastreador de Problemas',
     privacyPolicy: 'Política de Privacidade (Bilíngue)',

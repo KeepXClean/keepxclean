@@ -2212,4 +2212,109 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       await fetchFreshSnapshot();
     }
   });
+
+  it('aggregates v0.5.0 structured crowd verdict tags, enforces impersonation consensus thresholds, and blocks reverse burner framing', async () => {
+    const ip = '198.51.100.55';
+    const fakeCloneUid = '1860000000000009999';
+    const realVitalikUid = '295218901';
+    const freshBurnerUid = String(
+      ((BigInt(Date.now()) - 1288834974657n) << 22n) + 123n
+    );
+
+    try {
+      // 1st vote for impersonation: counted in objective count, but imp consensus requires >= 2 independent voters
+      const v1 = await postWithIp('/v1/verdicts/report', ip, {
+        targetUid: fakeCloneUid,
+        targetScreenName: 'VitalikButer1n',
+        targetFollowersCount: 25,
+        tag: 'impersonation',
+        impersonatedUid: realVitalikUid,
+        impersonatedScreenName: 'VitalikButerin',
+        impersonatedFollowersCount: 5_500_000,
+        reporterUidHash: 'v050_voter_hash_01',
+        reporterAccountAgeDays: 400,
+      });
+      expect(v1.ok).toBe(true);
+      expect(v1.countedPublicly).toBe(true);
+
+      // 2nd vote adds ai_slop -> reaches minCount=2 so account enters snapshot, still only 1 impersonation vote so imp is undefined!
+      await postWithIp('/v1/verdicts/report', ip, {
+        targetUid: fakeCloneUid,
+        targetFollowersCount: 25,
+        tag: 'ai_slop',
+        reporterUidHash: 'v050_voter_hash_02',
+        reporterAccountAgeDays: 365,
+      });
+
+      let snap = await fetchFreshSnapshot();
+      expect(snap.counts[fakeCloneUid]).toBeDefined();
+      expect(snap.counts[fakeCloneUid]?.c).toBe(2);
+      expect(snap.counts[fakeCloneUid]?.tags).toEqual({
+        impersonation: 1,
+        ai_slop: 1,
+      });
+      expect(snap.counts[fakeCloneUid]?.imp).toBeUndefined();
+
+      // 3rd independent voter confirms impersonation of VitalikButerin -> consensus reached (imp.c === 2)!
+      await postWithIp('/v1/blocks/report', ip, {
+        targetUid: fakeCloneUid,
+        targetFollowersCount: 25,
+        tag: 'impersonation',
+        impersonatedUid: realVitalikUid,
+        impersonatedScreenName: 'VitalikButerin',
+        reporterUidHash: 'v050_voter_hash_03',
+        reporterAccountAgeDays: 500,
+      });
+
+      snap = await fetchFreshSnapshot();
+      expect(snap.counts[fakeCloneUid]).toEqual({
+        c: 3,
+        t: 'impersonation',
+        tags: {
+          impersonation: 2,
+          ai_slop: 1,
+        },
+        imp: {
+          u: realVitalikUid,
+          h: 'VitalikButerin',
+          c: 2,
+        },
+      });
+
+      // Reverse framing attack: accusing 2011 veteran realVitalikUid of impersonating a brand-new burner Snowflake UID
+      await postWithIp('/v1/verdicts/report', ip, {
+        targetUid: realVitalikUid,
+        targetFollowersCount: 5_500_000,
+        tag: 'impersonation',
+        impersonatedUid: freshBurnerUid,
+        impersonatedScreenName: 'my_new_burner',
+        impersonatedFollowersCount: 5,
+        reporterUidHash: 'v050_attacker_01',
+        reporterAccountAgeDays: 120,
+      });
+      await postWithIp('/v1/verdicts/report', ip, {
+        targetUid: realVitalikUid,
+        targetFollowersCount: 5_500_000,
+        tag: 'impersonation',
+        impersonatedUid: freshBurnerUid,
+        impersonatedScreenName: 'my_new_burner',
+        impersonatedFollowersCount: 5,
+        reporterUidHash: 'v050_attacker_02',
+        reporterAccountAgeDays: 120,
+      });
+
+      snap = await fetchFreshSnapshot();
+      expect(snap.counts[realVitalikUid]?.imp).toBeUndefined();
+    } finally {
+      await db.batch([
+        db
+          .prepare('DELETE FROM block_reports WHERE target_uid IN (?, ?)')
+          .bind(fakeCloneUid, realVitalikUid),
+        db
+          .prepare('DELETE FROM account_reputation WHERE target_uid IN (?, ?)')
+          .bind(fakeCloneUid, realVitalikUid),
+      ]);
+      await fetchFreshSnapshot();
+    }
+  });
 });

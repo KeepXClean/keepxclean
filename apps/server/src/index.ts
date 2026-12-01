@@ -3,12 +3,15 @@ import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import {
   DEFAULT_CLOUD_KEYWORDS,
+  deriveAccountAgeDaysFromRestId,
+  HIGH_FOLLOWER_IMPERSONATION_VOTES,
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
   isCloudKeywordLangGroup,
   isCloudKeywordPackCategory,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
   MAX_KEYWORD_EXCLUDE_WORDS,
   mergeCloudKeywords,
+  MIN_IMPERSONATION_CONSENSUS_VOTES,
   MIN_REPORTER_ACCOUNT_AGE_DAYS,
   SITE_DOMAIN,
   type BatchBlockImportPayload,
@@ -18,6 +21,7 @@ import {
   type CrowdBlockSnapshot,
   type KeywordMatchScope,
   type KeywordRuleItem,
+  type ObjectiveBlockReasonTag,
 } from '@keepxclean/shared';
 
 export interface Env {
@@ -36,12 +40,18 @@ const VALID_TAGS: BlockReasonTag[] = [
   'scam',
   'ad',
   'bot',
+  'impersonation',
+  'ai_slop',
+  'crypto_shill',
   'other',
 ];
 
-const OBJECTIVE_TAGS: readonly Exclude<BlockReasonTag, 'other'>[] = [
+const OBJECTIVE_TAGS: readonly ObjectiveBlockReasonTag[] = [
   'ad',
+  'ai_slop',
   'bot',
+  'crypto_shill',
+  'impersonation',
   'nsfw',
   'scam',
   'spam',
@@ -109,6 +119,8 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
         tag TEXT NOT NULL DEFAULT 'other',
         weight INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL,
+        impersonated_uid TEXT DEFAULT NULL,
+        impersonated_handle TEXT DEFAULT NULL,
         PRIMARY KEY (target_uid, reporter_hash)
       )
     `),
@@ -128,7 +140,13 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
         scam_count INTEGER NOT NULL DEFAULT 0,
         ad_count INTEGER NOT NULL DEFAULT 0,
         bot_count INTEGER NOT NULL DEFAULT 0,
+        impersonation_count INTEGER NOT NULL DEFAULT 0,
+        ai_slop_count INTEGER NOT NULL DEFAULT 0,
+        crypto_shill_count INTEGER NOT NULL DEFAULT 0,
         dominant_tag TEXT NOT NULL DEFAULT 'other',
+        top_impersonated_uid TEXT DEFAULT NULL,
+        top_impersonated_handle TEXT DEFAULT NULL,
+        top_impersonated_votes INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL
       )
     `),
@@ -199,6 +217,65 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
       }
     }
   }
+
+  const ensureTableColumns = async (
+    table: string,
+    cols: Array<[string, string]>
+  ) => {
+    const info = await db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all<{ name: string }>();
+    const present = new Set((info.results ?? []).map((c) => c.name));
+    for (const [colName, ddl] of cols) {
+      if (!present.has(colName)) {
+        try {
+          await db.prepare(ddl).run();
+        } catch (error) {
+          if (!isDuplicateColumnError(error)) {
+            throw error;
+          }
+        }
+      }
+    }
+  };
+
+  await ensureTableColumns('block_reports', [
+    [
+      'impersonated_uid',
+      'ALTER TABLE block_reports ADD COLUMN impersonated_uid TEXT DEFAULT NULL',
+    ],
+    [
+      'impersonated_handle',
+      'ALTER TABLE block_reports ADD COLUMN impersonated_handle TEXT DEFAULT NULL',
+    ],
+  ]);
+
+  await ensureTableColumns('account_reputation', [
+    [
+      'impersonation_count',
+      'ALTER TABLE account_reputation ADD COLUMN impersonation_count INTEGER NOT NULL DEFAULT 0',
+    ],
+    [
+      'ai_slop_count',
+      'ALTER TABLE account_reputation ADD COLUMN ai_slop_count INTEGER NOT NULL DEFAULT 0',
+    ],
+    [
+      'crypto_shill_count',
+      'ALTER TABLE account_reputation ADD COLUMN crypto_shill_count INTEGER NOT NULL DEFAULT 0',
+    ],
+    [
+      'top_impersonated_uid',
+      'ALTER TABLE account_reputation ADD COLUMN top_impersonated_uid TEXT DEFAULT NULL',
+    ],
+    [
+      'top_impersonated_handle',
+      'ALTER TABLE account_reputation ADD COLUMN top_impersonated_handle TEXT DEFAULT NULL',
+    ],
+    [
+      'top_impersonated_votes',
+      'ALTER TABLE account_reputation ADD COLUMN top_impersonated_votes INTEGER NOT NULL DEFAULT 0',
+    ],
+  ]);
 }
 
 async function ensureSchema(db: D1Database): Promise<void> {
@@ -326,27 +403,31 @@ function sanitizeNonNegativeInt(value: unknown, fallback = 0): number {
 function resolveObjectiveDominantTag(row: {
   dominant_tag: unknown;
   ad_count: unknown;
+  ai_slop_count?: unknown;
   bot_count: unknown;
+  crypto_shill_count?: unknown;
+  impersonation_count?: unknown;
   nsfw_count: unknown;
   scam_count: unknown;
   spam_count: unknown;
-}): Exclude<BlockReasonTag, 'other'> {
+}): ObjectiveBlockReasonTag {
   if (
     typeof row.dominant_tag === 'string' &&
-    OBJECTIVE_TAGS.includes(
-      row.dominant_tag as Exclude<BlockReasonTag, 'other'>
-    )
+    OBJECTIVE_TAGS.includes(row.dominant_tag as ObjectiveBlockReasonTag)
   ) {
-    return row.dominant_tag as Exclude<BlockReasonTag, 'other'>;
+    return row.dominant_tag as ObjectiveBlockReasonTag;
   }
-  const candidates: Array<[Exclude<BlockReasonTag, 'other'>, number]> = [
+  const candidates: Array<[ObjectiveBlockReasonTag, number]> = [
     ['ad', sanitizeNonNegativeInt(row.ad_count)],
+    ['ai_slop', sanitizeNonNegativeInt(row.ai_slop_count)],
     ['bot', sanitizeNonNegativeInt(row.bot_count)],
+    ['crypto_shill', sanitizeNonNegativeInt(row.crypto_shill_count)],
+    ['impersonation', sanitizeNonNegativeInt(row.impersonation_count)],
     ['nsfw', sanitizeNonNegativeInt(row.nsfw_count)],
     ['scam', sanitizeNonNegativeInt(row.scam_count)],
     ['spam', sanitizeNonNegativeInt(row.spam_count)],
   ];
-  let bestTag: Exclude<BlockReasonTag, 'other'> = 'spam';
+  let bestTag: ObjectiveBlockReasonTag = 'spam';
   let bestCount = -1;
   for (const [tag, count] of candidates) {
     if (count > bestCount) {
@@ -461,10 +542,16 @@ export async function buildAndSaveSnapshot(
        scam_count,
        ad_count,
        bot_count,
-       (spam_count + nsfw_count + scam_count + ad_count + bot_count) AS objective_count,
-       dominant_tag
+       impersonation_count,
+       ai_slop_count,
+       crypto_shill_count,
+       (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) AS objective_count,
+       dominant_tag,
+       top_impersonated_uid,
+       top_impersonated_handle,
+       top_impersonated_votes
      FROM account_reputation
-     WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= ?
+     WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) >= ?
      ORDER BY objective_count DESC, target_uid ASC
      LIMIT 100000`
   )
@@ -477,8 +564,14 @@ export async function buildAndSaveSnapshot(
       scam_count: number;
       ad_count: number;
       bot_count: number;
+      impersonation_count: number;
+      ai_slop_count: number;
+      crypto_shill_count: number;
       objective_count: number;
       dominant_tag: string;
+      top_impersonated_uid: string | null;
+      top_impersonated_handle: string | null;
+      top_impersonated_votes: number;
     }>();
 
   const statsRow = await env.DB.prepare(
@@ -493,12 +586,17 @@ export async function buildAndSaveSnapshot(
     ) {
       continue;
     }
+    const spamC = sanitizeNonNegativeInt(row.spam_count);
+    const nsfwC = sanitizeNonNegativeInt(row.nsfw_count);
+    const scamC = sanitizeNonNegativeInt(row.scam_count);
+    const adC = sanitizeNonNegativeInt(row.ad_count);
+    const botC = sanitizeNonNegativeInt(row.bot_count);
+    const impC = sanitizeNonNegativeInt(row.impersonation_count);
+    const aiSlopC = sanitizeNonNegativeInt(row.ai_slop_count);
+    const cryptoC = sanitizeNonNegativeInt(row.crypto_shill_count);
+
     const sanitizedObjectiveSum =
-      sanitizeNonNegativeInt(row.spam_count) +
-      sanitizeNonNegativeInt(row.nsfw_count) +
-      sanitizeNonNegativeInt(row.scam_count) +
-      sanitizeNonNegativeInt(row.ad_count) +
-      sanitizeNonNegativeInt(row.bot_count);
+      spamC + nsfwC + scamC + adC + botC + impC + aiSlopC + cryptoC;
     const objectiveCount = Math.min(
       Number.MAX_SAFE_INTEGER,
       sanitizedObjectiveSum > 0
@@ -508,16 +606,67 @@ export async function buildAndSaveSnapshot(
     if (objectiveCount < minCount) {
       continue;
     }
+    const isHighFollower =
+      sanitizeNonNegativeInt(row.followers_count) >=
+      HIGH_FOLLOWER_PROTECT_THRESHOLD;
+
     const entry: CrowdAccountEntry = {
       c: objectiveCount,
       t: resolveObjectiveDominantTag(row),
     };
-    if (
-      sanitizeNonNegativeInt(row.followers_count) >=
-      HIGH_FOLLOWER_PROTECT_THRESHOLD
-    ) {
+    if (isHighFollower) {
       entry.p = true;
     }
+
+    const tagPairs: Array<[ObjectiveBlockReasonTag, number]> = [
+      ['spam', spamC],
+      ['nsfw', nsfwC],
+      ['scam', scamC],
+      ['ad', adC],
+      ['bot', botC],
+      ['impersonation', impC],
+      ['ai_slop', aiSlopC],
+      ['crypto_shill', cryptoC],
+    ];
+    let distinctNonZeroTags = 0;
+    const tagsMap: Partial<Record<ObjectiveBlockReasonTag, number>> = {};
+    for (const [k, v] of tagPairs) {
+      if (v > 0) {
+        distinctNonZeroTags += 1;
+        tagsMap[k] = v;
+      }
+    }
+    const hasRichV050Tag = impC + aiSlopC + cryptoC > 0;
+    if (hasRichV050Tag || (distinctNonZeroTags >= 2 && objectiveCount >= 3)) {
+      entry.tags = tagsMap;
+    }
+
+    const topImpUid =
+      typeof row.top_impersonated_uid === 'string'
+        ? row.top_impersonated_uid.trim()
+        : '';
+    const topImpVotes = sanitizeNonNegativeInt(row.top_impersonated_votes);
+    const reqImpVotes = isHighFollower
+      ? HIGH_FOLLOWER_IMPERSONATION_VOTES
+      : MIN_IMPERSONATION_CONSENSUS_VOTES;
+    if (
+      topImpUid &&
+      /^\d{1,25}$/.test(topImpUid) &&
+      topImpUid !== row.target_uid &&
+      topImpVotes >= reqImpVotes
+    ) {
+      const topImpHandle =
+        typeof row.top_impersonated_handle === 'string' &&
+        /^[a-zA-Z0-9_]{1,15}$/.test(row.top_impersonated_handle.trim())
+          ? row.top_impersonated_handle.trim()
+          : undefined;
+      entry.imp = {
+        u: topImpUid,
+        ...(topImpHandle ? { h: topImpHandle } : {}),
+        c: topImpVotes,
+      };
+    }
+
     counts[row.target_uid] = entry;
   }
 
@@ -799,9 +948,10 @@ app.get('/v1/snapshot', handleGetSnapshot);
 app.get('/v1/snapshot.json', handleGetSnapshot);
 
 /**
- * Report a single blocked X account to the crowd-sourced reputation database.
+ * Report a single blocked or crowd-evaluated X account to the structured reputation database.
+ * Strictly stores enum tags and numeric UIDs only (zero free-text UGC).
  */
-app.post('/v1/blocks/report', async (c) => {
+async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
   await ensureSchema(c.env.DB);
 
   let rawBody: unknown;
@@ -867,17 +1017,72 @@ app.post('/v1/blocks/report', async (c) => {
     typeof body.targetName === 'string' && body.targetName.trim().length > 0
       ? body.targetName.slice(0, 80)
       : null;
+
+  // Anti-Framing Validation for `(targetUid -> impersonatedUid)` claims
+  let impersonatedUid: string | null = null;
+  let impersonatedHandle: string | null = null;
+  if (tag === 'impersonation') {
+    const rawImpUid = normalizeScalarUid(body.impersonatedUid);
+    if (/^\d{1,25}$/.test(rawImpUid) && rawImpUid !== targetUid) {
+      const impFollowers = sanitizeNonNegativeInt(
+        body.impersonatedFollowersCount,
+        0
+      );
+      const followerAsymmetryFraming =
+        (targetFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD &&
+          impFollowers > 0 &&
+          targetFollowers > impFollowers * 2) ||
+        (targetFollowers >= 5000 &&
+          impFollowers > 0 &&
+          targetFollowers > impFollowers * 5);
+
+      const targetSnowflakeAge = deriveAccountAgeDaysFromRestId(targetUid, now);
+      const impSnowflakeAge = deriveAccountAgeDaysFromRestId(rawImpUid, now);
+      const reverseBurnerFraming =
+        targetSnowflakeAge !== null &&
+        impSnowflakeAge !== null &&
+        impSnowflakeAge < 90 &&
+        targetSnowflakeAge > impSnowflakeAge + 365;
+
+      if (!followerAsymmetryFraming && !reverseBurnerFraming) {
+        impersonatedUid = rawImpUid;
+        if (typeof body.impersonatedScreenName === 'string') {
+          const cleanImpHandle = body.impersonatedScreenName
+            .trim()
+            .replace(/^@/, '');
+          if (/^[a-zA-Z0-9_]{1,15}$/.test(cleanImpHandle)) {
+            impersonatedHandle = cleanImpHandle;
+          }
+        }
+      }
+    }
+  }
+
   const statements = [
     c.env.DB.prepare(
-      `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at) VALUES (?, ?, ?, 1, ?)`
-    ).bind(targetUid, reporterHash, tag, now),
+      `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at, impersonated_uid, impersonated_handle) VALUES (?, ?, ?, 1, ?, ?, ?)`
+    ).bind(
+      targetUid,
+      reporterHash,
+      tag,
+      now,
+      impersonatedUid,
+      impersonatedHandle
+    ),
   ];
-  if (tag !== 'other')
+  if (tag !== 'other') {
     statements.push(
       c.env.DB.prepare(
-        'UPDATE block_reports SET tag = ? WHERE target_uid = ? AND reporter_hash = ?'
-      ).bind(tag, targetUid, reporterHash)
+        'UPDATE block_reports SET tag = ?, impersonated_uid = ?, impersonated_handle = ? WHERE target_uid = ? AND reporter_hash = ?'
+      ).bind(
+        tag,
+        impersonatedUid,
+        impersonatedHandle,
+        targetUid,
+        reporterHash
+      )
     );
+  }
   statements.push(
     aggregateAccount(
       c.env.DB,
@@ -893,9 +1098,12 @@ app.post('/v1/blocks/report', async (c) => {
 
   const updated = await c.env.DB.prepare(
     `SELECT
-       (spam_count + nsfw_count + scam_count + ad_count + bot_count) AS objective_count,
+       (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) AS objective_count,
        dominant_tag,
-       followers_count
+       followers_count,
+       top_impersonated_uid,
+       top_impersonated_handle,
+       top_impersonated_votes
      FROM account_reputation
      WHERE target_uid = ?`
   )
@@ -904,6 +1112,9 @@ app.post('/v1/blocks/report', async (c) => {
       objective_count: number;
       dominant_tag: string;
       followers_count: number;
+      top_impersonated_uid: string | null;
+      top_impersonated_handle: string | null;
+      top_impersonated_votes: number;
     }>();
 
   const fallbackCount = tag === 'other' ? 0 : 1;
@@ -930,8 +1141,19 @@ app.post('/v1/blocks/report', async (c) => {
     dominantTag,
     highFollowerProtected:
       effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
+    ...(updated?.top_impersonated_uid &&
+    sanitizeNonNegativeInt(updated.top_impersonated_votes) >= 1
+      ? {
+          impersonationVotes: sanitizeNonNegativeInt(
+            updated.top_impersonated_votes
+          ),
+        }
+      : {}),
   });
-});
+}
+
+app.post('/v1/blocks/report', handleReportVerdict);
+app.post('/v1/verdicts/report', handleReportVerdict);
 
 /**
  * Explicitly retract a report. The new UI cancels pending reports before submission.
@@ -1078,7 +1300,7 @@ app.get('/v1/stats', async (c) => {
   const stats = await c.env.DB.prepare(
     `SELECT
       COUNT(*) as total_flagged_accounts,
-      COALESCE(SUM(CASE WHEN (spam_count + nsfw_count + scam_count + ad_count + bot_count) >= ? THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
+      COALESCE(SUM(CASE WHEN (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) >= ? THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
       COALESCE(SUM(block_count), 0) as total_votes
      FROM account_reputation
      WHERE block_count >= 1`

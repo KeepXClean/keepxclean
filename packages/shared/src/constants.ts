@@ -20,6 +20,8 @@ export const STORAGE_KEYS = {
   INTERCEPTION_LOGS: 'kxc_interception_logs_v1',
   STATS: 'kxc_stats_v1',
   VIEWER_PROFILE: 'kxc_viewer_profile_v1',
+  HANDLE_HISTORY: 'kxc_handle_history_v1',
+  PROTECTED_ANCHORS: 'kxc_protected_anchors_v1',
 } as const;
 
 export const MAX_INTERCEPTION_LOGS = 200;
@@ -39,12 +41,13 @@ export const MAX_RULE_PACK_BYTES = 2 * 1024 * 1024;
 export const MAX_RULE_PACK_KEYWORDS = 200;
 export const MAX_RULE_PACK_DOMAINS = 200;
 export const MAX_RULE_PACK_BLOCKED_UIDS = 2000;
+export const MAX_RULE_PACK_ACCOUNT_TAGS = 500;
 export const MAX_RULE_PACK_REGEX_LENGTH = 500;
 
 /**
- * Preset Upgrade Migration & Engine v3/v4 Anti-False-Positive Constants
+ * Preset Upgrade Migration & Engine v3/v4/v5 Anti-False-Positive Constants
  */
-export const CURRENT_PRESET_VERSION = 4;
+export const CURRENT_PRESET_VERSION = 5;
 export const DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT = 20_000;
 export const HIGH_LIKE_REPLY_MIN_FAVORITES = 50;
 export const HIGH_LIKE_REPLY_MIN_RATIO = 0.002;
@@ -73,4 +76,19 @@ export const BLUE_REPLY_SPAM_MIN_STATUSES_FOR_RATE = 500;
 export const BLUE_REPLY_SPAM_DAILY_RATE_THRESHOLD = 50;
 export const BLUE_REPLY_SPAM_SHORT_EXTRA_WEIGHT = 2;
 export const BLUE_REPLY_SPAM_SHORT_MIN_FLOOR = 8;
+
+/**
+ * Engine v5: X-Ray HUD, Account Notes, Handle History & Impersonation Radar Constants
+ */
+export const MAX_ACCOUNT_NOTES = 500;
+export const MAX_ACCOUNT_NOTE_LABEL_LENGTH = 24;
+export const MAX_ACCOUNT_NOTE_MEMO_LENGTH = 160;
+export const MAX_ACCOUNT_NOTE_SNIPPET_LENGTH = 140;
+export const MAX_PROTECTED_ANCHORS = 2000;
+export const MAX_HANDLE_HISTORY_ENTRIES = 5000;
+export const MAX_HANDLE_HISTORY_PER_UID = 3;
+export const MIN_IMPERSONATION_CONSENSUS_VOTES = 2;
+export const HIGH_FOLLOWER_IMPERSONATION_VOTES = 10;
+export const INLINE_NEWBIE_MAX_AGE_DAYS = 7;
+export const SUBSTANTIVE_ALT_TEXT_MIN_WEIGHT = 12;
 

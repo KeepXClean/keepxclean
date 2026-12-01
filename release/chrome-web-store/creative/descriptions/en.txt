@@ -11,8 +11,8 @@ Filter spam replies, same-thread copy-paste duplicates, impersonators and promot
 • Clean up without losing context.
 Collapse unwanted posts, inspect the reason, jump straight to adjust the matched rule or disable a specific item in one click, test rules locally in < 1 ms in the Dry-Run Sandbox, review suspected false positives in History, and export a local Battle Report PNG.
 
-• Keep the people you trust.
-Manage block and allow lists by permanent account ID. Import your existing X blocklist directly from the quick-start card or Accounts page.
+• Keep the people you trust — with X-Ray context and private notes.
+Inspect account age, list inclusions, Parody labels, and local @handle rename history inside X HoverCards; catch lookalike impersonators across timelines and replies; attach private 2-second notebook tags; and import your existing X blocked or muted accounts by permanent ID.
 
 • Local filtering. Clear choices.
 10 languages and light or dark themes, plus local-only parse health self-check. Optional chrome.storage.sync cross-device settings sync, X block sync and community reporting are all off by default.
@@ -21,7 +21,7 @@ LOCAL-FIRST PRIVACY
 
 KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X, never sent to KeepXClean servers. Optional community reporting is described in the privacy policy.
 
-Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules and settings while local blocklists, allowlists and logs stay on device; parse health checks run strictly locally with zero telemetry.
+Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules, settings and private account notes while local blocklists, allowlists and logs stay on device; parse health checks run strictly locally with zero telemetry.
 
 KeepXClean is an independent project. It is not affiliated with, endorsed by, or produced by X Corp.
 
