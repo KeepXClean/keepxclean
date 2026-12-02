@@ -303,6 +303,68 @@ jobs:
             echo "Optional CWS_* secrets not set; skipping automatic Chrome Web Store upload."
             exit 0
           fi
+
+          node -e '
+            (async () => {
+              const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({
+                  client_id: process.env.CLIENT_ID,
+                  client_secret: process.env.CLIENT_SECRET,
+                  refresh_token: process.env.REFRESH_TOKEN,
+                  grant_type: "refresh_token",
+                }),
+              });
+              if (!tokenResp.ok) {
+                throw new Error(`OAuth token exchange failed: HTTP ${tokenResp.status}`);
+              }
+              const { access_token: token } = await tokenResp.json();
+              const base = `https://chromewebstore.googleapis.com/v2/publishers/${process.env.PUBLISHER_ID}/items/${process.env.EXTENSION_ID}`;
+              const getState = async () => {
+                const r = await fetch(`${base}:fetchStatus`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                if (!r.ok) {
+                  throw new Error(`fetchStatus failed: HTTP ${r.status} ${await r.text()}`);
+                }
+                const j = await r.json();
+                return {
+                  state: j?.submittedItemRevisionStatus?.state || "NONE",
+                  publishedState: j?.publishedItemRevisionStatus?.state || "NONE",
+                };
+              };
+
+              const initial = await getState();
+              console.log(`CWS item status before upload: submitted=${initial.state}, published=${initial.publishedState}`);
+              if (initial.state === "PENDING_REVIEW" || initial.state === "STAGED") {
+                console.log(`Active CWS submission (${initial.state}) detected; calling :cancelSubmission before uploading superseded package...`);
+                const cancelResp = await fetch(`${base}:cancelSubmission`, {
+                  method: "POST",
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: "{}",
+                });
+                if (!cancelResp.ok) {
+                  console.warn(`cancelSubmission returned HTTP ${cancelResp.status}: ${await cancelResp.text()}`);
+                } else {
+                  console.log("cancelSubmission accepted; waiting for CWS revision state to clear...");
+                  for (let i = 1; i <= 20; i++) {
+                    await new Promise((r) => setTimeout(r, 3000));
+                    const cur = await getState();
+                    console.log(`Poll ${i}/20: submitted=${cur.state}`);
+                    if (cur.state !== "PENDING_REVIEW" && cur.state !== "STAGED") break;
+                  }
+                }
+              }
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
+
           ZIP_FILE=$(ls dist-ext/*-chrome.zip | head -n 1)
           npx --yes chrome-webstore-upload-cli@4 \
             --source "$ZIP_FILE" \

@@ -46,7 +46,7 @@ description: >-
    ```
 
 5. **CI 与线上核验**
-   - 用 `gh run list -b v<X.Y.Z> -L 1` / `gh run view <runId>` 确认四项任务全部成功：`verify`、`deploy-server`、`deploy-web`、`release-extension`（`chrome-webstore-upload-cli@4` 自动上传 `.zip` 并提交审核、过审后 100% 自动发布）。
+   - 用 `gh run list -b v<X.Y.Z> -L 1` / `gh run view <runId>` 确认四项任务全部成功：`verify`、`deploy-server`、`deploy-web`、`release-extension`（若上一版本仍处于 `PENDING_REVIEW` / `STAGED`，工作流会先自动调用 CWS API v2 `:cancelSubmission` 撤回旧审核，再通过 `chrome-webstore-upload-cli@4` 上传新 `.zip` 并提交审核、过审后 100% 自动发布）。
    - 用 `gh release view v<X.Y.Z>` 核验 GitHub Release 正文与 `.zip` 附件，并抽检线上 `keepxclean.com` 与 `cdn.keepxclean.com/v1/snapshot.json`。
 
 ---

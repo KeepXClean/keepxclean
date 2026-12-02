@@ -230,7 +230,7 @@ export function mockChrome(
     runtime: {
       id: 'test-extension',
       getURL: (path: string) => `chrome-extension://test/${path}`,
-      getManifest: vi.fn(() => ({ version: '0.6.0' })),
+      getManifest: vi.fn(() => ({ version: '0.6.1' })),
       sendMessage: vi.fn(),
       onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
     },

@@ -4,6 +4,12 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-02
+
+### Fixed
+- **uBlock Origin Lite `XMLHttpRequest` Coexistence on `x.com` (`@keepxclean/extension`, [#1](https://github.com/KeepXClean/keepxclean/pull/1) — thanks `@ryanchen01`)**: Replaced `XMLHttpRequest.prototype` mutation and own-property `response`/`responseText` getters in `page-interceptor.content.ts` with an ES6 `XMLHttpRequest` subclass backed by a `WeakMap` (reading strictly via `super.response` and caching parsed `responseType = 'json'` objects), eliminating `RangeError: Maximum call stack size exceeded` infinite recursion and shadowed pruning when used alongside uBlock Origin Lite's `json-prune-xhr-response` in Optimal/Complete modes across both injection orders, as well as stale getter leakage on XHR instance reuse.
+- **Hardened Synthetic `fetch` `Response` Headers & Metadata (`@keepxclean/extension`)**: Cloned headers on modified GraphQL `window.fetch` responses to strip stale `content-encoding` and `content-length`, while preserving configurable `ok`, `redirected`, `type`, and `url` properties.
+
 ## [0.6.0] - 2026-12-02
 
 ### Added

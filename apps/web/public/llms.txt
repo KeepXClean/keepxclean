@@ -13,7 +13,7 @@ KeepXClean evaluates tweet payloads already delivered to your browser via X's ow
 - [Bilingual Privacy Policy](https://keepxclean.com/privacy/): Complete English and Simplified Chinese privacy disclosures covering local storage, X session boundaries, and optional pseudonymous crowd reporting.
 - [Extended Technical Reference (`llms-full.txt`)](https://keepxclean.com/llms-full.txt): Deep-dive documentation of KeepXClean's rule engine, anti-false-positive exemptions, X Card parsing, Timed Mute, inline Exclude Words, and security model.
 
-## Key Capabilities (`v0.6.0`)
+## Key Capabilities (`v0.6.1`)
 
 - **Post X-Ray Sub-Header Velocity Strip & 48h Local Top Signal Radar**: Displays live view velocity, views-per-follower ratio, save-to-like ratio, and unwound destination domains right below author names on main feeds (keeping clean replies at 0px clutter); highlights `🚀 Rising Hit`, `💎 High-Save`, and `🎯 High views · Low replies` posts with plain-language diagnostic reasons, and caches up to 100 gems strictly on-device (`kxc_top_signals_v1`, never uploaded or synced).
 - **Sub-5s Sniper Bot Defense, Cross-Thread Dedup & Feed Clutter Cleaner**: Intercepts ultra-fast webhook/LLM sniper replies via Snowflake millisecond deltas and cross-thread copypasta spam, strips GraphQL `"Discover more"`, `"Who to follow"`, `"Communities to join"`, and Premium upsell modules, and adds optional right-sidebar / floating Grok declutter switches.
