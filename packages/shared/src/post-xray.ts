@@ -608,7 +608,9 @@ export function evaluateTweetXRay(
   }
   const primaryDomain =
     unwoundUrls[0]?.domain ??
-    (candidateUrls[0] ? (extractHostnameFromUrl(candidateUrls[0]) ?? undefined) : undefined);
+    (candidateUrls[0] && candidateUrls[0].length <= 2048
+      ? (extractHostnameFromUrl(candidateUrls[0]) ?? undefined)
+      : undefined);
 
   const signals: PostXRaySignalItem[] = [];
 

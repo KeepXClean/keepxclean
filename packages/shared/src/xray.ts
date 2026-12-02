@@ -27,13 +27,17 @@ import {
   type SupportedLocale,
 } from './types';
 
+const ZERO_WIDTH_TEST_RE =
+  /(?:\u00AD|\u034F|\u061C|\u180E|\u200B|\u200C|\u200E|\u200F|[\u202A-\u202E]|[\u2060-\u2069]|\uFEFF)/;
 const ZERO_WIDTH_FORMAT_RE =
-  /(?:\u00AD|\u034F|\u061C|\u180E|\u200B|\u200C|\u200E|\u200F|[\u202A-\u202E]|[\u2060-\u2069]|\uFEFF)/gu;
+  /(?:\u00AD|\u034F|\u061C|\u180E|\u200B|\u200C|\u200E|\u200F|[\u202A-\u202E]|[\u2060-\u2069]|\uFEFF)+/g;
 
+const CONFUSABLE_DOT_TEST_RE = /[\u2024\uFE52\uFF0E\u3002\uFF61]/;
 const CONFUSABLE_DOT_BETWEEN_ALNUM_RE =
   /([a-zA-Z0-9])[\u2024\uFE52\uFF0E\u3002\uFF61]([a-zA-Z0-9])/g;
 
 const NEEDS_NFKC_FOLD_RE = /[\uFF01-\uFF5E]|[\uD835][\uDC00-\uDFFF]/;
+const NFKC_EVASION_RUN_RE = /[\uFF01-\uFF5E]+|(?:[\uD835][\uDC00-\uDFFF])+/g;
 
 const MIXED_TOKEN_RE = /[\p{L}\p{N}_.-]{2,64}/gu;
 const HAS_ASCII_ALPHA_RE = /[a-zA-Z]/;
@@ -359,11 +363,15 @@ export function normalizeAntiEvasionText(raw: string): string {
   }
   if (!hasNonAscii) return raw;
 
-  let out = raw.replace(ZERO_WIDTH_FORMAT_RE, '');
+  let out = ZERO_WIDTH_TEST_RE.test(raw)
+    ? raw.replace(ZERO_WIDTH_FORMAT_RE, '')
+    : raw;
   if (NEEDS_NFKC_FOLD_RE.test(out)) {
-    out = out.normalize('NFKC');
+    out = out.replace(NFKC_EVASION_RUN_RE, (m) => m.normalize('NFKC'));
   }
-  out = out.replace(CONFUSABLE_DOT_BETWEEN_ALNUM_RE, '$1.$2');
+  if (CONFUSABLE_DOT_TEST_RE.test(out)) {
+    out = out.replace(CONFUSABLE_DOT_BETWEEN_ALNUM_RE, '$1.$2');
+  }
 
   if (HAS_ASCII_ALPHA_RE.test(out) && HAS_CYRILLIC_OR_GREEK_RE.test(out)) {
     out = out.replace(MIXED_TOKEN_RE, (token) => {
@@ -581,16 +589,22 @@ export function detectGlobalImpersonation(
     return undefined;
   }
 
-  const bioUrlsJoined = Array.isArray(author.bioUrls)
-    ? author.bioUrls.join(' ')
-    : '';
-  const combinedContextText = normalizeAntiEvasionText(
-    `${author.bio ?? ''} ${bioUrlsJoined} ${ctx.tweetAndUrlText ?? ''}`
-  );
-  const hasPhishingOrLure = HIGH_RISK_BIO_OR_LURE_RE.test(combinedContextText);
+  let cachedHasLure: boolean | undefined;
+  const getHasPhishingOrLure = (): boolean => {
+    if (cachedHasLure !== undefined) return cachedHasLure;
+    const bioUrlsJoined = Array.isArray(author.bioUrls)
+      ? author.bioUrls.slice(0, 10).map((u) => u.slice(0, 512)).join(' ')
+      : '';
+    const boundedTweetText = (ctx.tweetAndUrlText ?? '').slice(0, 4096);
+    const combinedContextText = normalizeAntiEvasionText(
+      `${(author.bio ?? '').slice(0, 600)} ${bioUrlsJoined} ${boundedTweetText}`
+    );
+    cachedHasLure = HIGH_RISK_BIO_OR_LURE_RE.test(combinedContextText);
+    return cachedHasLure;
+  };
 
   // Respect X's official Parody / Commentary / Fan label unless the account carries phishing/DM lures
-  if (author.parodyLabel && !hasPhishingOrLure) {
+  if (author.parodyLabel && !getHasPhishingOrLure()) {
     ctx.onParodyExempted?.();
     return undefined;
   }
@@ -739,7 +753,7 @@ export function detectGlobalImpersonation(
       author.followersCount < Math.max(1000, anchorFollowers * 0.02) &&
       (isFocal ||
         sameOrCloseName ||
-        hasPhishingOrLure ||
+        getHasPhishingOrLure() ||
         (author.accountAgeDays > 0 && author.accountAgeDays < 90) ||
         author.followersCount < 300)
     ) {
@@ -783,11 +797,11 @@ export function detectGlobalImpersonation(
           (anchorNoUnderscore.length >= 9 && (dist <= 2 || skelDist <= 2)) ||
           (anchorNoUnderscore.length >= 6 &&
             isSubstringClone &&
-            (sameOrCloseName || hasPhishingOrLure));
+            (sameOrCloseName || getHasPhishingOrLure()));
         if (
           tightHandleHit &&
           (sameOrCloseName ||
-            hasPhishingOrLure ||
+            getHasPhishingOrLure() ||
             author.followersCount < Math.min(500, anchorFollowers * 0.005))
         ) {
           return {
@@ -822,7 +836,7 @@ export function detectGlobalImpersonation(
         };
       }
       if (
-        hasPhishingOrLure ||
+        getHasPhishingOrLure() ||
         (isFocal &&
           ((author.accountAgeDays > 0 && author.accountAgeDays < 30) ||
             author.followersCount < 50)) ||
