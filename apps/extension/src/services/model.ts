@@ -1,4 +1,5 @@
 import type {
+  AboutAccountRecord,
   AccountListEntry,
   AccountNoteEntry,
   BlockReasonTag,
@@ -13,8 +14,11 @@ import type {
   KeywordRuleItem,
   MatchedTarget,
   ObjectiveBlockReasonTag,
+  PostXRayConfig,
   ProtectedAnchor,
   TimedMutePreset,
+  TopSignalEntry,
+  UICleanConfig,
   ViewerProfile,
 } from '@keepxclean/shared';
 import {
@@ -82,6 +86,8 @@ export type SyncedConfigFields = Pick<
   | 'exemptFollowers'
   | 'profileSceneBadgeOnly'
   | 'showInlineXRayPills'
+  | 'postXRay'
+  | 'uiClean'
   | 'locale'
   | 'theme'
   | 'enableCloudKeywords'
@@ -193,6 +199,8 @@ export interface AppState {
   imports: ImportJob[];
   handleHistory?: Record<string, HandleHistoryRecord>;
   protectedAnchors?: Record<string, ProtectedAnchor>;
+  topSignals?: TopSignalEntry[];
+  aboutAccounts?: Record<string, AboutAccountRecord>;
 }
 export type ConfigPatch = Partial<
   Pick<
@@ -219,9 +227,11 @@ export type ConfigPatch = Partial<
     | 'accountNotes'
   >
 > & {
+  postXRay?: Partial<PostXRayConfig>;
+  uiClean?: Partial<UICleanConfig>;
   rules?: {
     [K in keyof FilterRulesConfig]?: Partial<
-      Omit<FilterRulesConfig[K], 'items'>
+      Omit<NonNullable<FilterRulesConfig[K]>, 'items'>
     >;
   };
 };
@@ -263,6 +273,11 @@ export type Command =
   | { type: 'anchor.save'; anchor: ProtectedAnchor }
   | { type: 'anchor.delete'; uid: string }
   | { type: 'xray.observe'; authors: ObservedAuthorInput[] }
+  | { type: 'topSignal.upsert'; entries: TopSignalEntry[] }
+  | { type: 'topSignal.pin'; tweetId: string; pinned: boolean }
+  | { type: 'topSignal.delete'; tweetId: string }
+  | { type: 'topSignal.clear'; keepPinned?: boolean }
+  | { type: 'aboutAccount.save'; record: AboutAccountRecord }
   | {
       type: 'verdict.submit';
       tabId?: number;
@@ -319,6 +334,7 @@ export interface NativeResult {
   nextCursor?: string;
   viewerUid?: string;
   user?: ResolvedAccount;
+  aboutAccount?: AboutAccountRecord;
 }
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function localDate(now = new Date()) {

@@ -22,6 +22,8 @@ export const STORAGE_KEYS = {
   VIEWER_PROFILE: 'kxc_viewer_profile_v1',
   HANDLE_HISTORY: 'kxc_handle_history_v1',
   PROTECTED_ANCHORS: 'kxc_protected_anchors_v1',
+  TOP_SIGNALS: 'kxc_top_signals_v1',
+  ABOUT_ACCOUNTS: 'kxc_about_accounts_v1',
 } as const;
 
 export const MAX_INTERCEPTION_LOGS = 200;
@@ -45,9 +47,9 @@ export const MAX_RULE_PACK_ACCOUNT_TAGS = 500;
 export const MAX_RULE_PACK_REGEX_LENGTH = 500;
 
 /**
- * Preset Upgrade Migration & Engine v3/v4/v5 Anti-False-Positive Constants
+ * Preset Upgrade Migration & Engine v3/v4/v5/v6 Anti-False-Positive Constants
  */
-export const CURRENT_PRESET_VERSION = 5;
+export const CURRENT_PRESET_VERSION = 6;
 export const DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT = 20_000;
 export const HIGH_LIKE_REPLY_MIN_FAVORITES = 50;
 export const HIGH_LIKE_REPLY_MIN_RATIO = 0.002;
@@ -91,4 +93,20 @@ export const MIN_IMPERSONATION_CONSENSUS_VOTES = 2;
 export const HIGH_FOLLOWER_IMPERSONATION_VOTES = 10;
 export const INLINE_NEWBIE_MAX_AGE_DAYS = 7;
 export const SUBSTANTIVE_ALT_TEXT_MIN_WEIGHT = 12;
+
+/**
+ * Engine v6: Post X-Ray, Velocity Strip, Sniper Reply, Session Copypasta & Top Signal Constants
+ */
+export const DEFAULT_SNIPER_MAX_LATENCY_SECONDS = 5;
+export const MIN_CROSS_THREAD_DEDUP_WEIGHTED_LENGTH = 16;
+export const MAX_SESSION_COPYPASTA_ENTRIES = 1500;
+export const MAX_TOP_SIGNAL_ENTRIES = 100;
+export const TOP_SIGNAL_TTL_MS = 48 * 3_600_000;
+export const MAX_ABOUT_ACCOUNT_CACHE_ENTRIES = 1000;
+export const ABOUT_ACCOUNT_CACHE_TTL_MS = 7 * 86_400_000;
+export const OLD_POST_ALERT_MIN_DAYS = 365;
+export const EARLY_BREAKOUT_MAX_AGE_MINUTES = 90;
+export const DORMANT_TAKEOVER_MIN_AGE_DAYS = 365 * 3;
+export const DORMANT_TAKEOVER_RECENT_BLUE_DAYS = 30;
+
 

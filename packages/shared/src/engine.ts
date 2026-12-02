@@ -4,6 +4,7 @@ import {
   BLUE_REPLY_SPAM_SHORT_EXTRA_WEIGHT,
   BLUE_REPLY_SPAM_SHORT_MIN_FLOOR,
   DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
+  DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
   HIGH_FOLLOWER_VOTE_MULTIPLIER,
   HIGH_LIKE_REPLY_MIN_FAVORITES,
@@ -21,6 +22,7 @@ import {
   getCloudKeywordNote,
   getDryRunExemptionLabels,
   getEngineMessages,
+  getPostXRayMessages,
   getTweetLanguageLabel,
   resolveLocale,
   type EngineMessages,
@@ -65,6 +67,7 @@ import {
   detectGlobalImpersonation,
   normalizeAntiEvasionText,
 } from './xray';
+import { computeReplyLatencyMs, evaluateTweetXRay } from './post-xray';
 
 const MAX_REGEX_CACHE_ENTRIES = 2000;
 const MAX_DOMAIN_CACHE_ENTRIES = 2000;
@@ -2962,8 +2965,17 @@ function evaluateTweetCore(
   options?: EvaluateTweetOptions,
   exemptionSink?: Set<DryRunExemptionKey>
 ): InterceptionDecision {
-  if (!config.enabled) {
+  if (!config.enabled || tweet.isFocalTweet) {
     return { blocked: false, action: 'allow', riskBadges: [] };
+  }
+
+  if (
+    recordObservation &&
+    options?.copypastaTracker &&
+    tweet.scene !== 'reply' &&
+    !tweet.isPromoted
+  ) {
+    options.copypastaTracker.observe(tweet, true);
   }
 
   const locale = resolveLocale(config.locale);
@@ -4173,6 +4185,32 @@ function evaluateTweetCore(
 
     if (
       !triggeredRuleId &&
+      !softReplyExempt &&
+      !institutionalVerified &&
+      Boolean(r.blockSniperReplies) &&
+      author.followersCount < 20_000
+    ) {
+      const replyLatencyMs = computeReplyLatencyMs(tweet, nowMs);
+      const maxSec = Math.max(
+        1,
+        r.sniperMaxLatencySeconds ?? DEFAULT_SNIPER_MAX_LATENCY_SECONDS
+      );
+      if (
+        replyLatencyMs !== undefined &&
+        replyLatencyMs >= 200 &&
+        replyLatencyMs < maxSec * 1000
+      ) {
+        const postMsg = getPostXRayMessages(locale);
+        const secStr = (replyLatencyMs / 1000).toFixed(1).replace(/\.0$/, '');
+        trigger('reply_spam', postMsg.replySniperReason(secStr), [
+          { label: postMsg.evidenceSniperSec, value: Number(secStr) },
+          { label: postMsg.evidenceSniperMaxSec, value: maxSec },
+        ]);
+      }
+    }
+
+    if (
+      !triggeredRuleId &&
       tweet.scene === 'reply' &&
       Boolean(r.blockDuplicateReplies) &&
       duplicateTracker
@@ -4212,6 +4250,36 @@ function evaluateTweetCore(
           }
         }
       }
+    }
+
+    if (
+      !triggeredRuleId &&
+      !softReplyExempt &&
+      tweet.scene === 'reply' &&
+      options?.copypastaTracker
+    ) {
+      const cp = options.copypastaTracker.observe(tweet, recordObservation);
+      if (cp.isCrossThreadReplyDuplicate && Boolean(r.blockCrossThreadDuplicates)) {
+        const postMsg = getPostXRayMessages(locale);
+        trigger(
+          'reply_spam',
+          postMsg.replyCrossThreadReason(cp.originAuthorScreenName),
+          cp.originAuthorScreenName
+            ? [
+                {
+                  label: postMsg.evidenceCrossThreadOrigin,
+                  value: `@${cp.originAuthorScreenName}`,
+                },
+              ]
+            : undefined
+        );
+      }
+    } else if (
+      tweet.scene === 'reply' &&
+      recordObservation &&
+      options?.copypastaTracker
+    ) {
+      options.copypastaTracker.observe(tweet, true);
     }
 
     if (
@@ -4876,6 +4944,28 @@ export function evaluateDryRun(
     replyCount: input?.replyCount ?? 0,
     favoriteCount: input?.favoriteCount ?? 0,
     viewCount: input?.viewCount ?? 0,
+    ...(input?.bookmarkCount !== undefined
+      ? { bookmarkCount: input.bookmarkCount }
+      : {}),
+    ...(input?.quoteCount !== undefined
+      ? { quoteCount: input.quoteCount }
+      : {}),
+    ...(input?.retweetCount !== undefined
+      ? { retweetCount: input.retweetCount }
+      : {}),
+    ...(input?.editCount !== undefined ? { editCount: input.editCount } : {}),
+    ...(input?.replyRestriction
+      ? { replyRestriction: input.replyRestriction }
+      : {}),
+    ...(input?.quotedCreatedAtMs !== undefined
+      ? { quotedCreatedAtMs: input.quotedCreatedAtMs }
+      : {}),
+    ...(input?.focalCreatedAtMs !== undefined
+      ? { focalCreatedAtMs: input.focalCreatedAtMs }
+      : {}),
+    ...(input?.parentCreatedAtMs !== undefined
+      ? { parentCreatedAtMs: input.parentCreatedAtMs }
+      : {}),
     scene,
     ...(input?.timelineFeed ? { timelineFeed: input.timelineFeed } : {}),
     author,
@@ -4903,6 +4993,16 @@ export function evaluateDryRun(
   );
 
   const locale = resolveLocale(config?.locale);
+  const postXRay = evaluateTweetXRay(extractedTweet, {
+    locale,
+    nowMs: input?.nowMs,
+    sensitivity: config?.postXRay?.sensitivity ?? 'strict',
+    enablePositiveSignals: config?.postXRay?.enablePositiveSignals !== false,
+    enableForensicSignals: config?.postXRay?.enableForensicSignals !== false,
+    sniperMaxLatencySeconds:
+      config?.rules?.replySpam?.sniperMaxLatencySeconds ??
+      DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
+  });
   const labels = getDryRunExemptionLabels(locale);
   const activeExemptions = [...exemptionSet];
   const exemptionDescriptions = activeExemptions.map(
@@ -4912,6 +5012,7 @@ export function evaluateDryRun(
   return {
     decision,
     extractedTweet,
+    postXRay,
     activeExemptions,
     exemptionDescriptions,
   };

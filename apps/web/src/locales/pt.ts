@@ -16,7 +16,7 @@ export const pt: TranslationDictionary = {
     faq: 'Perguntas',
     privacy: 'Privacidade',
     github: 'GitHub',
-    downloadCta: 'Obter v0.5.0',
+    downloadCta: 'Obter v0.6.0',
     addToChrome: 'Adicionar ao Chrome',
     cwsBadge: 'Em análise na Chrome Web Store',
     cwsReviewBadge: 'Em análise na Chrome Web Store',
@@ -32,8 +32,8 @@ export const pt: TranslationDictionary = {
     headlineHighlight: 'nas respostas e no feed do X',
     subheadline:
       'Filtragem determinística local sobre as respostas GraphQL do X em < 1ms. Proteção oficial do @grok, bloqueio de respostas repetidas, pacotes públicos em 10 idiomas, pacotes offline e sincronização opcional sem permissões novas.',
-    ctaDownload: 'Baixar versão (v0.5.0)',
-    ctaPrimary: 'Baixar versão (v0.5.0)',
+    ctaDownload: 'Baixar versão (v0.6.0)',
+    ctaPrimary: 'Baixar versão (v0.6.0)',
     ctaStore: 'Adicionar ao Chrome',
     ctaSecondary: 'Ver código no GitHub',
     ctaGitHub: 'Ver código no GitHub',
@@ -83,7 +83,7 @@ export const pt: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.5.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
+        'KeepXClean v0.6.0 está disponível! Motor determinístico local em < 1ms com proteção oficial do @grok, filtro de respostas repetidas e pacotes públicos em 10 idiomas, sem novas permissões.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -278,6 +278,30 @@ export const pt: TranslationDictionary = {
         desc: 'Inclui tags objetivas (Impostor, Spam de IA, Cripto) com consenso antifraude, importação de silenciados do X, replay do histórico no simulador e compactação do cache inicial.',
       },
     },
+    v060Highlights: {
+      badge: 'Post X-Ray & Top Signal',
+      title: 'Barra de velocidade sob o nome, radar local Top Signal e limpeza do feed',
+      postXRayStrip: {
+        tag: 'Fixa no feed · Limpa nas respostas',
+        title: 'Velocidade de visualizações, alcance/seguidores e taxa de salvamentos',
+        desc: 'Exibe velocidade ao vivo (/min ou /h), múltiplo de alcance e proporção salvos/curtidas abaixo do autor nos posts principais sem poluir respostas comuns.',
+      },
+      topSignalRadar: {
+        tag: '100% local no dispositivo',
+        title: '🚀 Em alta rápida (<90m), 💎 Alto salvamento e cofre local por 48h',
+        desc: 'Destaca posts em ascensão real e conteúdos muito salvos (vetando curtidas infladas ou rage-bait) e guarda até 100 achados localmente por 48h.',
+      },
+      forensicTransparency: {
+        tag: 'Transparência e verificação',
+        title: 'Links reais, parâmetros de afiliado, dieta de posts e verificação profunda',
+        desc: 'Mostra o domínio final de links t.co, códigos de indicação, respostas restritas, citações antigas, dieta original/RT/resposta e consulta de país e trocas oficiais de @handle.',
+      },
+      sniperAndFeedCleaner: {
+        tag: 'Bots <5s e limpeza GraphQL',
+        title: 'Bloqueio de bots instantâneos (<5s), copypasta entre fios e módulos extras',
+        desc: 'Recolhe respostas automáticas em menos de 5 segundos e copypasta entre tópicos, removendo "Discover more", "Quem seguir" e banners do Premium direto no GraphQL.',
+      },
+    },
   },
   architecture: {
     badge: 'Arquitetura Local-First',
@@ -336,10 +360,10 @@ export const pt: TranslationDictionary = {
     sectionDesc:
       'Baixar arquivo ZIP · Descompactar pasta · Ativar Modo de desenvolvedor no Chrome e carregar.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.5.0 · Pronto para limpar',
+    readyStatus: 'KeepXClean v0.6.0 · Pronto para limpar',
     step1Title: 'Passo 1: Baixar o pacote (.zip)',
     step1Desc:
-      'Baixe o arquivo keepxclean (v0.5.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
+      'Baixe o arquivo keepxclean (v0.6.0) mais recente no GitHub Releases e descompacte em uma pasta permanente.',
     step1Action: 'Baixar arquivo ZIP',
     step2Title: 'Passo 2: Ativar o Modo de desenvolvedor',
     step2Desc:
@@ -408,7 +432,7 @@ export const pt: TranslationDictionary = {
     install: 'Guia de Instalação',
     faq: 'Perguntas Frequentes',
     githubRepo: 'Repositório no GitHub',
-    releaseZip: 'Versão v0.5.0 (.zip)',
+    releaseZip: 'Versão v0.6.0 (.zip)',
     statsApi: 'API de Estatísticas',
     issues: 'Rastreador de Problemas',
     privacyPolicy: 'Política de Privacidade (Bilíngue)',

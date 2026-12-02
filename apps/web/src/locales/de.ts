@@ -16,7 +16,7 @@ export const de: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Datenschutz',
     github: 'GitHub',
-    downloadCta: 'v0.5.0 holen',
+    downloadCta: 'v0.6.0 holen',
     addToChrome: 'Zu Chrome hinzufügen',
     cwsBadge: 'In Chrome Web Store Prüfung',
     cwsReviewBadge: 'In Chrome Web Store Prüfung',
@@ -32,8 +32,8 @@ export const de: TranslationDictionary = {
     headlineHighlight: 'Timeline und Antworten auf X zurück',
     subheadline:
       'Deterministische lokale Filterung in < 1ms direkt auf X-GraphQL-Antworten. Offizieller @grok-Schutz, Duplikat-Antwortfilter, öffentliche 10-Sprachen-Pakete, Offline-Regelpakete und optionale Synchronisierung ohne neue Berechtigungen.',
-    ctaDownload: 'Release herunterladen (v0.5.0)',
-    ctaPrimary: 'Release herunterladen (v0.5.0)',
+    ctaDownload: 'Release herunterladen (v0.6.0)',
+    ctaPrimary: 'Release herunterladen (v0.6.0)',
     ctaStore: 'Zu Chrome hinzufügen',
     ctaSecondary: 'Quellcode auf GitHub ansehen',
     ctaGitHub: 'Quellcode auf GitHub ansehen',
@@ -83,7 +83,7 @@ export const de: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.5.0 ist live! Lokale < 1ms Engine mit offiziellem @grok-Schutz, Duplikat-Antwortfilter und öffentlichen 10-Sprachen-Paketen – weiterhin ohne neue Berechtigungen.',
+        'KeepXClean v0.6.0 ist live! Lokale < 1ms Engine mit offiziellem @grok-Schutz, Duplikat-Antwortfilter und öffentlichen 10-Sprachen-Paketen – weiterhin ohne neue Berechtigungen.',
       time: '2 Std.',
       replies: '142',
       reposts: '389',
@@ -278,6 +278,30 @@ export const de: TranslationDictionary = {
         desc: 'Ergänzt objektive Wertungen (Imitator, KI-Spam, Krypto-Shill) mit Mehrheits-Schutzschwellen, den Import Ihrer X-Stummschaltliste, Sandbox-Replay aus dem Verlauf und kompakten Start-Cache.',
       },
     },
+    v060Highlights: {
+      badge: 'Post-X-Ray & Top Signal',
+      title: 'Tempo-Leiste unter dem Namen, lokaler Top-Signal-Tresor & Feed-Bereinigung',
+      postXRayStrip: {
+        tag: 'Immer im Feed · Schlank in Antworten',
+        title: 'Aufruf-Tempo, Reichweitenfaktor & Lesezeichen-zu-Like-Quote',
+        desc: 'Zeigt Live-Tempo (/Min. oder /Std.), Reichweite pro Follower und Speicherquote direkt unter dem Autorennamen bei Haupt-Posts – normale kurze Antworten bleiben bei 0px.',
+      },
+      topSignalRadar: {
+        tag: '100% lokal auf Ihrem Gerät',
+        title: '🚀 Früher Ausbruch (<90m), 💎 Mehrwert-Posts & lokaler 48h-Tresor',
+        desc: 'Hebt echte Ausbruchs-Posts und stark gespeicherte Perlen hervor (automatisches Veto bei gekauften Likes oder Rage-Bait) und sichert bis zu 100 Treffer für 48h lokal.',
+      },
+      forensicTransparency: {
+        tag: 'Transparenz & Tiefenprüfung',
+        title: 'Echte Ziel-Domains, Affiliate-Tags, Beitrags-Diät & Konto-Tiefenprüfung',
+        desc: 'Legt wahre t.co-Ziele, Referral-Parameter, Antwortlimits, alte Zitate sowie Original/RT/Antwort-Anteile und 1-Klick-Standort-/Umbenennungsdaten offen.',
+      },
+      sniperAndFeedCleaner: {
+        tag: '<5s-Bots & Modul-Reiniger',
+        title: 'Ultraschnelle Bot-Antworten (<5s), Thread-Copy-Paste & Feed-Reiniger',
+        desc: 'Blockiert automatische Antworten unter 5 Sekunden sowie Thread-übergreifenden Spam und entfernt „Discover more“, „Wem folgen?“ und Premium-Banner im GraphQL-Stream.',
+      },
+    },
   },
   architecture: {
     badge: 'Local-First Architektur',
@@ -336,10 +360,10 @@ export const de: TranslationDictionary = {
     sectionDesc:
       'Release-ZIP herunterladen · Entpacken · Im Chrome-Entwicklermodus entpackte Erweiterung laden.',
     copyTooltip: 'chrome://extensions kopieren',
-    readyStatus: 'KeepXClean v0.5.0 · Bereit zur Bereinigung',
+    readyStatus: 'KeepXClean v0.6.0 · Bereit zur Bereinigung',
     step1Title: 'Schritt 1: Release-Paket (.zip) herunterladen',
     step1Desc:
-      'Laden Sie die neueste keepxclean-Datei (v0.5.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
+      'Laden Sie die neueste keepxclean-Datei (v0.6.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
     step1Action: 'Release-ZIP herunterladen',
     step2Title: 'Schritt 2: Entwicklermodus aktivieren',
     step2Desc:
@@ -408,7 +432,7 @@ export const de: TranslationDictionary = {
     install: 'Installationsanleitung',
     faq: 'FAQ',
     githubRepo: 'GitHub-Repository',
-    releaseZip: 'Release v0.5.0 (.zip)',
+    releaseZip: 'Release v0.6.0 (.zip)',
     statsApi: 'Statistik-API',
     issues: 'Issue-Tracker',
     privacyPolicy: 'Datenschutzerklärung (Zweisprachig)',

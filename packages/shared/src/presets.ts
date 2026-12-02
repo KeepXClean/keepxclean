@@ -15,9 +15,15 @@ import {
   CURRENT_PRESET_VERSION,
   DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT,
   DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
+  DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
   SITE_DOMAIN,
 } from './constants';
 import { resolveLocale } from './i18n';
+import {
+  createDefaultFeedCleanerConfig,
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
+} from './post-xray';
 
 export interface PresetMetadata {
   id: Exclude<FilterPresetId, 'custom'>;
@@ -720,6 +726,9 @@ export const PRESET_DEFINITIONS: Record<
         blockBlueReplySpam: false,
         blueReplyMaxFollowers: 1000,
         blockAllLowFollowerBlueReplies: false,
+        blockSniperReplies: false,
+        sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
+        blockCrossThreadDuplicates: false,
       },
       engagementBait: {
         enabled: false,
@@ -763,6 +772,7 @@ export const PRESET_DEFINITIONS: Record<
         maxMentionWeightedLength: DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
         hideGrokReplies: false,
       },
+      feedCleaner: createDefaultFeedCleanerConfig(false),
     },
   },
   standard: {
@@ -780,6 +790,9 @@ export const PRESET_DEFINITIONS: Record<
         blockBlueReplySpam: true,
         blueReplyMaxFollowers: 2000,
         blockAllLowFollowerBlueReplies: false,
+        blockSniperReplies: true,
+        sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
+        blockCrossThreadDuplicates: true,
       },
       engagementBait: {
         enabled: true,
@@ -823,6 +836,7 @@ export const PRESET_DEFINITIONS: Record<
         maxMentionWeightedLength: DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
         hideGrokReplies: false,
       },
+      feedCleaner: createDefaultFeedCleanerConfig(true),
     },
   },
   strict: {
@@ -840,6 +854,9 @@ export const PRESET_DEFINITIONS: Record<
         blockBlueReplySpam: true,
         blueReplyMaxFollowers: 5000,
         blockAllLowFollowerBlueReplies: false,
+        blockSniperReplies: true,
+        sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
+        blockCrossThreadDuplicates: true,
       },
       engagementBait: {
         enabled: true,
@@ -883,6 +900,7 @@ export const PRESET_DEFINITIONS: Record<
         maxMentionWeightedLength: DEFAULT_GROK_MAX_MENTION_WEIGHTED_LENGTH,
         hideGrokReplies: false,
       },
+      feedCleaner: createDefaultFeedCleanerConfig(true),
     },
   },
 };
@@ -912,6 +930,8 @@ export function createDefaultConfig(
     exemptFollowers: true,
     profileSceneBadgeOnly: true,
     showInlineXRayPills: true,
+    postXRay: createDefaultPostXRayConfig(),
+    uiClean: createDefaultUICleanConfig(),
     syncNativeXBlock: false,
     nativeXSyncMode: 'none',
     enableCrowdReport: false,
@@ -952,6 +972,14 @@ export function applyPresetToConfig(
     presetVersion: CURRENT_PRESET_VERSION,
     exemptFollowers: current.exemptFollowers ?? true,
     showInlineXRayPills: current.showInlineXRayPills ?? true,
+    postXRay: {
+      ...createDefaultPostXRayConfig(),
+      ...current.postXRay,
+    },
+    uiClean: {
+      ...createDefaultUICleanConfig(),
+      ...current.uiClean,
+    },
     sceneModes: {
       for_you: 'inherit',
       following: 'inherit',

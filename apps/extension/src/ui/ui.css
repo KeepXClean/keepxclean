@@ -1960,14 +1960,15 @@
   box-shadow: inset 3px 0 0 var(--danger);
 }
 .kxc-root .kxc-hovercard-dock {
-  margin-top: 10px;
-  padding: 9px 11px;
-  border-radius: 10px;
+  margin: 0;
+  padding: 10px var(--kxc-hc-pad-x, 16px) 12px;
+  border-radius: 0 0 var(--kxc-hc-radius-b, 16px) var(--kxc-hc-radius-b, 16px);
   background: var(--profile-bar-bg);
-  border: 1px solid var(--profile-bar-border);
+  border: 0;
+  border-top: 1px solid var(--profile-bar-border);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   font-size: 12px;
 }
 .kxc-root .kxc-hovercard-row {
@@ -1999,9 +2000,16 @@
 .kxc-root .kxc-hovercard-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding-top: 4px;
-  border-top: 1px dashed var(--border);
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.kxc-root .kxc-hovercard-actions .btn.sm {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-radius: 999px;
 }
 .kxc-root .kxc-profile-xray-drawer {
   padding: 9px 12px;
@@ -2136,5 +2144,196 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* v0.6.0 Dedicated Sub-Header Velocity Strip & Post X-Ray Popover */
+.kxc-root.kxc-inline-root {
+  font-size: 11.5px;
+  line-height: 1.25;
+  background: transparent;
+}
+.kxc-root .kxc-subrow-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  line-height: 1.25;
+}
+.kxc-root .kxc-telemetry-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  padding: 1px 4px;
+  margin: 0 -4px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.kxc-root .kxc-telemetry-strip:hover,
+.kxc-root .kxc-telemetry-strip:focus-visible {
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+  color: var(--text);
+}
+.kxc-root .kxc-telemetry-item {
+  display: inline-flex;
+  align-items: center;
+}
+.kxc-root .kxc-telemetry-pipe {
+  margin: 0 4px;
+  opacity: 0.36;
+  font-size: 10.5px;
+  user-select: none;
+}
+.kxc-root .kxc-telemetry-text.muted {
+  color: inherit;
+  white-space: nowrap;
+}
+.kxc-root .kxc-telemetry-text.domain {
+  color: var(--accent-text);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.kxc-root .kxc-micro-pill.positive {
+  background: #eaf6ef;
+  color: #116b4b;
+  border: 1px solid #bfe4ce;
+}
+.kxc-root[data-theme='dark'] .kxc-micro-pill.positive {
+  background: rgba(19, 134, 95, 0.22);
+  color: #7ee2b8;
+  border-color: rgba(126, 226, 184, 0.28);
+}
+.kxc-root .kxc-post-popover-signals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+.kxc-root .kxc-post-signal-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.kxc-root .kxc-post-signal-row .pill {
+  flex-shrink: 0;
+}
+.kxc-root .kxc-post-signal-reason {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  padding-top: 1px;
+}
+.kxc-root .kxc-post-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  padding-top: 9px;
+}
+.kxc-root .kxc-post-metric-cell {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.kxc-root .kxc-post-metric-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+.kxc-root .kxc-post-metric-val {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.kxc-root .kxc-post-metric-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.kxc-root .kxc-unwound-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+.kxc-root .kxc-unwound-item {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+.kxc-root .kxc-unwound-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  text-decoration: none;
+}
+.kxc-root .kxc-unwound-link:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+.kxc-root .kxc-unwound-tag {
+  font-size: 10.5px;
+}
+.kxc-root .kxc-unwound-tag.affiliate {
+  color: var(--warning);
+  font-weight: 600;
+}
+.kxc-root .kxc-unwound-tag.clean {
+  color: var(--accent-text);
+}
+.kxc-root .kxc-post-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--border);
+}
+.kxc-root .kxc-hovercard-about {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.kxc-root .kxc-top-signal-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.kxc-root .kxc-top-signal-card:hover {
+  border-color: var(--control-border);
+  background: var(--surface-subtle);
+}
+
 
 

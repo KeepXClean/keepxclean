@@ -204,6 +204,11 @@ export const ko: ExtensionMessages = {
         desc: '타임라인과 답글의 네이티브 광고를 조용히 제거',
         note: '접기 모드에서도 광고 표시줄을 남기지 않고 완전히 제거하며 기록을 어지럽히지 않습니다.',
       },
+      feedCleaner: {
+        title: '피드 추천 잡음 정리',
+        desc: '답글 하단 "더 찾아보기", 피드 내 팔로우·커뮤니티 추천 및 Premium 프로모션 카드 제거',
+        note: 'GraphQL 스트림 단계에서 비게시물 추천 모듈을 깔끔히 제거하여 답글 아래 무관한 알고리즘 피드로 빠지는 것을 막습니다.',
+      },
     },
     fields: {
       minWeightedLength: {

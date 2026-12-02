@@ -535,9 +535,9 @@ export async function verifyPresetUpgradeMigration(
       const migrated = await waitForStorageLocalInWorker<StoredFilterConfig>(
         bootStd.sw,
         'kxc_filter_config_v1',
-        (cfg) => cfg?.presetVersion === 5,
+        (cfg) => cfg?.presetVersion === 6,
         10_000,
-        'cold-boot v0.2.0 -> v0.5.0 standard preset migration'
+        'cold-boot v0.2.0 -> v0.6.0 standard preset migration'
       );
       assert(migrated !== undefined, 'Expected migrated standard config');
       assert(migrated.preset === 'standard', `Expected preset="standard", got ${String(migrated.preset)}`);
@@ -603,9 +603,9 @@ export async function verifyPresetUpgradeMigration(
       const migratedCustom = await waitForStorageLocalInWorker<StoredFilterConfig>(
         bootCst.sw,
         'kxc_filter_config_v1',
-        (cfg) => cfg?.presetVersion === 5,
+        (cfg) => cfg?.presetVersion === 6,
         10_000,
-        'cold-boot v0.2.0 -> v0.5.0 custom preset preservation'
+        'cold-boot v0.2.0 -> v0.6.0 custom preset preservation'
       );
       assert(migratedCustom !== undefined, 'Expected migrated custom config');
       assert(

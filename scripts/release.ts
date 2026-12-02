@@ -114,6 +114,32 @@ function main(): void {
     )
   );
 
+  const webIndexHtmlRel = 'apps/web/index.html';
+  if (existsSync(resolve(rootDir, webIndexHtmlRel))) {
+    updates.set(
+      webIndexHtmlRel,
+      readFileSync(resolve(rootDir, webIndexHtmlRel), 'utf8').replace(
+        `"softwareVersion": "${oldVer}"`,
+        `"softwareVersion": "${rawVer}"`
+      )
+    );
+  }
+
+  for (const llmsRel of [
+    'apps/web/public/llms.txt',
+    'apps/web/public/llms-full.txt',
+  ]) {
+    if (existsSync(resolve(rootDir, llmsRel))) {
+      updates.set(
+        llmsRel,
+        readFileSync(resolve(rootDir, llmsRel), 'utf8').replace(
+          `(\`v${oldVer}\`)`,
+          `(\`v${rawVer}\`)`
+        )
+      );
+    }
+  }
+
   const webConfigTestRel = 'apps/web/tests/config.test.ts';
   updates.set(
     webConfigTestRel,

@@ -1,5 +1,7 @@
 import {
   createDefaultConfig,
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   MAX_ACCOUNT_NOTES,
   MAX_KEYWORD_EXCLUDE_WORDS,
@@ -297,6 +299,12 @@ export function applySyncedPayloadToLocal(
   candidate.exemptFollowers = validatedRemote.exemptFollowers;
   candidate.profileSceneBadgeOnly = validatedRemote.profileSceneBadgeOnly;
   candidate.showInlineXRayPills = validatedRemote.showInlineXRayPills ?? true;
+  candidate.postXRay = structuredClone(
+    validatedRemote.postXRay ?? createDefaultPostXRayConfig()
+  );
+  candidate.uiClean = structuredClone(
+    validatedRemote.uiClean ?? createDefaultUICleanConfig()
+  );
   candidate.locale = validatedRemote.locale;
   candidate.theme = validatedRemote.theme;
   candidate.enableCloudKeywords = validatedRemote.enableCloudKeywords;

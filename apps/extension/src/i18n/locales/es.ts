@@ -205,6 +205,11 @@ export const es: ExtensionMessages = {
         desc: 'Elimina silenciosamente anuncios promocionados en cronologías y respuestas',
         note: 'Los anuncios siempre se eliminan limpiamente incluso en modo Barra plegada, sin huecos ni ruido en el registro.',
       },
+      feedCleaner: {
+        title: 'Limpiador de ruido del feed',
+        desc: 'Elimina "Discover more" bajo hilos, "A quién seguir", comunidades sugeridas y promos de Premium',
+        note: 'Elimina módulos de recomendación directamente en la capa GraphQL sin afectar publicaciones normales ni ensuciar el registro.',
+      },
     },
     fields: {
       minWeightedLength: {

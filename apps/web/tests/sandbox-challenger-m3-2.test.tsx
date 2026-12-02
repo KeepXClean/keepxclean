@@ -252,7 +252,7 @@ describe('Challenger M3-2: Empirical Adversarial Stress Harness', () => {
       // Filtered count should immediately reflect cleaned standard preset (5 items)
       const statsSummary = container.querySelector('.category-stats-summary');
       expect(statsSummary?.textContent).toContain('5 / 7');
-      expect(container.textContent).toContain('v0.5.0');
+      expect(container.textContent).toContain('v0.6.0');
       expect(container.textContent).not.toMatch(new RegExp(`0\\.${1}\\.${2}`));
     });
 

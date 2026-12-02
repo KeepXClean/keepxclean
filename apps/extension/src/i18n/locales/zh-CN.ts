@@ -202,6 +202,11 @@ export const zhCN: ExtensionMessages = {
         desc: '直接抹除信息流与评论区中的原生推广广告',
         note: '原生推广广告在折叠提示模式下也会始终直接抹除，绝不留下广告占位条，也不占用常规拦截记录。',
       },
+      feedCleaner: {
+        title: '信息流杂项净化',
+        desc: '剥离评论区底部「发现更多」推荐流、信息流穿插推荐关注、推荐社群与 Premium 促销插卡',
+        note: '直接在 GraphQL 数据流层无感剥离非推文推荐模块，斩断看完评论无缝滑入无关算法流的时间黑洞，不污染常规拦截记录。',
+      },
     },
     fields: {
       minWeightedLength: {

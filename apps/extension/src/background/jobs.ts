@@ -33,7 +33,13 @@ import {
   UID,
   validateAccount,
 } from '../services/validation';
-import { enqueue, readConfig, readState, writeConfig } from './repository';
+import {
+  enqueue,
+  pruneLocalTelemetryCaches,
+  readConfig,
+  readState,
+  writeConfig,
+} from './repository';
 import { post } from './remote';
 
 export const TIMED_MUTE_PRUNE_ALARM = 'kxc-timed-mute-prune';
@@ -94,6 +100,7 @@ export async function pruneTimedMutesAndSchedule(
   nowMs = Date.now()
 ): Promise<boolean> {
   return enqueue(async () => {
+    await pruneLocalTelemetryCaches(nowMs).catch(() => undefined);
     let config: FilterConfig;
     try {
       config = await readConfig();

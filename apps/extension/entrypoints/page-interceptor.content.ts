@@ -8,11 +8,13 @@ import {
   createDefaultConfig,
   createDefaultCrowdSnapshot,
   deriveAccountAgeDaysFromRestId,
+  extractAboutAccountFromGraphql,
   getBridgeMessages,
   MAX_PROTECTED_ANCHORS,
   maybeUpsertProtectedAnchor,
   processGraphqlResponsePayload,
   resolveLocale,
+  SessionCopypastaTracker,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
   type AccountListEntry,
@@ -36,8 +38,11 @@ export default defineContentScript({
     let currentProtectedAnchors: Record<string, ProtectedAnchor> = {};
     const windowTracker = new SlidingWindowTracker();
     const duplicateTracker = new ThreadDuplicateTracker();
+    const copypastaTracker = new SessionCopypastaTracker();
     const healthTracker = new ParseHealthTracker({ emitOnFirstHealthy: true });
     let capturedBearerToken = DEFAULT_X_BEARER;
+    let capturedAboutAccountQueryId = '';
+    let lastBundleScanAt = 0;
     const knownAuthorsByHandle = new Map<
       string,
       { uid: string; screenName: string; name?: string; avatarUrl?: string }
@@ -181,6 +186,7 @@ export default defineContentScript({
       const hadPreviousViewer = currentViewerUid !== '';
       currentViewerUid = normalized;
       duplicateTracker.clear();
+      copypastaTracker.clear();
       if (hadPreviousViewer) {
         windowTracker.clear();
       }
@@ -332,6 +338,7 @@ export default defineContentScript({
       if (nextFp !== lastDuplicateStateFp) {
         lastDuplicateStateFp = nextFp;
         duplicateTracker.clear();
+        copypastaTracker.clear();
       }
       try {
         window.localStorage.setItem(
@@ -451,6 +458,21 @@ export default defineContentScript({
           inspectViewerPayload(parsed);
         }
 
+        const aboutMatch = url.match(
+          /\/graphql\/([a-zA-Z0-9_-]{10,64})\/AboutAccountQuery\b/i
+        );
+        if (aboutMatch?.[1]) {
+          capturedAboutAccountQueryId = aboutMatch[1];
+          const passiveAbout = extractAboutAccountFromGraphql(parsed);
+          if (passiveAbout) {
+            window.dispatchEvent(
+              new CustomEvent('KXC_ABOUT_ACCOUNT_CAPTURED', {
+                detail: passiveAbout,
+              })
+            );
+          }
+        }
+
         const activeViewerUid = currentViewerUid || undefined;
         const anchorList = Object.values(currentProtectedAnchors);
         const processed = processGraphqlResponsePayload(
@@ -464,6 +486,7 @@ export default defineContentScript({
           {
             ...(activeViewerUid ? { viewerUid: activeViewerUid } : {}),
             ...(anchorList.length > 0 ? { protectedAnchors: anchorList } : {}),
+            copypastaTracker,
           }
         );
 
@@ -529,7 +552,8 @@ export default defineContentScript({
         if (
           processed.interceptedLogs.length > 0 ||
           hasDecisions ||
-          hasAuthors
+          hasAuthors ||
+          Boolean(processed.focalTweet)
         ) {
           window.dispatchEvent(
             new CustomEvent('KXC_GRAPHQL_PROCESSED', {
@@ -537,6 +561,9 @@ export default defineContentScript({
                 interceptedLogs: processed.interceptedLogs,
                 decisionsByTweetId: processed.decisionsByTweetId,
                 authorsByScreenName: processed.authorsByScreenName,
+                ...(processed.focalTweet
+                  ? { focalTweet: processed.focalTweet }
+                  : {}),
                 viewerUid: activeViewerUid,
               },
             })
@@ -752,6 +779,51 @@ export default defineContentScript({
       }
     };
 
+    async function resolveAboutAccountQueryId(
+      signal: AbortSignal
+    ): Promise<string> {
+      if (capturedAboutAccountQueryId) return capturedAboutAccountQueryId;
+      const now = Date.now();
+      if (now - lastBundleScanAt < 15_000) return '';
+      lastBundleScanAt = now;
+      try {
+        const scriptSrcs = Array.from(document.querySelectorAll('script[src]'))
+          .map((s) => s.getAttribute('src') ?? '')
+          .filter(
+            (src) =>
+              /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web/i.test(
+                src
+              ) &&
+              /(?:api\.|main\.|AboutAccount|endpoints|shared)/i.test(src)
+          )
+          .slice(0, 8);
+        for (const src of scriptSrcs) {
+          const resp = await origFetch.call(window, src, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'force-cache',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const jsText = await resp.text();
+          const m =
+            jsText.match(
+              /queryId\s*:\s*"([a-zA-Z0-9_-]{10,64})"\s*,\s*operationName\s*:\s*"AboutAccountQuery"/
+            ) ??
+            jsText.match(
+              /operationName\s*:\s*"AboutAccountQuery"[^}]{0,120}?queryId\s*:\s*"([a-zA-Z0-9_-]{10,64})"/
+            );
+          if (m?.[1]) {
+            capturedAboutAccountQueryId = m[1];
+            return m[1];
+          }
+        }
+      } catch {
+        // Ignore bundle lookup errors
+      }
+      return '';
+    }
+
     // Only this bridge accesses X authentication; no credentials leave MAIN world.
     window.addEventListener('KXC_MAIN_COMMAND', (async (event: CustomEvent) => {
       const {
@@ -761,6 +833,7 @@ export default defineContentScript({
         cursor,
         expectedViewer,
         screenName,
+        accountAgeDays,
       } = event.detail ?? {};
       if (
         typeof requestId !== 'string' ||
@@ -772,6 +845,7 @@ export default defineContentScript({
           'FETCH_EXISTING_BLOCKS',
           'FETCH_EXISTING_MUTES',
           'RESOLVE_USER_HANDLE',
+          'FETCH_ABOUT_ACCOUNT',
         ].includes(command)
       )
         return;
@@ -891,6 +965,60 @@ export default defineContentScript({
             error: bm.handleNotFound(String(screenName)),
             code: 'NOT_FOUND',
           });
+          return;
+        }
+        if (command === 'FETCH_ABOUT_ACCOUNT') {
+          if (
+            typeof targetUid !== 'string' ||
+            !/^\d{1,25}$/.test(targetUid) ||
+            typeof screenName !== 'string' ||
+            !/^[a-zA-Z0-9_]{1,15}$/.test(screenName)
+          ) {
+            reply({ ok: false, error: bm.invalidHandle });
+            return;
+          }
+          const qid = await resolveAboutAccountQueryId(controller.signal);
+          if (!qid) {
+            reply({
+              ok: false,
+              error: bm.requestFailed,
+              code: 'UNAVAILABLE',
+            });
+            return;
+          }
+          const vars = JSON.stringify({ screenName, restId: targetUid });
+          const resp = await origFetch.call(
+            window,
+            `${location.origin}/i/api/graphql/${encodeURIComponent(qid)}/AboutAccountQuery?variables=${encodeURIComponent(vars)}`,
+            {
+              method: 'GET',
+              headers: {
+                authorization: capturedBearerToken,
+                'x-csrf-token': csrf,
+                'x-twitter-active-user': 'yes',
+                'x-twitter-auth-type': 'OAuth2Session',
+              },
+              credentials: 'include',
+              signal: controller.signal,
+            }
+          );
+          if (!resp.ok) throw new Error(bm.httpStatus(resp.status));
+          const body = await resp.json();
+          const ageNum =
+            typeof accountAgeDays === 'number' && Number.isFinite(accountAgeDays)
+              ? accountAgeDays
+              : (deriveAccountAgeDaysFromRestId(targetUid) ?? 0);
+          const extracted = extractAboutAccountFromGraphql(
+            body,
+            targetUid,
+            screenName,
+            ageNum
+          );
+          if (!extracted) {
+            reply({ ok: false, error: bm.requestFailed, code: 'EMPTY' });
+            return;
+          }
+          reply({ ok: true, viewerUid, aboutAccount: extracted });
           return;
         }
         const isBlock = command === 'NATIVE_BLOCK_USER';

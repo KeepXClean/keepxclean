@@ -20,6 +20,7 @@ import {
   formatCount,
   formatDateTime,
   useI18n,
+  usePostXRayUiI18n,
   useXRayUiI18n,
 } from '../../i18n';
 import { defaultStats, rollStats } from '../../services/model';
@@ -35,12 +36,14 @@ import {
   Pill,
   ReloadXButton,
   SearchBox,
+  Segmented,
   usePagination,
 } from '../../ui/components';
 import { useHashQuery } from '../../ui/useHashQuery';
 import { accountProfileUrl } from '../accounts/AccountsPage';
 import { OperationCard } from './Operations';
 import { ReportCardModal } from './ReportCardModal';
+import { TopSignalsList } from './TopSignalsList';
 
 function safeNonNegInt(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -109,13 +112,18 @@ export function HistoryPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
   const xr = useXRayUiI18n();
+  const pxr = usePostXRayUiI18n();
   const {
     config,
     logs = [],
+    topSignals = [],
     stats = defaultStats(),
     operations = [],
   } = data!;
   const hashQuery = useHashQuery();
+  const [activeTab, setActiveTab] = useState<'logs' | 'signals'>(() =>
+    hashQuery.get('tab') === 'signals' ? 'signals' : 'logs'
+  );
   const [query, setQuery] = useState(''),
     [rule, setRule] = useState('all'),
     [scene, setScene] = useState('all'),
@@ -130,6 +138,12 @@ export function HistoryPage() {
   useEffect(() => {
     if (hashQuery.get('filter') === 'suspected') {
       setOnlySuspected(true);
+      setActiveTab('logs');
+    }
+    if (hashQuery.get('tab') === 'signals') {
+      setActiveTab('signals');
+    } else if (hashQuery.get('tab') === 'logs') {
+      setActiveTab('logs');
     }
   }, [hashQuery]);
 
@@ -235,25 +249,58 @@ export function HistoryPage() {
       description={m.history.pageDesc}
       action={
         <div className="row" style={{ gap: 8 }}>
-          <Button
-            data-kxc-report-btn="true"
-            onClick={() => setReportOpen(true)}
-          >
-            <ImageIcon size={15} />
-            {m.history.reportBtn}
-          </Button>
-          <Button
-            variant="danger"
-            disabled={!logs.length}
-            onClick={() => setClear(true)}
-          >
-            <Trash2 size={15} />
-            {m.history.clearBtn}
-          </Button>
+          <Segmented<'logs' | 'signals'>
+            label={m.history.pageTitle}
+            value={activeTab}
+            options={[
+              { value: 'logs', label: m.history.pageTitle },
+              {
+                value: 'signals',
+                label: pxr.tabTopSignals(topSignals.length),
+              },
+            ]}
+            onChange={(next) => {
+              setActiveTab(next);
+              const targetHash =
+                next === 'signals' ? '#/history?tab=signals' : '#/history';
+              if (location.hash !== targetHash) {
+                location.hash = targetHash;
+                window.dispatchEvent(new Event('hashchange'));
+              }
+            }}
+          />
+          {activeTab === 'logs' && (
+            <>
+              <Button
+                data-kxc-report-btn="true"
+                onClick={() => setReportOpen(true)}
+              >
+                <ImageIcon size={15} />
+                {m.history.reportBtn}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={!logs.length}
+                onClick={() => setClear(true)}
+              >
+                <Trash2 size={15} />
+                {m.history.clearBtn}
+              </Button>
+            </>
+          )}
         </div>
       }
     >
-      <div className="stats">
+      {activeTab === 'signals' ? (
+        <Panel
+          title={pxr.tabTopSignals(topSignals.length)}
+          description={pxr.emptyTopSignalsDesc}
+        >
+          <TopSignalsList />
+        </Panel>
+      ) : (
+        <>
+          <div className="stats">
         <div className="stat">
           <span className="small muted">
             {rolledStats.partialDay === rolledStats.todayDate
@@ -710,6 +757,8 @@ export function HistoryPage() {
             <OperationCard key={op.id} operation={op} />
           ))}
         </Panel>
+      )}
+        </>
       )}
 
       {detail && (

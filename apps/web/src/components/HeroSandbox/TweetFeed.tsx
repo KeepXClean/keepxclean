@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   MessageSquare,
   Repeat2,
@@ -8,6 +9,7 @@ import {
   Share,
   MoreHorizontal,
 } from 'lucide-react';
+import { getPostXRayMessages, resolveLocale } from '@keepxclean/shared';
 import {
   formatHandle,
   isTweetIntercepted,
@@ -45,6 +47,10 @@ export function TweetFeed({
 }: TweetFeedProps) {
   const isZh = locale.startsWith('zh');
   const isZhTW = locale === 'zh-TW';
+  const resolvedLocale = resolveLocale('auto', locale);
+  const pxr = getPostXRayMessages(resolvedLocale);
+  const [postXRayOpen, setPostXRayOpen] = useState(false);
+  const [pinnedTopSignal, setPinnedTopSignal] = useState(false);
   const activeScene: SandboxScene = filterState.scene ?? 'for_you';
   const showProtectionHints = filterState.masterEnabled;
   const showDuplicateKeptHint =
@@ -205,6 +211,90 @@ export function TweetFeed({
               <MoreHorizontal size={17} />
             </span>
           </div>
+        </div>
+
+        {/* v0.6.0 Dedicated Sub-Header Telemetry Strip & Post X-Ray Popover */}
+        <div className="sandbox-post-xray-anchor">
+          <button
+            type="button"
+            className="sandbox-post-xray-strip"
+            data-testid="sandbox-focal-post-xray"
+            aria-expanded={postXRayOpen}
+            onClick={() => setPostXRayOpen((prev) => !prev)}
+          >
+            <span className="sandbox-post-xray-metrics">
+              {pxr.velocityLabel(pxr.perMin('1.2k'))} ｜ {pxr.reachLabel('3.0×')} ｜{' '}
+              {pxr.saveLabel('31%')} ｜ 🔗 github.com
+            </span>
+            <span className="sandbox-post-xray-sep">｜</span>
+            <span className="sandbox-post-xray-pill positive">
+              {pxr.earlyBreakout('3.0×')}
+            </span>
+            <span className="sandbox-post-xray-pill positive">
+              {pxr.bookmarkGem('31%')}
+            </span>
+          </button>
+
+          {postXRayOpen && (
+            <div
+              className="sandbox-post-xray-popover"
+              data-testid="sandbox-post-xray-popover"
+              role="region"
+              aria-label="Post X-Ray Diagnostics"
+            >
+              <div className="sandbox-post-xray-grid">
+                <div className="sandbox-post-xray-cell">
+                  <span>{isZhTW ? '即時流速' : isZh ? '实时流速' : 'Velocity'}</span>
+                  <strong>{pxr.perMin('1.2k')}</strong>
+                </div>
+                <div className="sandbox-post-xray-cell">
+                  <span>
+                    {isZhTW
+                      ? '瀏覽 / 粉絲比'
+                      : isZh
+                      ? '浏览 / 粉丝比'
+                      : 'Views / Followers'}
+                  </span>
+                  <strong>3.0×</strong>
+                </div>
+                <div className="sandbox-post-xray-cell">
+                  <span>
+                    {isZhTW ? '收藏比 (藏/讚)' : isZh ? '收藏比 (藏/赞)' : 'Saves / Likes'}
+                  </span>
+                  <strong>31%</strong>
+                </div>
+                <div className="sandbox-post-xray-cell">
+                  <span>
+                    {isZhTW ? '真實終點' : isZh ? '真实终点' : 'True Domain'}
+                  </span>
+                  <strong>github.com</strong>
+                </div>
+              </div>
+              <div className="sandbox-post-xray-actions">
+                <button
+                  type="button"
+                  className={`sandbox-note-preset-btn ${
+                    pinnedTopSignal ? 'active' : ''
+                  }`}
+                  data-testid="sandbox-pin-top-signal"
+                  aria-pressed={pinnedTopSignal}
+                  onClick={() => setPinnedTopSignal((prev) => !prev)}
+                >
+                  {pinnedTopSignal
+                    ? isZhTW
+                      ? '📌 已固定到高能榜'
+                      : isZh
+                      ? '📌 已固定到高能榜'
+                      : '📌 Pinned to Top Signal'
+                    : isZhTW
+                    ? '📌 固定到今日高能榜'
+                    : isZh
+                    ? '📌 固定到今日高能榜'
+                    : '📌 Pin to Top Signal'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <p className="tweet-body-text x-focal-body-text">

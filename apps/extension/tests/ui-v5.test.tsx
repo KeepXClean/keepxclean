@@ -373,7 +373,7 @@ describe('KeepXClean v0.5.0 X-Ray HUD, Impersonation Radar, Cyber Notebook & Clo
     const rawV040 = makeLegacyV040();
     const migrated = validateConfig(rawV040);
     expect(migrated.presetVersion).toBe(CURRENT_PRESET_VERSION);
-    expect(migrated.presetVersion).toBe(5);
+    expect(migrated.presetVersion).toBeGreaterThanOrEqual(5);
     expect(migrated.showInlineXRayPills).toBe(true);
     expect(migrated.accountNotes).toEqual({});
 
@@ -418,7 +418,7 @@ describe('KeepXClean v0.5.0 X-Ray HUD, Impersonation Radar, Cyber Notebook & Clo
     };
     expect(upgradedMeta.status).toBe('synced');
     const upgradedCfg = await readConfig();
-    expect(upgradedCfg.presetVersion).toBe(5);
+    expect(upgradedCfg.presetVersion).toBeGreaterThanOrEqual(5);
     expect(upgradedCfg.accountNotes?.['1001']?.label).toBe('💎 High-Signal');
 
     // Verify mergeSyncedPayloads unions accountNotes by UID where newer updatedAt wins
@@ -538,7 +538,13 @@ describe('KeepXClean v0.5.0 X-Ray HUD, Impersonation Radar, Cyber Notebook & Clo
     activeControllers.push(controller);
     const stateNow = await readState();
     controller.update(
-      stateNow.config,
+      {
+        ...stateNow.config,
+        postXRay: {
+          ...stateNow.config.postXRay!,
+          telemetryMode: 'signals_only',
+        },
+      },
       stateNow.snapshot,
       stateNow.handleHistory,
       stateNow.protectedAnchors

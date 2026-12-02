@@ -1,6 +1,8 @@
 import {
   applyPresetToConfig,
   createDefaultConfig,
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
   isCloudKeywordLangGroup,
   MAX_ACCOUNT_NOTES,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
@@ -179,7 +181,7 @@ export function applyConfigCommand(
   switch (command.type) {
     case 'config.patch': {
       const rawPatch = record(command.patch, 'patch');
-      const { rules, sceneModes, ...fields } = rawPatch;
+      const { rules, sceneModes, postXRay, uiClean, ...fields } = rawPatch;
       const allowed = new Set([
         'locale',
         'theme',
@@ -249,6 +251,22 @@ export function applyConfigCommand(
           }
         }
         next.sceneModes = merged;
+      }
+      if (postXRay !== undefined) {
+        const rawPx = record(postXRay, 'postXRay');
+        next.postXRay = {
+          ...createDefaultPostXRayConfig(),
+          ...next.postXRay,
+          ...(rawPx as Partial<NonNullable<FilterConfig['postXRay']>>),
+        };
+      }
+      if (uiClean !== undefined) {
+        const rawUc = record(uiClean, 'uiClean');
+        next.uiClean = {
+          ...createDefaultUICleanConfig(),
+          ...next.uiClean,
+          ...(rawUc as Partial<NonNullable<FilterConfig['uiClean']>>),
+        };
       }
       if (rules !== undefined) {
         const rawRules = record(rules, 'rules');

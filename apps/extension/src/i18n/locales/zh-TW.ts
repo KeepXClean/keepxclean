@@ -202,6 +202,11 @@ export const zhTW: ExtensionMessages = {
         desc: '直接抹除動態牆與留言區中的原生推廣廣告',
         note: '原生推廣廣告在摺疊提示模式下也會始終直接抹除，絕不留下廣告佔位條，也不佔用一般攔截記錄。',
       },
+      feedCleaner: {
+        title: '動態消息雜項淨化',
+        desc: '剝離留言區底部「發掘更多」推薦流、動態穿插推薦跟隨、推薦社群與 Premium 促銷插卡',
+        note: '直接在 GraphQL 資料流層無感剝離非推文推薦模組，阻止看完留言無縫滑入無關演算法推薦流，不污染一般攔截記錄。',
+      },
     },
     fields: {
       minWeightedLength: {

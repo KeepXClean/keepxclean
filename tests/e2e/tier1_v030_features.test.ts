@@ -3081,7 +3081,7 @@ describe('Tier 1: KeepXClean v0.3.0 Isolated Feature Happy Paths (F01–F22)', (
       for (const preset of ['light', 'standard', 'strict'] as const) {
         const cfg = Shared.createDefaultConfig(preset);
         expect(cfg.presetVersion).toBe(Shared.CURRENT_PRESET_VERSION);
-        expect(cfg.presetVersion).toBe(5);
+        expect(cfg.presetVersion).toBe(6);
         expect(cfg.exemptFollowers).toBe(true);
         expect(cfg.sceneModes?.lists).toBe('inherit');
       }

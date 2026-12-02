@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.5.0',
+    downloadCta: 'Get v0.6.0',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Deterministic local filtering directly against X GraphQL responses. No separate registration, < 1ms execution, official @grok protection, duplicate-reply defense, 10-language public packs, offline rule packs, and optional cross-device sync.',
-    ctaDownload: 'Download Release (v0.5.0)',
-    ctaPrimary: 'Download Release (v0.5.0)',
+    ctaDownload: 'Download Release (v0.6.0)',
+    ctaPrimary: 'Download Release (v0.6.0)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.5.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
+        'KeepXClean v0.6.0 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -278,6 +278,30 @@ export const en: TranslationDictionary = {
         desc: 'Adds objective crowd verdicts (Impersonator, AI Slop, Crypto Shill) with anti-framing consensus thresholds, X native mute-list import, History-to-Sandbox replay, and Fast-Boot cache compaction.',
       },
     },
+    v060Highlights: {
+      badge: 'Post X-Ray & Top Signal',
+      title: 'Sub-Header Velocity Strip, Local Top Signal Radar & Deep Feed Declutter',
+      postXRayStrip: {
+        tag: 'Always-On Main-Post Strip',
+        title: 'Sub-Header Velocity, Reach Multiplier & Save-to-Like Ratio',
+        desc: 'Shows live view velocity (/min or /hr), views-per-follower reach, and save-to-like ratio right beneath author names on main feeds while keeping clean replies at 0px clutter.',
+      },
+      topSignalRadar: {
+        tag: '100% Device-Local Radar',
+        title: 'Rising Hits, High-Save Gems, Low-Reply Posts & 48h Vault',
+        desc: 'Highlights fast-rising posts, high-save gems, and uncrowded high-traffic posts (auto-vetoed on locked replies, hollow likes, or rage-bait) and caches up to 100 gems locally for 48h.',
+      },
+      forensicTransparency: {
+        tag: 'Transparency + Deep Check',
+        title: 'True Destination Links, Affiliate Tags, Content Diet & Deep Account Check',
+        desc: 'Discloses t.co true domains, referral parameters, restricted replies, old-post quotes, author original/RT/reply diet, and 1-click AboutAccountQuery location & official rename verification.',
+      },
+      sniperAndFeedCleaner: {
+        tag: 'Sniper Bots & Stream Declutter',
+        title: '<5s Bot Sniper Blocking, Cross-Thread Dedup & Feed Clutter Cleaner',
+        desc: 'Intercepts sub-5-second webhook/LLM sniper replies and cross-thread copypasta, strips GraphQL "Discover more" / "Who to follow" / Premium upsell modules, plus optional right-sidebar minimal mode.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture & Security',
@@ -336,10 +360,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.5.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.6.0 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.5.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.6.0) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -408,7 +432,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.5.0 (.zip)',
+    releaseZip: 'Release v0.6.0 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

@@ -10,7 +10,7 @@ import {
   isSuspectedFalsePositiveLog,
   type TimedMutePreset,
 } from '@keepxclean/shared';
-import { formatCount, useI18n } from '../../i18n';
+import { formatCount, useI18n, usePostXRayUiI18n } from '../../i18n';
 import { openOptions } from '../../services/client';
 import { defaultStats } from '../../services/model';
 import { useApp, mutate } from '../../state/store';
@@ -23,6 +23,7 @@ import {
   perform,
   Pill,
   ReloadXButton,
+  Segmented,
   Setting,
   Switch,
 } from '../../ui/components';
@@ -33,20 +34,26 @@ import {
 import { Presets, Presentation, rulePatch } from '../rules/RulesPage';
 import { SyncStatus } from '../preferences/PreferencesPage';
 import { whitelistLog } from '../history/HistoryPage';
+import { TopSignalsList } from '../history/TopSignalsList';
 
 export function QuickControls({ drawer = false }: { drawer?: boolean }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const pxr = usePostXRayUiI18n();
   const {
     config,
     stats = defaultStats(),
     logs = [],
+    topSignals = [],
     sync = {
       status: 'idle' as const,
       source: 'builtin' as const,
     },
   } = data!;
-  const [keyword, setKeyword] = useState(''),
+  const [activeTab, setActiveTab] = useState<'controls' | 'signals'>(
+    'controls'
+  ),
+    [keyword, setKeyword] = useState(''),
     [exemptBigV, setExemptBigV] = useState(false),
     [durationPreset, setDurationPreset] =
       useState<TimedMutePreset>('permanent'),
@@ -90,7 +97,26 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
 
   return (
     <div className="compact stack">
-      {!config.enabled && (
+      <div data-kxc-quick-tabs="true">
+        <Segmented<'controls' | 'signals'>
+          label={m.nav.ariaLabel}
+          value={activeTab}
+          options={[
+            { value: 'controls', label: pxr.tabControls },
+            {
+              value: 'signals',
+              label: pxr.tabTopSignals(topSignals.length),
+            },
+          ]}
+          onChange={setActiveTab}
+        />
+      </div>
+
+      {activeTab === 'signals' ? (
+        <TopSignalsList compact drawer={drawer} />
+      ) : (
+        <>
+          {!config.enabled && (
         <Banner
           kind="warning"
           action={
@@ -374,6 +400,8 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
             <RefreshCw size={13} />
           </Button>
         </div>
+      )}
+        </>
       )}
     </div>
   );

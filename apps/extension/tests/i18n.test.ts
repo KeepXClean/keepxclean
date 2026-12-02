@@ -13,6 +13,7 @@ import {
   ERROR_LOCALES,
   getI18n,
   LOCALES,
+  POST_XRAY_UI_LOCALES,
   setActiveLocaleSetting,
   XRAY_UI_LOCALES,
 } from '../src/i18n/core';
@@ -172,6 +173,7 @@ describe('extension internationalization (10 locales)', () => {
       'accountQuality',
       'languageFilter',
       'hidePromotedAds',
+      'feedCleaner',
     ];
     for (const locale of SUPPORTED_LOCALES) {
       const config = createDefaultConfig('standard');
@@ -260,6 +262,7 @@ describe('extension internationalization (10 locales)', () => {
       'accountQuality',
       'languageFilter',
       'hidePromotedAds',
+      'feedCleaner',
     ];
     const ruleLabelKeys: TriggeredRuleId[] = [
       'local_blocklist',
@@ -297,6 +300,18 @@ describe('extension internationalization (10 locales)', () => {
         xrayUiDict as unknown as Record<string, unknown>,
         locale,
         'XRAY_UI_LOCALES'
+      );
+
+      const postXrayUiDict = POST_XRAY_UI_LOCALES[locale];
+      expect(
+        postXrayUiDict,
+        `Missing POST_XRAY_UI_LOCALES for ${locale}`
+      ).toBeDefined();
+      assertCompleteDictionary(
+        POST_XRAY_UI_LOCALES.en as unknown as Record<string, unknown>,
+        postXrayUiDict as unknown as Record<string, unknown>,
+        locale,
+        'POST_XRAY_UI_LOCALES'
       );
 
       const dict = LOCALES[locale];

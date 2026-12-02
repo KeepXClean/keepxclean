@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cloud, Download, RefreshCw, Upload } from 'lucide-react';
 import {
+  createDefaultUICleanConfig,
   UI_LOCALE_OPTIONS,
   detectRuntimeLanguage,
   resolveEnabledCloudLangGroups,
@@ -15,6 +16,7 @@ import {
   formatCount,
   formatDateTime,
   useI18n,
+  usePostXRayUiI18n,
   useXRayUiI18n,
 } from '../../i18n';
 import { authorizeService } from '../../services/client';
@@ -807,7 +809,12 @@ export function PreferencesPage() {
   const { data } = useApp();
   const { m } = useI18n();
   const xr = useXRayUiI18n();
+  const pxr = usePostXRayUiI18n();
   const { config, cloudSync = defaultCloudSyncMeta() } = data!;
+  const uiClean = {
+    ...createDefaultUICleanConfig(),
+    ...(config.uiClean ?? {}),
+  };
   const input = useRef<HTMLInputElement>(null);
   const [service, setService] = useState(config.customApiBaseUrl || ''),
     [serviceError, setServiceError] = useState(''),
@@ -898,6 +905,57 @@ export function PreferencesPage() {
               perform({
                 type: 'config.patch',
                 patch: { showInlineXRayPills },
+              })
+            }
+          />
+        </Setting>
+      </Panel>
+      <Panel
+        data-kxc-ui-clean-panel="true"
+        title={pxr.uiCleanSectionTitle}
+        description={pxr.uiCleanSectionDesc}
+      >
+        <Setting
+          title={pxr.hideTrendsTitle}
+          description={pxr.hideTrendsDesc}
+        >
+          <Switch
+            label={pxr.hideTrendsTitle}
+            checked={uiClean.hideSidebarTrends}
+            onChange={(hideSidebarTrends) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideSidebarTrends } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.hideWhoToFollowSidebarTitle}
+          description={pxr.hideWhoToFollowSidebarDesc}
+        >
+          <Switch
+            label={pxr.hideWhoToFollowSidebarTitle}
+            checked={uiClean.hideSidebarWhoToFollow}
+            onChange={(hideSidebarWhoToFollow) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideSidebarWhoToFollow } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.hideFloatingGrokTitle}
+          description={pxr.hideFloatingGrokDesc}
+        >
+          <Switch
+            label={pxr.hideFloatingGrokTitle}
+            checked={uiClean.hideFloatingGrok}
+            onChange={(hideFloatingGrok) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideFloatingGrok } },
               })
             }
           />

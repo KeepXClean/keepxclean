@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
   resolveLocale,
+  type AboutAccountRecord,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
   type ExtractedTweet,
@@ -10,6 +11,7 @@ import {
   type HandleHistoryRecord,
   type InterceptionLogEntry,
   type ProtectedAnchor,
+  type TopSignalEntry,
   type ViewerProfile,
 } from '@keepxclean/shared';
 import {
@@ -211,6 +213,37 @@ export default defineContentScript({
     const pendingObservations = new Map<string, ObservedAuthorInput>();
     const observedFingerprints = new Map<string, string>();
     let observeTimer: ReturnType<typeof setTimeout> | undefined;
+    const pendingTopSignals = new Map<string, TopSignalEntry>();
+    let topSignalTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const flushTopSignals = () => {
+      topSignalTimer = undefined;
+      if (!guardContext() || pendingTopSignals.size === 0) return;
+      if (lastConfig?.postXRay?.captureTopSignals === false) {
+        pendingTopSignals.clear();
+        return;
+      }
+      const batch = [...pendingTopSignals.values()].slice(0, 40);
+      pendingTopSignals.clear();
+      void command({ type: 'topSignal.upsert', entries: batch }).catch(
+        () => undefined
+      );
+    };
+
+    const queueTopSignalBatch = (entries: TopSignalEntry[]) => {
+      if (
+        !entries.length ||
+        lastConfig?.postXRay?.captureTopSignals === false
+      ) {
+        return;
+      }
+      for (const item of entries) {
+        if (item?.tweetId) pendingTopSignals.set(item.tweetId, item);
+      }
+      if (!topSignalTimer) {
+        topSignalTimer = setTimeout(flushTopSignals, 1500);
+      }
+    };
 
     const flushObservations = () => {
       observeTimer = undefined;
@@ -312,10 +345,15 @@ export default defineContentScript({
         clearTimeout(observeTimer);
         observeTimer = undefined;
       }
+      if (topSignalTimer !== undefined) {
+        clearTimeout(topSignalTimer);
+        topSignalTimer = undefined;
+      }
       window.removeEventListener('KXC_VIEWER_DETECTED', viewer);
       window.removeEventListener('KXC_GRAPHQL_PROCESSED', graphql);
       window.removeEventListener('KXC_NATIVE_BLOCK_DETECTED', nativeBlock);
       window.removeEventListener('KXC_PARSE_HEALTH', parseHealth);
+      window.removeEventListener('KXC_ABOUT_ACCOUNT_CAPTURED', aboutCaptured);
       window.removeEventListener('KXC_INTERCEPTOR_READY', ready);
     };
 
@@ -507,8 +545,20 @@ export default defineContentScript({
             { author: ExtractedAuthor }
           >;
         }
+        const focalProp = readOwnProp(raw, 'focalTweet');
+        const focalTweet =
+          focalProp.ok &&
+          focalProp.value &&
+          typeof focalProp.value === 'object' &&
+          !Array.isArray(focalProp.value)
+            ? (focalProp.value as ExtractedTweet)
+            : undefined;
         try {
-          controller.ingest(decisions, authors);
+          controller.ingest(decisions, authors, focalTweet);
+          const freshTopSignals = controller.drainPendingTopSignals();
+          if (freshTopSignals.length > 0) {
+            queueTopSignalBatch(freshTopSignals);
+          }
           for (const entry of Object.values(authors)) {
             if (entry?.author) queueAuthorObservation(entry.author);
           }
@@ -580,10 +630,59 @@ export default defineContentScript({
       }
     };
 
+    const aboutCaptured = (event: Event) => {
+      if (!guardContext()) return;
+      try {
+        const raw = readCustomEventDetail(event);
+        if (!isSafePlainDetail(raw)) return;
+        const cloned = cloneSafeMainPayload(raw, 4);
+        if (
+          !cloned.ok ||
+          !cloned.value ||
+          typeof cloned.value !== 'object' ||
+          Array.isArray(cloned.value)
+        ) {
+          return;
+        }
+        const rec = cloned.value as AboutAccountRecord;
+        if (
+          typeof rec.uid === 'string' &&
+          /^\d{1,25}$/.test(rec.uid) &&
+          typeof rec.screenName === 'string' &&
+          typeof rec.fetchedAt === 'number'
+        ) {
+          void command({ type: 'aboutAccount.save', record: rec }).catch(
+            () => undefined
+          );
+        }
+      } catch {
+        // Ignore untrusted MAIN-world event errors
+      }
+    };
+
+    const queryAboutAccount = async (
+      author: ExtractedAuthor
+    ): Promise<AboutAccountRecord> => {
+      const res = await bridge.request('FETCH_ABOUT_ACCOUNT', {
+        targetUid: author.restId,
+        screenName: author.screenName,
+        accountAgeDays: author.accountAgeDays,
+      });
+      if (!res.ok || !res.aboutAccount) {
+        throw new Error(res.error || 'Unable to query account info');
+      }
+      await command({
+        type: 'aboutAccount.save',
+        record: res.aboutAccount,
+      }).catch(() => undefined);
+      return res.aboutAccount;
+    };
+
     window.addEventListener('KXC_VIEWER_DETECTED', viewer);
     window.addEventListener('KXC_GRAPHQL_PROCESSED', graphql);
     window.addEventListener('KXC_NATIVE_BLOCK_DETECTED', nativeBlock);
     window.addEventListener('KXC_PARSE_HEALTH', parseHealth);
+    window.addEventListener('KXC_ABOUT_ACCOUNT_CAPTURED', aboutCaptured);
     window.addEventListener('KXC_INTERCEPTOR_READY', ready);
     ctx.onInvalidated(cleanup);
     // Proactively detect extension reloads so orphaned observers tear down cleanly
@@ -611,7 +710,10 @@ export default defineContentScript({
       onMount(container) {
         const root = createRoot(container);
         root.render(
-          React.createElement(ContentApp, { controller: controller! })
+          React.createElement(ContentApp, {
+            controller: controller!,
+            onQueryAboutAccount: queryAboutAccount,
+          })
         );
         return root;
       },

@@ -1,14 +1,21 @@
 import {
+  computeAuthorContentDiet,
+  DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
   evaluateAuthorProfile,
   evaluateAuthorXRay,
   evaluateTweet,
+  evaluateTweetXRay,
   INLINE_NEWBIE_MAX_AGE_DAYS,
   mergeAuthors,
   RESERVED_X_PATHS,
   resolveLocale,
+  SessionCopypastaTracker,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
+  toTopSignalEntry,
+  type AuthorContentDiet,
   type AuthorXRayReport,
+  type CopypastaSourceInfo,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
   type ExtractedTweet,
@@ -16,7 +23,9 @@ import {
   type FocalTweetAuthor,
   type HandleHistoryRecord,
   type InterceptionDecision,
+  type PostXRayReport,
   type ProtectedAnchor,
+  type TopSignalEntry,
 } from '@keepxclean/shared';
 import { resolveEffectiveAccountNote } from './QuickTagPopover';
 import { detectXPageDark } from '../ui/theme';
@@ -29,6 +38,9 @@ export interface InlineItem {
   tweet?: ExtractedTweet;
   decision?: InterceptionDecision;
   xray?: AuthorXRayReport;
+  postXRay?: PostXRayReport;
+  diet?: AuthorContentDiet;
+  showBaseTelemetry?: boolean;
   expanded?: boolean;
   badges?: string[];
   hasCrowdBadge?: boolean;
@@ -199,21 +211,35 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     isOptionalString(value.cardText) &&
     isOptionalString(value.retweetedText) &&
     isOptionalString(value.retweetedCardText) &&
+    isOptionalNumber(value.retweetedCreatedAtMs) &&
+    isOptionalNumber(value.retweetedViewCount) &&
+    isOptionalNumber(value.retweetedFavoriteCount) &&
+    isOptionalNumber(value.retweetedBookmarkCount) &&
+    isOptionalNumber(value.retweetedQuoteCount) &&
+    isOptionalNumber(value.retweetedReplyCount) &&
+    isOptionalNumber(value.retweetedRetweetCount) &&
     isOptionalString(value.quotedText) &&
     isOptionalString(value.quotedCardText) &&
+    isOptionalNumber(value.quotedCreatedAtMs) &&
     isOptionalString(value.lang) &&
     isOptionalBoolean(value.hasMedia) &&
     isOptionalBoolean(value.isPromoted) &&
     isOptionalBoolean(value.isReply) &&
+    isOptionalBoolean(value.isFocalTweet) &&
     isOptionalString(value.inReplyToTweetId) &&
     isOptionalString(value.inReplyToUserId) &&
     isOptionalString(value.focalTweetId) &&
+    isOptionalNumber(value.focalCreatedAtMs) &&
+    isOptionalNumber(value.parentCreatedAtMs) &&
     isOptionalBoolean(value.conversationTrusted) &&
     isOptionalNumber(value.replyCount) &&
     isOptionalNumber(value.favoriteCount) &&
     isOptionalNumber(value.viewCount) &&
+    isOptionalNumber(value.retweetCount) &&
     isOptionalNumber(value.bookmarkCount) &&
     isOptionalNumber(value.quoteCount) &&
+    isOptionalNumber(value.editCount) &&
+    isOptionalString(value.replyRestriction) &&
     isOptionalString(value.mediaAltText) &&
     isOptionalString(value.articleTitle) &&
     isOptionalString(value.articlePreview) &&
@@ -271,6 +297,99 @@ function resolveQuickAnchor(article: HTMLElement):
   }
   return { parent: caret.parentElement, before: caret, hasGrokGap: false };
 }
+
+function isHorizontalFlexBox(el: HTMLElement): boolean {
+  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') {
+    return false;
+  }
+  const style = getComputedStyle(el);
+  return (
+    (style.display === 'flex' || style.display === 'inline-flex') &&
+    style.flexDirection.startsWith('row')
+  );
+}
+
+function nextNonKxcSibling(el: HTMLElement): HTMLElement | null {
+  let next = el.nextElementSibling as HTMLElement | null;
+  while (next && next.tagName.toLowerCase() === 'kxc-inline') {
+    next = next.nextElementSibling as HTMLElement | null;
+  }
+  return next;
+}
+
+function resolveSubHeaderAnchor(article: HTMLElement):
+  | {
+      parent: HTMLElement;
+      before: HTMLElement | null;
+      tightStack: boolean;
+      pullUpPx: number;
+    }
+  | undefined {
+  const userName = article.querySelector<HTMLElement>(
+    '[data-testid="User-Name"]'
+  );
+  if (!userName?.parentElement) return undefined;
+
+  let headerRow: HTMLElement = userName;
+  let cur: HTMLElement | null = userName.parentElement;
+  for (let depth = 0; depth < 4 && cur && cur !== article; depth++) {
+    if (
+      cur.querySelector('[data-testid="Tweet-User-Avatar"]') ||
+      cur.querySelector('[data-testid="tweetText"]') ||
+      cur.querySelector('[data-testid="tweetPhoto"]') ||
+      cur.querySelector('[data-testid="videoPlayer"]') ||
+      cur.querySelector('[data-testid="card.wrapper"]') ||
+      cur.querySelector('[role="group"]') ||
+      cur.querySelector('p')
+    ) {
+      break;
+    }
+    headerRow = cur;
+    cur = cur.parentElement;
+  }
+
+  let parent = headerRow.parentElement;
+  let tightStack = false;
+  // On TweetDetail Focal Tweet (or horizontal avatar header rows), step back inside
+  // the author's vertical name/@handle column so the strip hugs @handle directly.
+  if (
+    parent &&
+    (parent.querySelector('[data-testid="Tweet-User-Avatar"]') ||
+      isHorizontalFlexBox(parent))
+  ) {
+    const immediateParent = userName.parentElement;
+    if (
+      immediateParent &&
+      !immediateParent.querySelector('[data-testid="Tweet-User-Avatar"]') &&
+      !isHorizontalFlexBox(immediateParent)
+    ) {
+      headerRow = userName;
+      parent = immediateParent;
+      tightStack = true;
+    } else if (!isHorizontalFlexBox(userName)) {
+      return { parent: userName, before: null, tightStack: true, pullUpPx: 0 };
+    }
+  }
+
+  if (!parent) return undefined;
+  let pullUpPx = 1.5;
+  if (!tightStack && typeof userName.getBoundingClientRect === 'function') {
+    const uRect = userName.getBoundingClientRect();
+    const hRect = headerRow.getBoundingClientRect();
+    if (uRect.height > 0 && hRect.height > 0 && hRect.bottom > uRect.bottom) {
+      pullUpPx = Math.min(
+        12,
+        Math.max(1.5, Math.round((hRect.bottom - uRect.bottom) * 10) / 10)
+      );
+    }
+  }
+  return {
+    parent,
+    before: nextNonKxcSibling(headerRow),
+    tightStack,
+    pullUpPx,
+  };
+}
 interface ArticleRecord {
   tweetId: string;
   article: HTMLElement;
@@ -294,6 +413,10 @@ export class DomController {
   private tracker = new SlidingWindowTracker();
   private earlyWindowTweets: ExtractedTweet[] = [];
   private duplicateTracker = new ThreadDuplicateTracker();
+  private copypastaTracker = new SessionCopypastaTracker();
+  private copypastaLateSources = new Map<string, CopypastaSourceInfo>();
+  private pendingTopSignals: TopSignalEntry[] = [];
+  private capturedTopSignalFingerprints = new Map<string, string>();
   private replyThreads = new Map<string, Map<string, ExtractedTweet>>();
   private replyHistoryCount = 0;
   private observer?: MutationObserver;
@@ -327,6 +450,9 @@ export class DomController {
       'article[data-testid="tweet"][data-kxc-expanded="true"]:hover{background-color:#eef3f0!important}',
       'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"],html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"]{background-color:rgba(184,203,192,.08)!important;box-shadow:inset 3px 0 0 #4f6b5c!important}',
       'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover,html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover{background-color:rgba(184,203,192,.12)!important}',
+      'html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] [aria-label*="Trending" i],html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] section:has([data-testid="trend"]){display:none!important}',
+      'html[data-kxc-hide-wtf="true"] [data-testid="sidebarColumn"] aside:has([data-testid="UserCell"]){display:none!important}',
+      'html[data-kxc-hide-grok-fab="true"] [data-testid="GrokDrawer"],html[data-kxc-hide-grok-fab="true"] [data-testid="grokDrawer"],html[data-kxc-hide-grok-fab="true"] div[style*="position: fixed"]:has([aria-label*="Grok" i]){display:none!important}',
     ].join('\n');
     document.documentElement.append(this.style);
     this.syncPageTheme(true);
@@ -390,12 +516,71 @@ export class DomController {
       this.scan();
     }
   }
+  private computePostXRay(tweet: ExtractedTweet): PostXRayReport {
+    const px = this.config?.postXRay;
+    return evaluateTweetXRay(tweet, {
+      locale: resolveLocale(this.config?.locale ?? 'auto'),
+      sensitivity: px?.sensitivity ?? 'strict',
+      enablePositiveSignals: px?.enablePositiveSignals !== false,
+      enableForensicSignals: px?.enableForensicSignals !== false,
+      sniperMaxLatencySeconds:
+        this.config?.rules.replySpam.sniperMaxLatencySeconds ??
+        DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
+      copypastaSource: this.copypastaLateSources.get(tweet.tweetId),
+    });
+  }
+  drainPendingTopSignals(): TopSignalEntry[] {
+    if (this.pendingTopSignals.length === 0) return [];
+    const batch = this.pendingTopSignals;
+    this.pendingTopSignals = [];
+    return batch;
+  }
+  private maybeCaptureTopSignal(tweet: ExtractedTweet) {
+    if (
+      !this.config?.enabled ||
+      this.config.postXRay?.captureTopSignals === false
+    ) {
+      return;
+    }
+    const pxReport = this.computePostXRay(tweet);
+    if (
+      !pxReport.isEarlyBreakout &&
+      !pxReport.isBookmarkGem &&
+      !pxReport.isLowReplyViral
+    ) {
+      return;
+    }
+    const sigFp = `${pxReport.isEarlyBreakout ? 1 : 0}:${pxReport.isBookmarkGem ? 1 : 0}:${pxReport.isLowReplyViral ? 1 : 0}:${tweet.favoriteCount}:${tweet.bookmarkCount ?? 0}:${tweet.replyCount}`;
+    if (this.capturedTopSignalFingerprints.get(tweet.tweetId) === sigFp) {
+      return;
+    }
+    this.capturedTopSignalFingerprints.set(tweet.tweetId, sigFp);
+    if (this.capturedTopSignalFingerprints.size > 1000) {
+      this.capturedTopSignalFingerprints.delete(
+        this.capturedTopSignalFingerprints.keys().next().value!
+      );
+    }
+    const topEntry = toTopSignalEntry(tweet, pxReport);
+    if (topEntry) {
+      this.pendingTopSignals.push(topEntry);
+    }
+  }
+  private syncUiCleanFlags() {
+    const uc = this.config?.enabled ? this.config.uiClean : undefined;
+    const root = document.documentElement;
+    if (uc?.hideSidebarTrends) root.dataset.kxcHideTrends = 'true';
+    else root.removeAttribute('data-kxc-hide-trends');
+    if (uc?.hideSidebarWhoToFollow) root.dataset.kxcHideWtf = 'true';
+    else root.removeAttribute('data-kxc-hide-wtf');
+    if (uc?.hideFloatingGrok) root.dataset.kxcHideGrokFab = 'true';
+    else root.removeAttribute('data-kxc-hide-grok-fab');
+  }
   private evalOptions() {
     const anchorList = Object.values(this.protectedAnchors);
-    if (!this.viewerUid && anchorList.length === 0) return undefined;
     return {
       ...(this.viewerUid ? { viewerUid: this.viewerUid } : {}),
       ...(anchorList.length > 0 ? { protectedAnchors: anchorList } : {}),
+      copypastaTracker: this.copypastaTracker,
     };
   }
   setViewer(uid?: string) {
@@ -451,18 +636,24 @@ export class DomController {
     const host = document.createElement('kxc-inline');
     host.dataset.kxcUi = 'true';
     host.dataset.kxcKind = kind;
-    host.style.display =
-      kind === 'quick' || kind === 'badge' ? 'inline-flex' : 'block';
-    if (kind === 'badge') {
+    host.style.display = kind === 'quick' ? 'inline-flex' : 'block';
+    if (kind === 'quick') {
       host.style.alignItems = 'center';
-      host.style.verticalAlign = 'middle';
-      host.style.marginLeft = '6px';
+      host.style.marginBlock = '-3px';
+      host.style.lineHeight = '1';
+    }
+    if (kind === 'badge') {
+      host.style.width = '100%';
+      host.style.lineHeight = '1';
     }
     const shadow = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = this.css;
     const container = document.createElement('div');
-    container.className = 'kxc-root';
+    container.className =
+      kind === 'badge' || kind === 'quick'
+        ? 'kxc-root kxc-inline-root'
+        : 'kxc-root';
     container.dataset.theme = this.pageDark ? 'dark' : 'light';
     container.style.background = 'transparent';
     shadow.append(style, container);
@@ -523,8 +714,18 @@ export class DomController {
   }
   ingest(
     decisions: Record<string, { tweet: ExtractedTweet }>,
-    authors: Record<string, { author: ExtractedAuthor }>
+    authors: Record<string, { author: ExtractedAuthor }>,
+    focalTweet?: ExtractedTweet
   ) {
+    if (focalTweet && isValidTweet(focalTweet) && focalTweet.tweetId) {
+      this.tweets.set(focalTweet.tweetId, focalTweet);
+      if (focalTweet.author?.screenName) {
+        this.authors.set(
+          focalTweet.author.screenName.toLowerCase(),
+          focalTweet.author
+        );
+      }
+    }
     if (decisions && typeof decisions === 'object' && !Array.isArray(decisions)) {
       for (const id of safeObjectKeys(decisions)) {
         try {
@@ -536,8 +737,17 @@ export class DomController {
           const tweet = tweetProp.value;
           const prior = this.tweets.get(id);
           if (tweet.scene === 'timeline' || tweet.scene === 'search') {
+            const cpObs = this.copypastaTracker.observe(tweet, true);
+            if (cpObs.lateSource) {
+              this.copypastaLateSources.set(tweet.tweetId, cpObs.lateSource);
+              if (this.copypastaLateSources.size > MAX_CACHED_TWEETS) {
+                this.copypastaLateSources.delete(
+                  this.copypastaLateSources.keys().next().value!
+                );
+              }
+            }
             if (this.config) {
-              evaluateTweet(
+              const dec = evaluateTweet(
                 tweet,
                 this.config,
                 this.snapshot,
@@ -546,6 +756,9 @@ export class DomController {
                 undefined,
                 this.evalOptions()
               );
+              if (!dec.blocked) {
+                this.maybeCaptureTopSignal(tweet);
+              }
             } else {
               if (this.earlyWindowTweets.length >= MAX_CACHED_TWEETS) {
                 this.earlyWindowTweets.shift();
@@ -599,8 +812,14 @@ export class DomController {
   }
   private rebuildDuplicateTracker() {
     this.duplicateTracker.clear();
+    this.copypastaTracker.clear();
     if (!this.config) return;
     const opts = this.evalOptions();
+    for (const t of this.tweets.values()) {
+      if (t.scene !== 'reply' && !t.isPromoted) {
+        this.copypastaTracker.observe(t, true);
+      }
+    }
     for (const threadMap of this.replyThreads.values()) {
       for (const tweet of threadMap.values()) {
         evaluateTweet(
@@ -629,12 +848,13 @@ export class DomController {
     if (handleHistory !== undefined) this.handleHistory = handleHistory;
     if (protectedAnchors !== undefined)
       this.protectedAnchors = protectedAnchors;
+    this.syncUiCleanFlags();
     if (this.earlyWindowTweets.length > 0) {
       const buffered = this.earlyWindowTweets;
       this.earlyWindowTweets = [];
       const opts = this.evalOptions();
       for (const tweet of buffered) {
-        evaluateTweet(
+        const dec = evaluateTweet(
           tweet,
           this.config,
           this.snapshot,
@@ -643,6 +863,12 @@ export class DomController {
           undefined,
           opts
         );
+        if (
+          !dec.blocked &&
+          (tweet.scene === 'timeline' || tweet.scene === 'search')
+        ) {
+          this.maybeCaptureTopSignal(tweet);
+        }
       }
     }
     for (const record of this.articles.values()) record.expanded = false;
@@ -795,10 +1021,8 @@ export class DomController {
       };
     }
 
-    // Progressive-disclosure inline X-Ray micro-pills next to [data-testid="User-Name"]
-    const userNameContainer = article.querySelector<HTMLElement>(
-      '[data-testid="User-Name"]'
-    );
+    // Dedicated sub-header row right beneath author name row (and above tweet text)
+    const subHeaderAnchor = resolveSubHeaderAnchor(article);
     const hasAuthorId = Boolean(
       author &&
         typeof author.restId === 'string' &&
@@ -812,7 +1036,17 @@ export class DomController {
       hasAuthorId && this.config?.enabled
         ? this.computeXRay(author!)
         : undefined;
-    const showHighSignalXRay =
+    const postXRay =
+      tweet && this.config?.enabled ? this.computePostXRay(tweet) : undefined;
+    const telemetryMode =
+      this.config?.postXRay?.telemetryMode ?? 'always_main';
+    const isMainFeedOrFocal = Boolean(
+      tweet && (tweet.scene !== 'reply' || tweet.isFocalTweet === true)
+    );
+    const showBaseTelemetry = Boolean(
+      telemetryMode === 'always_main' && isMainFeedOrFocal
+    );
+    const showHighSignalAuthorXRay =
       this.config?.showInlineXRayPills !== false &&
       Boolean(
         xray &&
@@ -822,14 +1056,20 @@ export class DomController {
               author!.accountAgeDays > 0 &&
               author!.accountAgeDays < INLINE_NEWBIE_MAX_AGE_DAYS))
       );
+    const hasPostInlineSignals =
+      telemetryMode !== 'off' &&
+      Boolean(postXRay && postXRay.inlineSignals.length > 0);
     const shouldMountBadge = Boolean(
       this.config?.enabled &&
         !decision?.blocked &&
-        userNameContainer &&
+        subHeaderAnchor &&
         hasAuthorId &&
-        (effectiveNote || showHighSignalXRay)
+        (effectiveNote ||
+          showBaseTelemetry ||
+          showHighSignalAuthorXRay ||
+          hasPostInlineSignals)
     );
-    if (!shouldMountBadge || !userNameContainer || !author) {
+    if (!shouldMountBadge || !subHeaderAnchor || !author) {
       if (record.badge) {
         this.remove(record.badge);
         record.badge = undefined;
@@ -842,16 +1082,36 @@ export class DomController {
       if (
         !record.badge ||
         !existingBadgeHost?.isConnected ||
-        existingBadgeHost.parentElement !== userNameContainer
+        existingBadgeHost.parentElement !== subHeaderAnchor.parent
       ) {
         this.remove(record.badge);
-        record.badge = this.create('badge', userNameContainer);
+        record.badge = this.create(
+          'badge',
+          subHeaderAnchor.parent,
+          subHeaderAnchor.before ?? undefined
+        );
+      } else if (
+        existingBadgeHost.nextElementSibling !==
+        (subHeaderAnchor.before ?? null)
+      ) {
+        subHeaderAnchor.parent.insertBefore(
+          existingBadgeHost,
+          subHeaderAnchor.before
+        );
       }
+      const badgeHost = (record.badge.container.getRootNode() as ShadowRoot)
+        .host as HTMLElement;
+      badgeHost.style.margin = subHeaderAnchor.tightStack
+        ? '2.5px 0 2px 0'
+        : `-${subHeaderAnchor.pullUpPx}px 0 5px 0`;
       record.badge = {
         ...record.badge,
         author,
         tweet,
         xray,
+        postXRay,
+        showBaseTelemetry,
+        isSelf: Boolean(this.viewerUid && author.restId === this.viewerUid),
       };
     }
   }
@@ -975,6 +1235,7 @@ export class DomController {
         ...this.profile,
         author,
         xray: this.computeXRay(author),
+        diet: computeAuthorContentDiet(author.restId, this.tweets.values()),
         badges,
         hasCrowdBadge,
         isSelf: Boolean(this.viewerUid && author.restId === this.viewerUid),
@@ -1016,10 +1277,42 @@ export class DomController {
         this.remove(this.hovercard);
         this.hovercard = this.create('hovercard', hoverCardEl);
       }
+      const hoverHost = (this.hovercard.container.getRootNode() as ShadowRoot)
+        .host as HTMLElement;
+      const hcStyle = getComputedStyle(hoverCardEl);
+      const parentStyle = hoverCardEl.parentElement
+        ? getComputedStyle(hoverCardEl.parentElement)
+        : undefined;
+      const padL = parseFloat(hcStyle.paddingLeft) || 0;
+      const padR = parseFloat(hcStyle.paddingRight) || 0;
+      const padB = parseFloat(hcStyle.paddingBottom) || 0;
+      const ownRad = hcStyle.borderBottomLeftRadius;
+      const parentRad = parentStyle?.borderBottomLeftRadius;
+      const radB =
+        ownRad && ownRad !== '0px'
+          ? ownRad
+          : parentRad && parentRad !== '0px'
+            ? parentRad
+            : '16px';
+      hoverHost.style.display = 'block';
+      hoverHost.style.width = 'auto';
+      hoverHost.style.margin =
+        padL > 0 || padR > 0 || padB > 0
+          ? `12px -${padR}px -${padB}px -${padL}px`
+          : '0';
+      this.hovercard.container.style.setProperty('--kxc-hc-radius-b', radB);
+      this.hovercard.container.style.setProperty(
+        '--kxc-hc-pad-x',
+        padL >= 12 ? `${padL}px` : '16px'
+      );
       this.hovercard = {
         ...this.hovercard,
         author: hoverAuthor,
         xray: this.computeXRay(hoverAuthor),
+        diet: computeAuthorContentDiet(
+          hoverAuthor.restId,
+          this.tweets.values()
+        ),
         isSelf: Boolean(
           this.viewerUid && hoverAuthor.restId === this.viewerUid
         ),
@@ -1197,8 +1490,15 @@ export class DomController {
     this.remove(this.hovercard);
     this.style.remove();
     document.documentElement.removeAttribute('data-kxc-x-dark');
+    document.documentElement.removeAttribute('data-kxc-hide-trends');
+    document.documentElement.removeAttribute('data-kxc-hide-wtf');
+    document.documentElement.removeAttribute('data-kxc-hide-grok-fab');
     this.earlyWindowTweets = [];
     this.duplicateTracker.clear();
+    this.copypastaTracker.clear();
+    this.copypastaLateSources.clear();
+    this.pendingTopSignals = [];
+    this.capturedTopSignalFingerprints.clear();
     this.replyThreads.clear();
     this.replyHistoryCount = 0;
     this.articles.clear();

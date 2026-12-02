@@ -205,6 +205,11 @@ export const de: ExtensionMessages = {
         desc: 'Entfernt native Werbeanzeigen lautlos aus Timeline und Antworten',
         note: 'Werbung wird selbst im Modus Hinweiszeile rückstandslos entfernt – ohne Platzhalter und ohne Protokollrauschen.',
       },
+      feedCleaner: {
+        title: 'Feed-Modul-Bereinigung',
+        desc: 'Entfernt „Discover more“ unter Threads, „Wem folgen?“, Community-Vorschläge und Premium-Banner',
+        note: 'Entfernt Empfehlungsmodule direkt auf der GraphQL-Stream-Ebene, ohne normale Posts zu berühren oder das Protokoll zu füllen.',
+      },
     },
     fields: {
       minWeightedLength: {

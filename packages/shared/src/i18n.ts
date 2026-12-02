@@ -5,6 +5,7 @@ import type {
   KeywordMatchScope,
   KeywordRuleItem,
   ParodyDeclarationLabel,
+  ReplyRestrictionKind,
   SupportedLocale,
   SuspectedFalsePositiveSignal,
   UILocaleSetting,
@@ -2345,7 +2346,7 @@ const ACCOUNT_NOTE_PRESET_DICT: Record<
   },
   'zh-CN': {
     gem: '💎 优质信源',
-    clown: '🤡 乐子/反指',
+    clown: '🤡 乐子/反向指标',
     ai_matrix: '🤖 AI矩阵',
     marketing: '📢 营销洗稿',
     watch: '👀 待观察',
@@ -2353,7 +2354,7 @@ const ACCOUNT_NOTE_PRESET_DICT: Record<
   },
   'zh-TW': {
     gem: '💎 優質信源',
-    clown: '🤡 樂子/反指',
+    clown: '🤡 樂子/反向指標',
     ai_matrix: '🤖 AI矩陣',
     marketing: '📢 行銷洗稿',
     watch: '👀 待觀察',
@@ -2447,7 +2448,7 @@ const XRAY_MESSAGES_DICT: Record<SupportedLocale, XRayMessages> = {
     youngDays: (d) => `New (${d}d)`,
     renamedFrom: (h) => `Was @${h}`,
     hyperPoster: (r) => `${r}/day poster`,
-    mutualFarm: (fg, fl) => `Follow-pod ratio (${fg}/${fl})`,
+    mutualFarm: (fg, fl) => `Follow-back farm (${fg}/${fl})`,
     bluePaid: 'Personal Blue',
     orgBusiness: 'Verified Business',
     orgGovernment: 'Gov / Institution',
@@ -2461,7 +2462,7 @@ const XRAY_MESSAGES_DICT: Record<SupportedLocale, XRayMessages> = {
     youngDays: (d) => `${d} 天新号`,
     renamedFrom: (h) => `曾用 @${h}`,
     hyperPoster: (r) => `日均 ${r} 贴高频`,
-    mutualFarm: (fg, fl) => `互关矩阵特征 (${fg}/${fl})`,
+    mutualFarm: (fg, fl) => `互粉养号特征 (${fg}/${fl})`,
     bluePaid: '个人付费蓝标',
     orgBusiness: '企业金标认证',
     orgGovernment: '政府/机构灰标',
@@ -2476,7 +2477,7 @@ const XRAY_MESSAGES_DICT: Record<SupportedLocale, XRayMessages> = {
     youngDays: (d) => `${d} 天新號`,
     renamedFrom: (h) => `曾用 @${h}`,
     hyperPoster: (r) => `日均 ${r} 貼高頻`,
-    mutualFarm: (fg, fl) => `互追矩陣特徵 (${fg}/${fl})`,
+    mutualFarm: (fg, fl) => `互追養號特徵 (${fg}/${fl})`,
     bluePaid: '個人付費藍標',
     orgBusiness: '企業金標認證',
     orgGovernment: '政府/機構灰標',
@@ -2589,4 +2590,631 @@ export function getXRayMessages(locale: SupportedLocale): XRayMessages {
   return Object.prototype.hasOwnProperty.call(XRAY_MESSAGES_DICT, locale)
     ? XRAY_MESSAGES_DICT[locale]
     : XRAY_MESSAGES_DICT.en;
+}
+
+export interface PostXRayMessages {
+  justNow: string;
+  perMin: (val: string) => string;
+  perHour: (val: string) => string;
+  velocityLabel: (val: string) => string;
+  reachLabel: (val: string) => string;
+  saveLabel: (val: string) => string;
+  earlyBreakout: (ratio: string) => string;
+  bookmarkGem: (pct: string) => string;
+  lowReplyViral: (replies: number) => string;
+  sniperReply: (sec: string) => string;
+  lateCopypasta: (handle: string, delta: string) => string;
+  rageBait: string;
+  hollowLikes: string;
+  affiliateLink: string;
+  replyRestricted: (kind: ReplyRestrictionKind) => string;
+  oldPost: (years: number) => string;
+  quotedOldPost: (years: number) => string;
+  editedPost: (count: number) => string;
+  explainEarlyBreakout: (ageMin: number, ratio: string) => string;
+  explainBookmarkGem: (saves: string, likes: string, pct: string) => string;
+  explainLowReplyViral: (views: string, replies: number) => string;
+  explainHollowLikes: (likes: string, views: string, saves: string) => string;
+  explainRageBait: (repliesAndQuotes: string, likes: string) => string;
+  explainSniperReply: (sec: string) => string;
+  explainAffiliateLink: (params: string) => string;
+  explainReplyRestricted: (kind: ReplyRestrictionKind) => string;
+  explainOldPost: (years: number, isQuoted: boolean) => string;
+  explainLateCopypasta: (handle: string, delta: string) => string;
+  explainEditedPost: (count: number, hasLinks: boolean) => string;
+  deltaHours: (h: number) => string;
+  deltaMinutes: (m: number) => string;
+  replySniperReason: (sec: string) => string;
+  replyCrossThreadReason: (handle?: string) => string;
+  evidenceSniperSec: string;
+  evidenceSniperMaxSec: string;
+  evidenceCrossThreadOrigin: string;
+}
+
+const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
+  en: {
+    justNow: 'Just now',
+    perMin: (v) => `${v}/m`,
+    perHour: (v) => `${v}/h`,
+    velocityLabel: (v) =>
+      v === 'Just now'
+        ? v
+        : v.replace('/m', ' views/m').replace('/h', ' views/h'),
+    reachLabel: (v) => `${v} views/flw`,
+    saveLabel: (v) => `${v} save/like`,
+    earlyBreakout: (r) => `🚀 Rising Hit ${r}`,
+    bookmarkGem: (p) => `💎 High-Save ${p}`,
+    lowReplyViral: (r) =>
+      `🎯 High views · ${r} ${r === 1 ? 'reply' : 'replies'}`,
+    sniperReply: (s) => `⚡ ${s}s bot reply`,
+    lateCopypasta: (h, d) => `📋 Duplicate · ${d} after @${h}`,
+    rageBait: '🔥 High controversy',
+    hollowLikes: '🫧 Skewed likes',
+    affiliateLink: '💰 Affiliate link',
+    replyRestricted: (k) =>
+      k === 'mentioned'
+        ? '🔒 Mentioned only'
+        : k === 'subscribers'
+          ? '🔒 Subscribers only'
+          : k === 'verified'
+            ? '🔒 Verified only'
+            : '🔒 Replies limited',
+    oldPost: (y) => `🕰️ ${y}y old post`,
+    quotedOldPost: (y) => `🕰️ Quotes ${y}y old post`,
+    editedPost: (c) => `✏️ Edited ${c}×`,
+    explainEarlyBreakout: (m, r) =>
+      `Published ${m}m ago and views already reached ${r} of followers`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} bookmarks vs ${l} likes (${p} save-to-like ratio)`,
+    explainLowReplyViral: (v, r) =>
+      `${v} views with open replies and only ${r} ${r === 1 ? 'reply' : 'replies'} so far`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} likes on ${v} views with only ${s} bookmarks — abnormal like ratio`,
+    explainRageBait: (rq, l) =>
+      `${rq} replies/quotes vs ${l} likes — heavy debate or argument ratio`,
+    explainSniperReply: (s) =>
+      `Posted just ${s}s after the original post by a non-followed account`,
+    explainAffiliateLink: (p) =>
+      `External link carries referral/affiliate tracking (${p})`,
+    explainReplyRestricted: () =>
+      'Author restricted who can reply to this post',
+    explainOldPost: (y, q) =>
+      q
+        ? `Quoting an older post from ${y}y ago — check context date`
+        : `Originally published ${y}y ago, not recent news`,
+    explainLateCopypasta: (h, d) =>
+      `Text closely matches an earlier post by @${h} (${d} later)`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `Edited ${c}× and contains external links — check for swapped URLs`
+        : `Post text was edited ${c}× after publishing`,
+    deltaHours: (h) => `${h}h`,
+    deltaMinutes: (m) => `${m}m`,
+    replySniperReason: (s) => `Auto-sniper reply (${s}s after post)`,
+    replyCrossThreadReason: (h) =>
+      `Cross-thread copypasta reply${h ? ` (from @${h})` : ''}`,
+    evidenceSniperSec: 'Reply latency (s)',
+    evidenceSniperMaxSec: 'Max bot latency (s)',
+    evidenceCrossThreadOrigin: 'First seen on',
+  },
+  'zh-CN': {
+    justNow: '刚刚',
+    perMin: (v) => `${v}/分`,
+    perHour: (v) => `${v}/时`,
+    velocityLabel: (v) => (v === '刚刚' ? '刚刚发布' : `浏览 ${v}`),
+    reachLabel: (v) => `浏览/粉 ${v}`,
+    saveLabel: (v) => `收藏比 ${v}`,
+    earlyBreakout: (r) => `🚀 潜力热帖 ${r}`,
+    bookmarkGem: (p) => `💎 高藏干货 ${p}`,
+    lowReplyViral: (r) => `🎯 高流低评 ${r}评`,
+    sniperReply: (s) => `⚡ ${s}s 秒回脚本`,
+    lateCopypasta: (h, d) => `📋 撞文案·晚于 @${h} ${d}`,
+    rageBait: '🔥 高争议帖',
+    hollowLikes: '🫧 疑似刷赞',
+    affiliateLink: '💰 含返利码',
+    replyRestricted: (k) =>
+      k === 'mentioned'
+        ? '🔒 仅提及可评'
+        : k === 'subscribers'
+          ? '🔒 仅订阅可评'
+          : k === 'verified'
+            ? '🔒 仅认证可评'
+            : '🔒 楼主控评',
+    oldPost: (y) => `🕰️ ${y}年前旧帖`,
+    quotedOldPost: (y) => `🕰️ 引用${y}年前旧帖`,
+    editedPost: (c) => `✏️ 已编辑 ${c} 次`,
+    explainEarlyBreakout: (m, r) =>
+      `发布仅 ${m} 分钟，浏览量已达作者粉丝数的 ${r}`,
+    explainBookmarkGem: (s, l, p) =>
+      `${l} 次点赞伴随 ${s} 次收藏（收藏 ÷ 点赞 = ${p}）`,
+    explainLowReplyViral: (v, r) =>
+      `${v} 浏览且未锁评，目前仅 ${r} 条评论，评论区清爽不拥挤`,
+    explainHollowLikes: (l, v, s) =>
+      `${v} 浏览却有 ${l} 赞，但仅 ${s} 次收藏，疑似异常买赞刷量`,
+    explainRageBait: (rq, l) =>
+      `评论与引用合计 ${rq} 次，远超点赞数（${l}），争议较大易吵架`,
+    explainSniperReply: (s) =>
+      `原帖发出仅 ${s} 秒即抢沙发的非关注回复，疑似自动化脚本`,
+    explainAffiliateLink: (p) =>
+      `外链带有推广返佣追踪参数（${p}）`,
+    explainReplyRestricted: () =>
+      '作者限制了谁可以回复此帖，评论区并非完全开放',
+    explainOldPost: (y, q) =>
+      q
+        ? `正在引用一条 ${y} 年前的陈年旧帖，请留意信息时效`
+        : `此帖发布于 ${y} 年前，并非近期新动态`,
+    explainLateCopypasta: (h, d) =>
+      `正文与更早发布的 @${h} 高度雷同（晚发 ${d}）`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `发布后已编辑 ${c} 次且含外链，留意是否后续替换了推广链接`
+        : `作者在发布后修改过正文 ${c} 次`,
+    deltaHours: (h) => `${h}小时`,
+    deltaMinutes: (m) => `${m}分钟`,
+    replySniperReason: (s) => `评论区秒回脚本（原帖发出 ${s}s 内抢评）`,
+    replyCrossThreadReason: (h) =>
+      `跨帖复读水评${h ? `（照搬 @${h}）` : ''}`,
+    evidenceSniperSec: '抢评耗时(秒)',
+    evidenceSniperMaxSec: '秒回阈值(秒)',
+    evidenceCrossThreadOrigin: '首发来源',
+  },
+  'zh-TW': {
+    justNow: '剛剛',
+    perMin: (v) => `${v}/分`,
+    perHour: (v) => `${v}/時`,
+    velocityLabel: (v) => (v === '剛剛' ? '剛剛發布' : `瀏覽 ${v}`),
+    reachLabel: (v) => `瀏覽/粉 ${v}`,
+    saveLabel: (v) => `收藏比 ${v}`,
+    earlyBreakout: (r) => `🚀 潛力熱貼 ${r}`,
+    bookmarkGem: (p) => `💎 高藏乾貨 ${p}`,
+    lowReplyViral: (r) => `🎯 高流低評 ${r}評`,
+    sniperReply: (s) => `⚡ ${s}s 秒回腳本`,
+    lateCopypasta: (h, d) => `📋 撞文案·晚於 @${h} ${d}`,
+    rageBait: '🔥 高爭議貼',
+    hollowLikes: '🫧 疑似刷讚',
+    affiliateLink: '💰 含返利碼',
+    replyRestricted: (k) =>
+      k === 'mentioned'
+        ? '🔒 僅提及可評'
+        : k === 'subscribers'
+          ? '🔒 僅訂閱可評'
+          : k === 'verified'
+            ? '🔒 僅認證可評'
+            : '🔒 樓主控評',
+    oldPost: (y) => `🕰️ ${y}年前舊貼`,
+    quotedOldPost: (y) => `🕰️ 引用${y}年前舊貼`,
+    editedPost: (c) => `✏️ 已編輯 ${c} 次`,
+    explainEarlyBreakout: (m, r) =>
+      `發布僅 ${m} 分鐘，瀏覽量已達作者粉絲數的 ${r}`,
+    explainBookmarkGem: (s, l, p) =>
+      `${l} 次按讚伴隨 ${s} 次書籤收藏（收藏 ÷ 按讚 = ${p}）`,
+    explainLowReplyViral: (v, r) =>
+      `${v} 瀏覽且未鎖評，目前僅 ${r} 則留言，討論區清爽不擁擠`,
+    explainHollowLikes: (l, v, s) =>
+      `${v} 瀏覽卻有 ${l} 讚，但僅 ${s} 次收藏，疑似異常刷讚`,
+    explainRageBait: (rq, l) =>
+      `留言與引用合計 ${rq} 次，遠超按讚數（${l}），爭議較大`,
+    explainSniperReply: (s) =>
+      `原貼發出僅 ${s} 秒即搶評的非追蹤帳號，疑似自動化腳本`,
+    explainAffiliateLink: (p) =>
+      `外部連結帶有推廣分潤追蹤參數（${p}）`,
+    explainReplyRestricted: () =>
+      '作者限制了誰可以回覆此貼文，留言區並非完全開放',
+    explainOldPost: (y, q) =>
+      q
+        ? `正在引用一則 ${y} 年前的舊貼文，請留意資訊時效`
+        : `此貼文發布於 ${y} 年前，並非近期新動態`,
+    explainLateCopypasta: (h, d) =>
+      `內文與更早發布的 @${h} 高度雷同（晚發 ${d}）`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `發布後已編輯 ${c} 次且含外部連結，留意是否後續替換連結`
+        : `作者在發布後修改過內文 ${c} 次`,
+    deltaHours: (h) => `${h}小時`,
+    deltaMinutes: (m) => `${m}分鐘`,
+    replySniperReason: (s) => `留言區秒回腳本（原貼發出 ${s}s 內搶評）`,
+    replyCrossThreadReason: (h) =>
+      `跨貼複讀灌水${h ? `（照搬 @${h}）` : ''}`,
+    evidenceSniperSec: '搶評耗時(秒)',
+    evidenceSniperMaxSec: '秒回門檻(秒)',
+    evidenceCrossThreadOrigin: '首發來源',
+  },
+  ja: {
+    justNow: 'たった今',
+    perMin: (v) => `${v}/分`,
+    perHour: (v) => `${v}/時`,
+    velocityLabel: (v) => (v === 'たった今' ? v : `閲覧 ${v}`),
+    reachLabel: (v) => `閲覧/フォロワー ${v}`,
+    saveLabel: (v) => `保存比 ${v}`,
+    earlyBreakout: (r) => `🚀 初動急伸 ${r}`,
+    bookmarkGem: (p) => `💎 高保存良質 ${p}`,
+    lowReplyViral: (r) => `🎯 高閲覧・返信${r}件`,
+    sniperReply: (s) => `⚡ ${s}秒自動リプ`,
+    lateCopypasta: (h, d) => `📋 同文・@${h} より${d}後`,
+    rageBait: '🔥 炎上・議論過多',
+    hollowLikes: '🫧 不自然ないいね比',
+    affiliateLink: '💰 紹介・アフィURL',
+    replyRestricted: (k) =>
+      k === 'mentioned'
+        ? '🔒 メンション限定返信'
+        : k === 'subscribers'
+          ? '🔒 購読者限定返信'
+          : k === 'verified'
+            ? '🔒 認証済限定返信'
+            : '🔒 返信制限あり',
+    oldPost: (y) => `🕰️ ${y}年前の投稿`,
+    quotedOldPost: (y) => `🕰️ ${y}年前の投稿を引用`,
+    editedPost: (c) => `✏️ 編集 ${c} 回`,
+    explainEarlyBreakout: (m, r) =>
+      `投稿後${m}分で閲覧数がフォロワー数の${r}に到達`,
+    explainBookmarkGem: (s, l, p) =>
+      `いいね${l}件に対しブックマーク${s}件（保存/いいね比 ${p}）`,
+    explainLowReplyViral: (v, r) =>
+      `閲覧${v}・返信開放中で現在${r}件のみ（穏やかな返信欄）`,
+    explainHollowLikes: (l, v, s) =>
+      `閲覧${v}でいいね${l}件・保存${s}件のみ（不自然な比率）`,
+    explainRageBait: (rq, l) =>
+      `返信・引用計${rq}件がいいね${l}件を大きく上回る議論過多状態`,
+    explainSniperReply: (s) =>
+      `元ポスト投稿のわずか${s}秒後に送信された自動リプ疑い`,
+    explainAffiliateLink: (p) =>
+      `URLに紹介・アフィリエイト追跡パラメータ（${p}）を含む`,
+    explainReplyRestricted: () =>
+      '投稿者が返信できるアカウントを制限しています',
+    explainOldPost: (y, q) =>
+      q
+        ? `${y}年前の過去ポストを引用中（時期にご注意）`
+        : `${y}年前に投稿された過去のポストです`,
+    explainLateCopypasta: (h, d) =>
+      `@${h} の先行ポストと本文がほぼ同一（${d}遅れ）`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `公開後に${c}回編集され外部リンクを含みます`
+        : `公開後に本文が${c}回編集されています`,
+    deltaHours: (h) => `${h}時間`,
+    deltaMinutes: (m) => `${m}分`,
+    replySniperReason: (s) => `超高速自動リプボット（投稿後 ${s}秒）`,
+    replyCrossThreadReason: (h) =>
+      `スレッド横断コピペリプ${h ? ` (@${h} と同一)` : ''}`,
+    evidenceSniperSec: '返信までの秒数',
+    evidenceSniperMaxSec: '自動判定上限(秒)',
+    evidenceCrossThreadOrigin: '初出アカウント',
+  },
+  ko: {
+    justNow: '방금',
+    perMin: (v) => `${v}/분`,
+    perHour: (v) => `${v}/시`,
+    velocityLabel: (v) => (v === '방금' ? v : `조회 ${v}`),
+    reachLabel: (v) => `조회/팔로워 ${v}`,
+    saveLabel: (v) => `저장비 ${v}`,
+    earlyBreakout: (r) => `🚀 초기 급상승 ${r}`,
+    bookmarkGem: (p) => `💎 고저장 알짜 ${p}`,
+    lowReplyViral: (r) => `🎯 고조회·답글 ${r}개`,
+    sniperReply: (s) => `⚡ ${s}초 자동답글`,
+    lateCopypasta: (h, d) => `📋 중복글·@${h} 보다 ${d} 늦음`,
+    rageBait: '🔥 논쟁·어그로 주의',
+    hollowLikes: '🫧 비정상 좋아요 비율',
+    affiliateLink: '💰 레퍼럴·제휴 링크',
+    replyRestricted: (k) =>
+      k === 'mentioned'
+        ? '🔒 멘션 대상만 답글'
+        : k === 'subscribers'
+          ? '🔒 구독자만 답글'
+          : k === 'verified'
+            ? '🔒 인증 계정만 답글'
+            : '🔒 답글 제한됨',
+    oldPost: (y) => `🕰️ ${y}년 전 게시물`,
+    quotedOldPost: (y) => `🕰️ ${y}년 전 글 인용`,
+    editedPost: (c) => `✏️ ${c}회 수정됨`,
+    explainEarlyBreakout: (m, r) =>
+      `게시 ${m}분 만에 조회수가 팔로워의 ${r}에 도달`,
+    explainBookmarkGem: (s, l, p) =>
+      `좋아요 ${l}개 대비 북마크 ${s}개 (저장 비율 ${p})`,
+    explainLowReplyViral: (v, r) =>
+      `조회 ${v}·답글 열림 상태에서 현재 답글 ${r}개뿐인 쾌적한 글`,
+    explainHollowLikes: (l, v, s) =>
+      `조회 ${v}에 좋아요 ${l}개·북마크 ${s}개로 비정상 비율 의심`,
+    explainRageBait: (rq, l) =>
+      `답글·인용 합계(${rq})가 좋아요(${l})보다 훨씬 많은 논쟁 글`,
+    explainSniperReply: (s) =>
+      `원글 게시 불과 ${s}초 만에 달린 비팔로우 자동 답글 의심`,
+    explainAffiliateLink: (p) =>
+      `외부 링크에 레퍼럴·제휴 추적 파라미터(${p}) 포함`,
+    explainReplyRestricted: () =>
+      '작성자가 답글 작성 가능 대상을 제한했습니다',
+    explainOldPost: (y, q) =>
+      q
+        ? `${y}년 전 과거 게시물을 인용 중입니다`
+        : `${y}년 전에 작성된 예전 게시물입니다`,
+    explainLateCopypasta: (h, d) =>
+      `@${h} 계정의 선행 글과 본문이 거의 일치 (${d} 늦음)`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `게시 후 ${c}회 수정되었으며 외부 링크가 포함되어 있습니다`
+        : `게시 후 본문이 ${c}회 수정되었습니다`,
+    deltaHours: (h) => `${h}시간`,
+    deltaMinutes: (m) => `${m}분`,
+    replySniperReason: (s) => `초고속 자동 답글 봇 (원글 게시 ${s}초 만)`,
+    replyCrossThreadReason: (h) =>
+      `스레드 간 복붙 도배 답글${h ? ` (@${h})` : ''}`,
+    evidenceSniperSec: '답글 소요(초)',
+    evidenceSniperMaxSec: '초고속 기준(초)',
+    evidenceCrossThreadOrigin: '최초 출처',
+  },
+  es: {
+    justNow: 'Ahora',
+    perMin: (v) => `${v}/m`,
+    perHour: (v) => `${v}/h`,
+    velocityLabel: (v) => (v === 'Ahora' ? v : `${v} vistas`),
+    reachLabel: (v) => `${v} alcance`,
+    saveLabel: (v) => `${v} guard./like`,
+    earlyBreakout: (r) => `🚀 Despegue ${r}`,
+    bookmarkGem: (p) => `💎 Alto guardado ${p}`,
+    lowReplyViral: (r) => `🎯 Alto alcance · ${r} resp.`,
+    sniperReply: (s) => `⚡ Bot en ${s}s`,
+    lateCopypasta: (h, d) => `📋 Duplicado · ${d} tras @${h}`,
+    rageBait: '🔥 Alta polémica',
+    hollowLikes: '🫧 Likes atípicos',
+    affiliateLink: '💰 Enlace afiliado',
+    replyRestricted: () => '🔒 Respuestas limitadas',
+    oldPost: (y) => `🕰️ Post de hace ${y}a`,
+    quotedOldPost: (y) => `🕰️ Cita de hace ${y}a`,
+    editedPost: (c) => `✏️ Editado ${c}×`,
+    explainEarlyBreakout: (m, r) =>
+      `Publicado hace ${m}m y ya supera ${r} los seguidores del autor`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} guardados frente a ${l} likes (${p} de ratio)`,
+    explainLowReplyViral: (v, r) =>
+      `${v} vistas con respuestas abiertas y solo ${r} respuestas`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} likes en ${v} vistas con solo ${s} guardados`,
+    explainRageBait: (rq, l) =>
+      `${rq} respuestas/citas frente a ${l} likes (alta discusión)`,
+    explainSniperReply: (s) =>
+      `Respuesta enviada solo ${s}s después del post original`,
+    explainAffiliateLink: (p) =>
+      `El enlace incluye parámetros de afiliado/referido (${p})`,
+    explainReplyRestricted: () =>
+      'El autor limitó quién puede responder a este post',
+    explainOldPost: (y, q) =>
+      q
+        ? `Cita una publicación antigua de hace ${y} año(s)`
+        : `Publicación original de hace ${y} año(s)`,
+    explainLateCopypasta: (h, d) =>
+      `Texto casi idéntico al publicado antes por @${h} (${d} después)`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `Editado ${c}× e incluye enlaces externos`
+        : `Texto editado ${c}× tras su publicación`,
+    deltaHours: (h) => `${h}h`,
+    deltaMinutes: (m) => `${m}m`,
+    replySniperReason: (s) => `Respuesta automática ultrarrápida (${s}s)`,
+    replyCrossThreadReason: (h) =>
+      `Copypasta entre hilos${h ? ` (de @${h})` : ''}`,
+    evidenceSniperSec: 'Latencia (s)',
+    evidenceSniperMaxSec: 'Umbral bot (s)',
+    evidenceCrossThreadOrigin: 'Visto antes en',
+  },
+  pt: {
+    justNow: 'Agora',
+    perMin: (v) => `${v}/m`,
+    perHour: (v) => `${v}/h`,
+    velocityLabel: (v) => (v === 'Agora' ? v : `${v} views`),
+    reachLabel: (v) => `${v} alcance`,
+    saveLabel: (v) => `${v} salvos/like`,
+    earlyBreakout: (r) => `🚀 Em alta ${r}`,
+    bookmarkGem: (p) => `💎 Alto salvamento ${p}`,
+    lowReplyViral: (r) => `🎯 Alto alcance · ${r} resp.`,
+    sniperReply: (s) => `⚡ Bot em ${s}s`,
+    lateCopypasta: (h, d) => `📋 Duplicado · ${d} após @${h}`,
+    rageBait: '🔥 Alta polêmica',
+    hollowLikes: '🫧 Curtidas atípicas',
+    affiliateLink: '💰 Link afiliado',
+    replyRestricted: () => '🔒 Respostas restritas',
+    oldPost: (y) => `🕰️ Post de ${y}a atrás`,
+    quotedOldPost: (y) => `🕰️ Cita post de ${y}a`,
+    editedPost: (c) => `✏️ Editado ${c}×`,
+    explainEarlyBreakout: (m, r) =>
+      `Publicado há ${m}m e já alcançou ${r} dos seguidores`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} salvamentos para ${l} curtidas (proporção de ${p})`,
+    explainLowReplyViral: (v, r) =>
+      `${v} visualizações com respostas abertas e apenas ${r} respostas`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} curtidas em ${v} views com apenas ${s} salvamentos`,
+    explainRageBait: (rq, l) =>
+      `${rq} respostas/citações contra ${l} curtidas (alta polêmica)`,
+    explainSniperReply: (s) =>
+      `Respondido apenas ${s}s após a publicação original`,
+    explainAffiliateLink: (p) =>
+      `O link contém parâmetros de indicação/afiliado (${p})`,
+    explainReplyRestricted: () =>
+      'O autor restringiu quem pode responder a este post',
+    explainOldPost: (y, q) =>
+      q
+        ? `Citando um post antigo de ${y} ano(s) atrás`
+        : `Publicado originalmente há ${y} ano(s)`,
+    explainLateCopypasta: (h, d) =>
+      `Texto quase idêntico ao post anterior de @${h} (${d} depois)`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `Editado ${c}× e contém links externos`
+        : `Texto editado ${c}× após a publicação`,
+    deltaHours: (h) => `${h}h`,
+    deltaMinutes: (m) => `${m}m`,
+    replySniperReason: (s) => `Resposta automática instantânea (${s}s)`,
+    replyCrossThreadReason: (h) =>
+      `Copypasta entre tópicos${h ? ` (de @${h})` : ''}`,
+    evidenceSniperSec: 'Latência (s)',
+    evidenceSniperMaxSec: 'Limite bot (s)',
+    evidenceCrossThreadOrigin: 'Origem anterior',
+  },
+  fr: {
+    justNow: 'À l’instant',
+    perMin: (v) => `${v}/m`,
+    perHour: (v) => `${v}/h`,
+    velocityLabel: (v) => (v === 'À l’instant' ? v : `${v} vues`),
+    reachLabel: (v) => `${v} portée`,
+    saveLabel: (v) => `${v} signets/like`,
+    earlyBreakout: (r) => `🚀 Percée ${r}`,
+    bookmarkGem: (p) => `💎 Fort signet ${p}`,
+    lowReplyViral: (r) => `🎯 Fortes vues · ${r} rép.`,
+    sniperReply: (s) => `⚡ Bot en ${s}s`,
+    lateCopypasta: (h, d) => `📋 Doublon · ${d} après @${h}`,
+    rageBait: '🔥 Forte polémique',
+    hollowLikes: '🫧 Likes suspects',
+    affiliateLink: '💰 Lien affilié',
+    replyRestricted: () => '🔒 Réponses limitées',
+    oldPost: (y) => `🕰️ Post de ${y} an(s)`,
+    quotedOldPost: (y) => `🕰️ Cite un post de ${y}a`,
+    editedPost: (c) => `✏️ Modifié ${c}×`,
+    explainEarlyBreakout: (m, r) =>
+      `Publié il y a ${m}m, les vues atteignent déjà ${r} des abonnés`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} signets pour ${l} likes (ratio de ${p})`,
+    explainLowReplyViral: (v, r) =>
+      `${v} vues avec réponses ouvertes et seulement ${r} réponses`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} likes sur ${v} vues mais seulement ${s} signets`,
+    explainRageBait: (rq, l) =>
+      `${rq} réponses/citations contre ${l} likes (forte controverse)`,
+    explainSniperReply: (s) =>
+      `Posté seulement ${s}s après la publication originale`,
+    explainAffiliateLink: (p) =>
+      `Lien externe contenant un paramètre d’affiliation (${p})`,
+    explainReplyRestricted: () =>
+      'L’auteur a restreint qui peut répondre à ce post',
+    explainOldPost: (y, q) =>
+      q
+        ? `Cite une publication ancienne d’il y a ${y} an(s)`
+        : `Publication originale datant d’il y a ${y} an(s)`,
+    explainLateCopypasta: (h, d) =>
+      `Texte quasi identique à celui publié plus tôt par @${h} (+${d})`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `Modifié ${c}× et contient des liens externes`
+        : `Texte modifié ${c}× après publication`,
+    deltaHours: (h) => `${h}h`,
+    deltaMinutes: (m) => `${m}m`,
+    replySniperReason: (s) => `Réponse bot instantanée (${s}s après post)`,
+    replyCrossThreadReason: (h) =>
+      `Copié-collé inter-fils${h ? ` (de @${h})` : ''}`,
+    evidenceSniperSec: 'Délai réponse (s)',
+    evidenceSniperMaxSec: 'Seuil bot (s)',
+    evidenceCrossThreadOrigin: 'Vu d’abord chez',
+  },
+  de: {
+    justNow: 'Gerade eben',
+    perMin: (v) => `${v}/Min`,
+    perHour: (v) => `${v}/Std`,
+    velocityLabel: (v) => (v === 'Gerade eben' ? v : `${v} Aufrufe`),
+    reachLabel: (v) => `${v} Reichw.`,
+    saveLabel: (v) => `${v} Lesez./Like`,
+    earlyBreakout: (r) => `🚀 Ausbruch ${r}`,
+    bookmarkGem: (p) => `💎 Hohe Lesez. ${p}`,
+    lowReplyViral: (r) => `🎯 Viel Reichw. · ${r} Antw.`,
+    sniperReply: (s) => `⚡ ${s}s Bot-Antwort`,
+    lateCopypasta: (h, d) => `📋 Duplikat · ${d} nach @${h}`,
+    rageBait: '🔥 Kontrovers',
+    hollowLikes: '🫧 Auffällige Likes',
+    affiliateLink: '💰 Affiliate-Link',
+    replyRestricted: () => '🔒 Antworten begrenzt',
+    oldPost: (y) => `🕰️ ${y}J alter Post`,
+    quotedOldPost: (y) => `🕰️ Zitiert ${y}J alten Post`,
+    editedPost: (c) => `✏️ ${c}× bearbeitet`,
+    explainEarlyBreakout: (m, r) =>
+      `Vor ${m} Min veröffentlicht, bereits ${r} der Follower erreicht`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} Lesezeichen bei ${l} Likes (${p} Speicherquote)`,
+    explainLowReplyViral: (v, r) =>
+      `${v} Aufrufe bei offenen Antworten und erst ${r} Antworten`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} Likes bei ${v} Aufrufen, aber nur ${s} Lesezeichen`,
+    explainRageBait: (rq, l) =>
+      `${rq} Antworten/Zitate gegenüber ${l} Likes (hohe Kontroverse)`,
+    explainSniperReply: (s) =>
+      `Nur ${s}s nach dem Originalpost automatisch abgesetzt`,
+    explainAffiliateLink: (p) =>
+      `Externer Link enthält Affiliate-/Referral-Parameter (${p})`,
+    explainReplyRestricted: () =>
+      'Autor hat eingeschränkt, wer auf diesen Post antworten darf',
+    explainOldPost: (y, q) =>
+      q
+        ? `Zitiert einen älteren Post von vor ${y} Jahr(en)`
+        : `Ursprünglich vor ${y} Jahr(en) veröffentlicht`,
+    explainLateCopypasta: (h, d) =>
+      `Text nahezu identisch mit früherem Post von @${h} (${d} später)`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `${c}× bearbeitet und enthält externe Links`
+        : `Nach Veröffentlichung ${c}× bearbeitet`,
+    deltaHours: (h) => `${h}Std`,
+    deltaMinutes: (m) => `${m}Min`,
+    replySniperReason: (s) => `Sofortige Bot-Antwort (${s}s nach Post)`,
+    replyCrossThreadReason: (h) =>
+      `Thread-übergreifendes Copy-Paste${h ? ` (@${h})` : ''}`,
+    evidenceSniperSec: 'Antwortzeit (s)',
+    evidenceSniperMaxSec: 'Bot-Schwelle (s)',
+    evidenceCrossThreadOrigin: 'Zuerst bei',
+  },
+  ru: {
+    justNow: 'Только что',
+    perMin: (v) => `${v}/мин`,
+    perHour: (v) => `${v}/ч`,
+    velocityLabel: (v) => (v === 'Только что' ? v : `${v} просм.`),
+    reachLabel: (v) => `${v} охват`,
+    saveLabel: (v) => `${v} закл./лайк`,
+    earlyBreakout: (r) => `🚀 Взлёт ${r}`,
+    bookmarkGem: (p) => `💎 Много закл. ${p}`,
+    lowReplyViral: (r) => `🎯 Высокий охват · ${r} отв.`,
+    sniperReply: (s) => `⚡ Бот за ${s}с`,
+    lateCopypasta: (h, d) => `📋 Дубль · на ${d} позже @${h}`,
+    rageBait: '🔥 Спорный пост',
+    hollowLikes: '🫧 Накрутка лайков',
+    affiliateLink: '💰 Реф-ссылка',
+    replyRestricted: () => '🔒 Ответы ограничены',
+    oldPost: (y) => `🕰️ Посту ${y} г.`,
+    quotedOldPost: (y) => `🕰️ Цитата ${y}-летн. поста`,
+    editedPost: (c) => `✏️ Изменён ${c}×`,
+    explainEarlyBreakout: (m, r) =>
+      `Опубликован ${m} мин назад, охват уже ${r} от числа подписчиков`,
+    explainBookmarkGem: (s, l, p) =>
+      `${s} закладок на ${l} лайков (доля сохранений ${p})`,
+    explainLowReplyViral: (v, r) =>
+      `${v} просмотров при открытых ответах и всего ${r} отв.`,
+    explainHollowLikes: (l, v, s) =>
+      `${l} лайков на ${v} просмотров при всего ${s} закладках`,
+    explainRageBait: (rq, l) =>
+      `${rq} ответов/цитат против ${l} лайков (высокая спорность)`,
+    explainSniperReply: (s) =>
+      `Отправлен всего через ${s}с после выхода исходного поста`,
+    explainAffiliateLink: (p) =>
+      `Ссылка содержит реферальные/партнёрские метки (${p})`,
+    explainReplyRestricted: () =>
+      'Автор ограничил круг пользователей, которые могут ответить',
+    explainOldPost: (y, q) =>
+      q
+        ? `Цитируется старый пост ${y}-летней давности`
+        : `Пост опубликован ${y} г. назад`,
+    explainLateCopypasta: (h, d) =>
+      `Текст совпадает с более ранним постом @${h} (позже на ${d})`,
+    explainEditedPost: (c, hasLinks) =>
+      hasLinks
+        ? `Изменён ${c}× и содержит внешние ссылки`
+        : `Текст редактировался ${c}× после публикации`,
+    deltaHours: (h) => `${h}ч`,
+    deltaMinutes: (m) => `${m}м`,
+    replySniperReason: (s) => `Мгновенный автоответ бота (${s}с)`,
+    replyCrossThreadReason: (h) =>
+      `Межтредовая копипаста${h ? ` (от @${h})` : ''}`,
+    evidenceSniperSec: 'Задержка ответа (с)',
+    evidenceSniperMaxSec: 'Порог бота (с)',
+    evidenceCrossThreadOrigin: 'Первоисточник',
+  },
+};
+
+export function getPostXRayMessages(locale: SupportedLocale): PostXRayMessages {
+  return Object.prototype.hasOwnProperty.call(POST_XRAY_MESSAGES_DICT, locale)
+    ? POST_XRAY_MESSAGES_DICT[locale]
+    : POST_XRAY_MESSAGES_DICT.en;
 }

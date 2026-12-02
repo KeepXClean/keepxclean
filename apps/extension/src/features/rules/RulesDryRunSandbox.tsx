@@ -3,6 +3,7 @@ import { ArrowUpRight, FlaskConical, RotateCcw } from 'lucide-react';
 import {
   createDefaultCrowdSnapshot,
   evaluateDryRun,
+  getPostXRayMessages,
   getSuspectedSignalLabels,
   type CrowdBlockSnapshot,
   type DryRunInput,
@@ -15,7 +16,7 @@ import {
   resolveAdjustRuleTarget,
   SANDBOX_REPLAY_STORAGE_KEY,
 } from '../../content/ContentApp';
-import { useI18n, useXRayUiI18n } from '../../i18n';
+import { useI18n, usePostXRayUiI18n, useXRayUiI18n } from '../../i18n';
 import { useApp } from '../../state/store';
 import { Banner, Button, Field, Panel, Pill } from '../../ui/components';
 import { useHashQuery } from '../../ui/useHashQuery';
@@ -96,6 +97,8 @@ export function RulesDryRunSandbox({
   const { data } = useApp();
   const { m, locale } = useI18n();
   const xr = useXRayUiI18n();
+  const pxr = usePostXRayUiI18n();
+  const sharedPxr = useMemo(() => getPostXRayMessages(locale), [locale]);
   const hashQuery = useHashQuery();
   const s = m.rules.sandbox;
   const signalLabels = getSuspectedSignalLabels(locale);
@@ -105,6 +108,8 @@ export function RulesDryRunSandbox({
   const [followers, setFollowers] = useState(DEFAULT_FOLLOWERS);
   const [likes, setLikes] = useState(DEFAULT_LIKES);
   const [dailyRate, setDailyRate] = useState(DEFAULT_DAILY_RATE);
+  const [views, setViews] = useState('');
+  const [bookmarks, setBookmarks] = useState('');
   const [bio, setBio] = useState('');
   const [quotedText, setQuotedText] = useState('');
   const [replayHandle, setReplayHandle] = useState<string | null>(null);
@@ -265,6 +270,8 @@ export function RulesDryRunSandbox({
     followers !== DEFAULT_FOLLOWERS ||
     likes !== DEFAULT_LIKES ||
     dailyRate !== DEFAULT_DAILY_RATE ||
+    views !== '' ||
+    bookmarks !== '' ||
     bio !== '' ||
     quotedText !== '' ||
     following ||
@@ -282,6 +289,8 @@ export function RulesDryRunSandbox({
     setFollowers(DEFAULT_FOLLOWERS);
     setLikes(DEFAULT_LIKES);
     setDailyRate(DEFAULT_DAILY_RATE);
+    setViews('');
+    setBookmarks('');
     setBio('');
     setQuotedText('');
     setFollowing(false);
@@ -308,6 +317,14 @@ export function RulesDryRunSandbox({
     const parsedFollowers = Math.floor(parseNonNegNumber(followers, 120));
     const parsedLikes = Math.floor(parseNonNegNumber(likes, 0));
     const parsedDailyRate = parseNonNegNumber(dailyRate, 5);
+    const parsedViews =
+      views.trim().length > 0
+        ? Math.floor(parseNonNegNumber(views, 0))
+        : undefined;
+    const parsedBookmarks =
+      bookmarks.trim().length > 0
+        ? Math.floor(parseNonNegNumber(bookmarks, 0))
+        : undefined;
     const dynamicAnchors = Object.values(data?.protectedAnchors ?? {});
     const input: DryRunInput = {
       text: sampleText,
@@ -337,6 +354,10 @@ export function RulesDryRunSandbox({
         ownPost,
       followersCount: parsedFollowers,
       favoriteCount: parsedLikes,
+      ...(parsedViews !== undefined ? { viewCount: parsedViews } : {}),
+      ...(parsedBookmarks !== undefined
+        ? { bookmarkCount: parsedBookmarks }
+        : {}),
       dailyTweetRate: parsedDailyRate,
       statusesCount: Math.max(200, Math.ceil(parsedDailyRate * 60)),
       authorBio: bio,
@@ -366,6 +387,8 @@ export function RulesDryRunSandbox({
     followers,
     likes,
     dailyRate,
+    views,
+    bookmarks,
     sampleText,
     bio,
     following,
@@ -579,6 +602,34 @@ export function RulesDryRunSandbox({
               onChange={(e) => setDailyRate(e.target.value)}
             />
           </Field>
+
+          <Field label={pxr.metricReach}>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step={100}
+              data-kxc-sandbox-views="true"
+              aria-label={pxr.metricReach}
+              placeholder="Views (e.g. 5000)"
+              value={views}
+              onChange={(e) => setViews(e.target.value)}
+            />
+          </Field>
+
+          <Field label={pxr.metricBookmarkRatio}>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step={5}
+              data-kxc-sandbox-bookmarks="true"
+              aria-label={pxr.metricBookmarkRatio}
+              placeholder="Saves (e.g. 80)"
+              value={bookmarks}
+              onChange={(e) => setBookmarks(e.target.value)}
+            />
+          </Field>
         </div>
 
         <Field label={s.bioLabel}>
@@ -745,6 +796,53 @@ export function RulesDryRunSandbox({
                     </div>
                   </div>
                 )}
+              {dryRunResult.postXRay && (
+                <div
+                  className="stack-sm"
+                  data-kxc-sandbox-post-xray="true"
+                  style={{ gap: 6 }}
+                >
+                  <span
+                    className="small muted"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {pxr.popoverTitle}:{' '}
+                    <strong>
+                      {sharedPxr.velocityLabel(
+                        dryRunResult.postXRay.velocityDisplay
+                      )}{' '}
+                      ｜ {sharedPxr.reachLabel(dryRunResult.postXRay.reachDisplay)}{' '}
+                      ｜{' '}
+                      {sharedPxr.saveLabel(
+                        dryRunResult.postXRay.bookmarkRatioDisplay
+                      )}
+                    </strong>
+                    {dryRunResult.postXRay.primaryDomain
+                      ? ` ｜ 🔗 ${dryRunResult.postXRay.primaryDomain}`
+                      : ''}
+                  </span>
+                  {dryRunResult.postXRay.signals.length > 0 && (
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      {dryRunResult.postXRay.signals.map((sig) => (
+                        <Pill
+                          key={sig.id}
+                          kind={
+                            sig.tone === 'positive'
+                              ? ''
+                              : sig.tone === 'warning'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                          title={sig.detail}
+                          data-kxc-sandbox-post-signal={sig.id}
+                        >
+                          {sig.label}
+                        </Pill>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

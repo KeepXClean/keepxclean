@@ -195,6 +195,149 @@ export interface AuthorXRayReport {
   verificationSummary: 'business' | 'government' | 'blue_paid' | 'none';
 }
 
+export type PostSignalSensitivity = 'strict' | 'balanced' | 'broad';
+
+export type TelemetryStripMode = 'always_main' | 'signals_only' | 'off';
+
+export type ReplyRestrictionKind =
+  | 'following'
+  | 'mentioned'
+  | 'subscribers'
+  | 'verified'
+  | 'community';
+
+export type PostXRaySignalId =
+  | 'early_breakout'
+  | 'bookmark_gem'
+  | 'low_reply_viral'
+  | 'sniper_reply'
+  | 'late_copypasta'
+  | 'rage_bait'
+  | 'hollow_likes'
+  | 'affiliate_link'
+  | 'reply_restricted'
+  | 'old_post'
+  | 'edited_post';
+
+export type PostXRaySegmentTone = 'positive' | 'warning' | 'danger' | 'neutral';
+
+export interface PostXRaySignalItem {
+  id: PostXRaySignalId;
+  label: string;
+  tone: PostXRaySegmentTone;
+  detail?: string;
+  inline: boolean;
+}
+
+export interface UnwoundUrlInfo {
+  url: string;
+  domain: string;
+  isAffiliate: boolean;
+  affiliateHint?: string;
+}
+
+export interface CopypastaSourceInfo {
+  screenName: string;
+  tweetId: string;
+  deltaMinutes: number;
+}
+
+export interface PostXRayReport {
+  ageMs: number;
+  ageMinutes: number;
+  viewsPerMinute: number;
+  velocityDisplay: string;
+  reachRatio: number;
+  reachDisplay: string;
+  bookmarkToLikeRatio: number;
+  bookmarkRatioDisplay: string;
+  engagementRate: number;
+  engagementRateDisplay: string;
+  primaryDomain?: string;
+  affiliateParams?: string[];
+  unwoundUrls: UnwoundUrlInfo[];
+  signals: PostXRaySignalItem[];
+  inlineSignals: PostXRaySignalItem[];
+  isEarlyBreakout: boolean;
+  isBookmarkGem: boolean;
+  isLowReplyViral: boolean;
+  editCount?: number;
+  replyRestriction?: ReplyRestrictionKind;
+  oldPostYears?: number;
+  isQuotedOldPost?: boolean;
+  replyLatencyMs?: number;
+  copypastaSource?: CopypastaSourceInfo;
+}
+
+export interface TopSignalEntry {
+  tweetId: string;
+  authorUid: string;
+  authorScreenName: string;
+  authorName: string;
+  authorAvatar?: string;
+  authorFollowers: number;
+  textSnippet: string;
+  publishedAtMs: number;
+  capturedAtMs: number;
+  updatedAtMs: number;
+  scene: TweetScene;
+  isEarlyBreakout: boolean;
+  isBookmarkGem: boolean;
+  isLowReplyViral?: boolean;
+  reachRatio: number;
+  bookmarkToLikeRatio: number;
+  viewsPerMinute: number;
+  viewCount: number;
+  favoriteCount: number;
+  bookmarkCount: number;
+  replyCount?: number;
+  primaryDomain?: string;
+  pinned?: boolean;
+}
+
+export interface AboutAccountRecord {
+  uid: string;
+  screenName: string;
+  basedIn?: string;
+  createdCountry?: string;
+  usernameChangeCount?: number;
+  lastUsernameChangedAt?: string;
+  verifiedSince?: string;
+  verifiedSinceMs?: number;
+  isDormantTakeoverSuspect?: boolean;
+  fetchedAt: number;
+}
+
+export interface AuthorContentDiet {
+  sampleCount: number;
+  originalPct: number;
+  retweetPct: number;
+  replyPct: number;
+  externalLinkPct: number;
+}
+
+export interface PostXRayConfig {
+  telemetryMode: TelemetryStripMode;
+  enablePositiveSignals: boolean;
+  sensitivity: PostSignalSensitivity;
+  enableForensicSignals: boolean;
+  captureTopSignals: boolean;
+}
+
+export interface UICleanConfig {
+  hideSidebarTrends: boolean;
+  hideSidebarWhoToFollow: boolean;
+  hideFloatingGrok: boolean;
+}
+
+export interface FeedCleanerRuleConfig {
+  enabled: boolean;
+  stripDiscoverMore: boolean;
+  stripWhoToFollow: boolean;
+  stripCommunitiesToJoin: boolean;
+  stripPremiumUpsells: boolean;
+}
+
 export type SuspectedFalsePositiveSignal =
   | 'high_followers'
   | 'follower_reply'
@@ -334,6 +477,9 @@ export interface FilterRulesConfig {
     blockBlueReplySpam?: boolean;
     blueReplyMaxFollowers?: number;
     blockAllLowFollowerBlueReplies?: boolean;
+    blockSniperReplies?: boolean;
+    sniperMaxLatencySeconds?: number;
+    blockCrossThreadDuplicates?: boolean;
   };
   /**
    * 2. 诱导互动与口令引流过滤 (DM-keyword bait, RT+Follow giveaways, follow-for-follow)
@@ -410,6 +556,10 @@ export interface FilterRulesConfig {
     enabled: boolean;
     items: DomainRuleItem[];
   };
+  /**
+   * 12. 信息流非推文噪音模块净化 (Discover more, Who to follow, Communities to join, Premium upsell cards)
+   */
+  feedCleaner?: FeedCleanerRuleConfig;
 }
 
 export interface HighFrequencyRuleConfig {
@@ -443,6 +593,8 @@ export interface FilterConfig {
   exemptFollowers: boolean;
   profileSceneBadgeOnly: boolean;
   showInlineXRayPills?: boolean;
+  postXRay?: PostXRayConfig;
+  uiClean?: UICleanConfig;
   /**
    * Action & Cloud Privacy Settings
    */
@@ -517,8 +669,16 @@ export interface ExtractedTweet {
   mediaAltText?: string;
   retweetedText?: string;
   retweetedCardText?: string;
+  retweetedCreatedAtMs?: number;
+  retweetedViewCount?: number;
+  retweetedFavoriteCount?: number;
+  retweetedBookmarkCount?: number;
+  retweetedQuoteCount?: number;
+  retweetedReplyCount?: number;
+  retweetedRetweetCount?: number;
   quotedText?: string;
   quotedCardText?: string;
+  quotedCreatedAtMs?: number;
   lang?: string;
   hasMedia?: boolean;
   urls: string[];
@@ -528,15 +688,21 @@ export interface ExtractedTweet {
   cashtagCount: number;
   isPromoted: boolean;
   isReply: boolean;
+  isFocalTweet?: boolean;
   inReplyToTweetId?: string;
   inReplyToUserId?: string;
   focalTweetId?: string;
+  focalCreatedAtMs?: number;
+  parentCreatedAtMs?: number;
   conversationTrusted?: boolean;
   replyCount: number;
   favoriteCount: number;
   viewCount: number;
+  retweetCount?: number;
   bookmarkCount?: number;
   quoteCount?: number;
+  editCount?: number;
+  replyRestriction?: ReplyRestrictionKind;
   scene: TweetScene;
   timelineFeed?: TimelineFeed;
   author: ExtractedAuthor;
@@ -680,10 +846,23 @@ export interface BatchBlockImportPayload {
   reporterAccountAgeDays: number;
 }
 
+export interface CopypastaTrackerLike {
+  observe(
+    tweet: ExtractedTweet,
+    recordState?: boolean
+  ): {
+    isCrossThreadReplyDuplicate: boolean;
+    lateSource?: CopypastaSourceInfo;
+    originAuthorScreenName?: string;
+    originAuthorUid?: string;
+  };
+}
+
 export interface EvaluateTweetOptions {
   viewerUid?: string;
   nowMs?: number;
   protectedAnchors?: readonly ProtectedAnchor[];
+  copypastaTracker?: CopypastaTrackerLike;
 }
 
 export type DryRunExemptionKey =
@@ -729,6 +908,14 @@ export interface DryRunInput {
   favoriteCount?: number;
   replyCount?: number;
   viewCount?: number;
+  bookmarkCount?: number;
+  quoteCount?: number;
+  retweetCount?: number;
+  editCount?: number;
+  replyRestriction?: ReplyRestrictionKind;
+  quotedCreatedAtMs?: number;
+  focalCreatedAtMs?: number;
+  parentCreatedAtMs?: number;
   isPromoted?: boolean;
   isReply?: boolean;
   isSelfThread?: boolean;
@@ -771,6 +958,7 @@ export interface DryRunInput {
 export interface DryRunResult {
   decision: InterceptionDecision;
   extractedTweet: ExtractedTweet;
+  postXRay: PostXRayReport;
   activeExemptions: DryRunExemptionKey[];
   exemptionDescriptions: string[];
 }

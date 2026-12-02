@@ -18,6 +18,20 @@ const ALLOWED_NATIVE_RESULT_KEYS = new Set([
   'nextCursor',
   'viewerUid',
   'user',
+  'aboutAccount',
+]);
+
+const ALLOWED_ABOUT_ACCOUNT_KEYS = new Set([
+  'uid',
+  'screenName',
+  'basedIn',
+  'createdCountry',
+  'usernameChangeCount',
+  'lastUsernameChangedAt',
+  'verifiedSince',
+  'verifiedSinceMs',
+  'isDormantTakeoverSuspect',
+  'fetchedAt',
 ]);
 
 const ALLOWED_RESOLVED_USER_KEYS = new Set([
@@ -348,6 +362,27 @@ function isValidNativeResultPayload(
       typeof u.screenName !== 'string' ||
       (u.name !== undefined && typeof u.name !== 'string') ||
       (u.avatarUrl !== undefined && typeof u.avatarUrl !== 'string')
+    ) {
+      return false;
+    }
+  }
+  if (cleanData.aboutAccount !== undefined) {
+    if (
+      !cleanData.aboutAccount ||
+      typeof cleanData.aboutAccount !== 'object' ||
+      Array.isArray(cleanData.aboutAccount)
+    ) {
+      return false;
+    }
+    const a = cleanData.aboutAccount as Record<string, unknown>;
+    for (const k of Object.keys(a)) {
+      if (!ALLOWED_ABOUT_ACCOUNT_KEYS.has(k)) return false;
+    }
+    if (
+      typeof a.uid !== 'string' ||
+      !/^\d{1,25}$/.test(a.uid) ||
+      typeof a.screenName !== 'string' ||
+      typeof a.fetchedAt !== 'number'
     ) {
       return false;
     }

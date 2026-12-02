@@ -12,6 +12,7 @@ import {
   BarChart3,
   Tag,
 } from 'lucide-react';
+import { getPostXRayMessages, resolveLocale } from '@keepxclean/shared';
 import {
   formatHandle,
   type SandboxAccountNote,
@@ -97,6 +98,7 @@ export function TweetItem({
   const [expanded, setExpanded] = useState(false);
   const [xrayOpen, setXrayOpen] = useState(false);
   const [xrayPinned, setXrayPinned] = useState(false);
+  const [deepChecked, setDeepChecked] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -180,6 +182,8 @@ export function TweetItem({
 
   const isZhTW = locale === 'zh-TW';
   const isZh = locale.startsWith('zh');
+  const pxr = getPostXRayMessages(resolveLocale('auto', locale));
+  const isReplyBookmarkGem = tweet.id.endsWith('-clean-1');
 
   // Intercepted & Hide Mode: completely collapse to 0 height
   if (isFiltered && displayMode === 'hide') {
@@ -341,7 +345,17 @@ export function TweetItem({
                       </span>
                     </div>
                   </div>
-                  <p className="tweet-body-text">{tweet.content}</p>
+                  {isReplyBookmarkGem && (
+            <div
+              className="sandbox-reply-post-xray"
+              data-testid="sandbox-reply-post-xray"
+            >
+              <span className="sandbox-post-xray-pill positive">
+                {pxr.bookmarkGem('36%')}
+              </span>
+            </div>
+          )}
+          <p className="tweet-body-text">{tweet.content}</p>
                 </div>
               </div>
             </div>
@@ -443,6 +457,43 @@ export function TweetItem({
                       {isZh
                         ? `🔄 曾用 ${tweet.author.previousHandle}`
                         : `🔄 Was ${tweet.author.previousHandle}`}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="sandbox-xray-diet"
+                  data-testid="sandbox-xray-diet"
+                >
+                  {isZhTW
+                    ? '近 12 則：原創 78% · 轉推 8% · 回覆 14% ｜ 外鏈 12%'
+                    : isZh
+                    ? '近 12 条：原创 78% · 转推 8% · 回复 14% ｜ 外链 12%'
+                    : 'Last 12: Orig 78% · RT 8% · Reply 14% ｜ Links 12%'}
+                </div>
+                <div className="sandbox-xray-deep-row">
+                  {!deepChecked ? (
+                    <button
+                      type="button"
+                      className="sandbox-note-preset-btn"
+                      data-testid="sandbox-deep-check-btn"
+                      onClick={() => setDeepChecked(true)}
+                    >
+                      {isZhTW
+                        ? '🔍 深度驗號'
+                        : isZh
+                        ? '🔍 深度验号'
+                        : '🔍 Deep Check'}
+                    </button>
+                  ) : (
+                    <span
+                      className="sandbox-xray-chip positive"
+                      data-testid="sandbox-deep-check-result"
+                    >
+                      {isZhTW
+                        ? '常駐地：Singapore · 官方改名 0 次'
+                        : isZh
+                        ? '常驻地：Singapore · 官方改名 0 次'
+                        : 'Based in: Singapore · Official renames: 0'}
                     </span>
                   )}
                 </div>
@@ -597,6 +648,16 @@ export function TweetItem({
                   {isZhTW ? preset.zhTW : isZh ? preset.zhCN : preset.en}
                 </button>
               ))}
+            </div>
+          )}
+          {isReplyBookmarkGem && (
+            <div
+              className="sandbox-reply-post-xray"
+              data-testid="sandbox-reply-post-xray"
+            >
+              <span className="sandbox-post-xray-pill positive">
+                {pxr.bookmarkGem('36%')}
+              </span>
             </div>
           )}
           <p className="tweet-body-text">{tweet.content}</p>

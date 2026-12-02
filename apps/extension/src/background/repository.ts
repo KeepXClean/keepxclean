@@ -1,14 +1,21 @@
 import {
+  ABOUT_ACCOUNT_CACHE_TTL_MS,
   createDefaultConfig,
   createDefaultCrowdSnapshot,
   CURRENT_PRESET_VERSION,
   isUILocaleSetting,
   isUIThemeSetting,
+  MAX_ABOUT_ACCOUNT_CACHE_ENTRIES,
   MAX_HANDLE_HISTORY_ENTRIES,
   MAX_PROTECTED_ANCHORS,
+  MAX_TOP_SIGNAL_ENTRIES,
   maybeUpsertProtectedAnchor,
+  pruneExpiredTopSignals,
   recordHandleObservation,
   STORAGE_KEYS,
+  upsertAboutAccountCache,
+  upsertTopSignalEntries,
+  type AboutAccountRecord,
   type ExtractedAuthor,
   type FilterConfig,
   type HandleHistoryRecord,
@@ -17,6 +24,7 @@ import {
   type ProtectedAnchor,
   type RuleEvidence,
   type SuspectedFalsePositiveSignal,
+  type TopSignalEntry,
   type TweetScene,
 } from '@keepxclean/shared';
 import { getActiveErrors, getErrors } from '../i18n/errors';
@@ -720,6 +728,12 @@ export async function initializeStorage() {
     if (readStorageEntry(data, UI_KEYS.health) === undefined) {
       updates[UI_KEYS.health] = defaultParseHealth();
     }
+    if (readStorageEntry(data, STORAGE_KEYS.TOP_SIGNALS) === undefined) {
+      updates[STORAGE_KEYS.TOP_SIGNALS] = [];
+    }
+    if (readStorageEntry(data, STORAGE_KEYS.ABOUT_ACCOUNTS) === undefined) {
+      updates[STORAGE_KEYS.ABOUT_ACCOUNTS] = {};
+    }
     if (Object.keys(updates).length) await chrome.storage.local.set(updates);
   });
 }
@@ -1006,6 +1020,306 @@ export async function deleteProtectedAnchor(uid: string): Promise<void> {
   }
 }
 
+function sanitizeTopSignalEntry(raw: unknown): TopSignalEntry | null {
+  if (!isPlainRecord(raw)) return null;
+  const tweetId = readOwnData(raw, 'tweetId');
+  const authorUid = readOwnData(raw, 'authorUid');
+  const authorScreenName = readOwnData(raw, 'authorScreenName');
+  const authorName = readOwnData(raw, 'authorName');
+  const textSnippet = readOwnData(raw, 'textSnippet');
+  const publishedAtMs = readOwnData(raw, 'publishedAtMs');
+  const capturedAtMs = readOwnData(raw, 'capturedAtMs');
+  if (
+    typeof tweetId !== 'string' ||
+    !TWEET_ID_RE.test(tweetId) ||
+    typeof authorUid !== 'string' ||
+    !UID.test(authorUid) ||
+    typeof authorScreenName !== 'string' ||
+    !SCREEN_NAME.test(authorScreenName.trim()) ||
+    typeof textSnippet !== 'string' ||
+    typeof publishedAtMs !== 'number' ||
+    !Number.isFinite(publishedAtMs) ||
+    publishedAtMs <= 0 ||
+    typeof capturedAtMs !== 'number' ||
+    !Number.isFinite(capturedAtMs) ||
+    capturedAtMs <= 0
+  ) {
+    return null;
+  }
+  const readNum = (k: string, def = 0): number => {
+    const v = readOwnData(raw, k);
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : def;
+  };
+  const rawScene = readOwnData(raw, 'scene');
+  const scene: TweetScene =
+    typeof rawScene === 'string' && VALID_LOG_SCENES.has(rawScene as TweetScene)
+      ? (rawScene as TweetScene)
+      : 'timeline';
+  const rawAvatar = readOwnData(raw, 'authorAvatar');
+  const rawDomain = readOwnData(raw, 'primaryDomain');
+  const pinned = readOwnData(raw, 'pinned') === true;
+  const isEarlyBreakout = readOwnData(raw, 'isEarlyBreakout') === true;
+  const isBookmarkGem = readOwnData(raw, 'isBookmarkGem') === true;
+  const isLowReplyViral = readOwnData(raw, 'isLowReplyViral') === true;
+  const rawReplyCount = readOwnData(raw, 'replyCount');
+  const replyCount =
+    typeof rawReplyCount === 'number' &&
+    Number.isFinite(rawReplyCount) &&
+    rawReplyCount >= 0
+      ? Math.floor(rawReplyCount)
+      : undefined;
+  if (!isEarlyBreakout && !isBookmarkGem && !isLowReplyViral && !pinned) {
+    return null;
+  }
+
+  return {
+    tweetId,
+    authorUid,
+    authorScreenName: authorScreenName.trim(),
+    authorName:
+      typeof authorName === 'string' && authorName.trim().length > 0
+        ? authorName.trim().slice(0, 200)
+        : authorScreenName.trim(),
+    ...(typeof rawAvatar === 'string' && /^https:\/\//.test(rawAvatar)
+      ? { authorAvatar: rawAvatar.slice(0, 2048) }
+      : {}),
+    authorFollowers: readNum('authorFollowers'),
+    textSnippet: textSnippet.slice(0, 240),
+    publishedAtMs,
+    capturedAtMs,
+    updatedAtMs: readNum('updatedAtMs', capturedAtMs),
+    scene,
+    isEarlyBreakout,
+    isBookmarkGem,
+    ...(isLowReplyViral ? { isLowReplyViral: true } : {}),
+    reachRatio: readNum('reachRatio'),
+    bookmarkToLikeRatio: readNum('bookmarkToLikeRatio'),
+    viewsPerMinute: readNum('viewsPerMinute'),
+    viewCount: readNum('viewCount'),
+    favoriteCount: readNum('favoriteCount'),
+    bookmarkCount: readNum('bookmarkCount'),
+    ...(replyCount !== undefined ? { replyCount } : {}),
+    ...(typeof rawDomain === 'string' && rawDomain.trim().length > 0
+      ? { primaryDomain: rawDomain.trim().slice(0, 120) }
+      : {}),
+    ...(pinned ? { pinned: true } : {}),
+  };
+}
+
+export function normalizeTopSignals(
+  raw: unknown,
+  nowMs = Date.now()
+): TopSignalEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const list: TopSignalEntry[] = [];
+  const limit = Math.min(raw.length, MAX_TOP_SIGNAL_ENTRIES * 2);
+  for (let i = 0; i < limit; i++) {
+    const desc = Object.getOwnPropertyDescriptor(raw, i);
+    if (
+      !desc ||
+      !('value' in desc) ||
+      typeof desc.get === 'function' ||
+      typeof desc.set === 'function'
+    ) {
+      continue;
+    }
+    const clean = sanitizeTopSignalEntry(desc.value);
+    if (clean) list.push(clean);
+  }
+  return pruneExpiredTopSignals(list, nowMs);
+}
+
+function sanitizeAboutAccountRecord(raw: unknown): AboutAccountRecord | null {
+  if (!isPlainRecord(raw)) return null;
+  const uid = readOwnData(raw, 'uid');
+  const screenName = readOwnData(raw, 'screenName');
+  const fetchedAt = readOwnData(raw, 'fetchedAt');
+  if (
+    typeof uid !== 'string' ||
+    !UID.test(uid) ||
+    typeof screenName !== 'string' ||
+    typeof fetchedAt !== 'number' ||
+    !Number.isFinite(fetchedAt) ||
+    fetchedAt <= 0
+  ) {
+    return null;
+  }
+  const basedIn = readOwnData(raw, 'basedIn');
+  const createdCountry = readOwnData(raw, 'createdCountry');
+  const usernameChangeCount = readOwnData(raw, 'usernameChangeCount');
+  const lastUsernameChangedAt = readOwnData(raw, 'lastUsernameChangedAt');
+  const verifiedSince = readOwnData(raw, 'verifiedSince');
+  const verifiedSinceMs = readOwnData(raw, 'verifiedSinceMs');
+  const isDormantTakeoverSuspect =
+    readOwnData(raw, 'isDormantTakeoverSuspect') === true;
+
+  return {
+    uid,
+    screenName: screenName.trim().slice(0, 100),
+    ...(typeof basedIn === 'string' && basedIn.trim()
+      ? { basedIn: basedIn.trim().slice(0, 80) }
+      : {}),
+    ...(typeof createdCountry === 'string' && createdCountry.trim()
+      ? { createdCountry: createdCountry.trim().slice(0, 80) }
+      : {}),
+    ...(typeof usernameChangeCount === 'number' &&
+    Number.isFinite(usernameChangeCount) &&
+    usernameChangeCount >= 0
+      ? { usernameChangeCount: Math.floor(usernameChangeCount) }
+      : {}),
+    ...(typeof lastUsernameChangedAt === 'string' && lastUsernameChangedAt.trim()
+      ? { lastUsernameChangedAt: lastUsernameChangedAt.trim().slice(0, 32) }
+      : {}),
+    ...(typeof verifiedSince === 'string' && verifiedSince.trim()
+      ? { verifiedSince: verifiedSince.trim().slice(0, 32) }
+      : {}),
+    ...(typeof verifiedSinceMs === 'number' && Number.isFinite(verifiedSinceMs)
+      ? { verifiedSinceMs }
+      : {}),
+    ...(isDormantTakeoverSuspect ? { isDormantTakeoverSuspect: true } : {}),
+    fetchedAt,
+  };
+}
+
+export function normalizeAboutAccounts(
+  raw: unknown,
+  nowMs = Date.now()
+): Record<string, AboutAccountRecord> {
+  if (!isPlainRecord(raw)) return {};
+  const cutoff = nowMs - ABOUT_ACCOUNT_CACHE_TTL_MS;
+  const entries: AboutAccountRecord[] = [];
+  const keys = Object.keys(raw);
+  const limit = Math.min(keys.length, MAX_ABOUT_ACCOUNT_CACHE_ENTRIES * 2);
+  for (let i = 0; i < limit; i++) {
+    const k = keys[i]!;
+    if (!UID.test(k)) continue;
+    const item = sanitizeAboutAccountRecord(readOwnData(raw, k));
+    if (item && item.uid === k && item.fetchedAt > cutoff) {
+      entries.push(item);
+    }
+  }
+  entries.sort((a, b) => b.fetchedAt - a.fetchedAt);
+  const out: Record<string, AboutAccountRecord> = {};
+  for (const item of entries.slice(0, MAX_ABOUT_ACCOUNT_CACHE_ENTRIES)) {
+    out[item.uid] = item;
+  }
+  return out;
+}
+
+export async function upsertTopSignalsInStorage(
+  rawEntries: unknown,
+  nowMs = Date.now()
+): Promise<TopSignalEntry[]> {
+  if (!Array.isArray(rawEntries)) return [];
+  const cleanBatch: TopSignalEntry[] = [];
+  for (let i = 0; i < Math.min(rawEntries.length, 50); i++) {
+    const clean = sanitizeTopSignalEntry(rawEntries[i]);
+    if (clean) cleanBatch.push(clean);
+  }
+  const data = await chrome.storage.local.get(STORAGE_KEYS.TOP_SIGNALS);
+  const current = normalizeTopSignals(data[STORAGE_KEYS.TOP_SIGNALS], nowMs);
+  if (cleanBatch.length === 0) return current;
+  const next = upsertTopSignalEntries(current, cleanBatch, nowMs);
+  await chrome.storage.local.set({ [STORAGE_KEYS.TOP_SIGNALS]: next });
+  return next;
+}
+
+export async function pinTopSignalInStorage(
+  tweetId: string,
+  pinned: boolean,
+  nowMs = Date.now()
+): Promise<void> {
+  const e = getActiveErrors();
+  assert(
+    typeof tweetId === 'string' && TWEET_ID_RE.test(tweetId),
+    e.invalidString('tweetId')
+  );
+  const data = await chrome.storage.local.get(STORAGE_KEYS.TOP_SIGNALS);
+  const current = normalizeTopSignals(data[STORAGE_KEYS.TOP_SIGNALS], nowMs);
+  const next = current.map((item) => {
+    if (item.tweetId !== tweetId) return item;
+    if (pinned) return { ...item, pinned: true };
+    const { pinned: _omit, ...rest } = item;
+    return rest;
+  });
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.TOP_SIGNALS]: pruneExpiredTopSignals(next, nowMs),
+  });
+}
+
+export async function deleteTopSignalInStorage(
+  tweetId: string,
+  nowMs = Date.now()
+): Promise<void> {
+  const e = getActiveErrors();
+  assert(
+    typeof tweetId === 'string' && TWEET_ID_RE.test(tweetId),
+    e.invalidString('tweetId')
+  );
+  const data = await chrome.storage.local.get(STORAGE_KEYS.TOP_SIGNALS);
+  const current = normalizeTopSignals(data[STORAGE_KEYS.TOP_SIGNALS], nowMs);
+  const next = current.filter((item) => item.tweetId !== tweetId);
+  await chrome.storage.local.set({ [STORAGE_KEYS.TOP_SIGNALS]: next });
+}
+
+export async function clearTopSignalsInStorage(
+  keepPinned = true,
+  nowMs = Date.now()
+): Promise<void> {
+  if (!keepPinned) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.TOP_SIGNALS]: [] });
+    return;
+  }
+  const data = await chrome.storage.local.get(STORAGE_KEYS.TOP_SIGNALS);
+  const current = normalizeTopSignals(data[STORAGE_KEYS.TOP_SIGNALS], nowMs);
+  const next = current.filter((item) => item.pinned === true);
+  await chrome.storage.local.set({ [STORAGE_KEYS.TOP_SIGNALS]: next });
+}
+
+export async function saveAboutAccountInStorage(
+  rawRecord: unknown,
+  nowMs = Date.now()
+): Promise<AboutAccountRecord> {
+  const e = getActiveErrors();
+  const clean = sanitizeAboutAccountRecord(rawRecord);
+  assert(clean !== null, e.expectObject('aboutAccount'));
+  const data = await chrome.storage.local.get(STORAGE_KEYS.ABOUT_ACCOUNTS);
+  const current = normalizeAboutAccounts(
+    data[STORAGE_KEYS.ABOUT_ACCOUNTS],
+    nowMs
+  );
+  const next = upsertAboutAccountCache(current, clean, nowMs);
+  await chrome.storage.local.set({ [STORAGE_KEYS.ABOUT_ACCOUNTS]: next });
+  return next[clean.uid]!;
+}
+
+export async function pruneLocalTelemetryCaches(
+  nowMs = Date.now()
+): Promise<void> {
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.TOP_SIGNALS,
+    STORAGE_KEYS.ABOUT_ACCOUNTS,
+  ]);
+  const updates: Record<string, unknown> = {};
+  const rawTop = data[STORAGE_KEYS.TOP_SIGNALS];
+  if (Array.isArray(rawTop) && rawTop.length > 0) {
+    const prunedTop = normalizeTopSignals(rawTop, nowMs);
+    if (prunedTop.length !== rawTop.length) {
+      updates[STORAGE_KEYS.TOP_SIGNALS] = prunedTop;
+    }
+  }
+  const rawAbout = data[STORAGE_KEYS.ABOUT_ACCOUNTS];
+  if (isPlainRecord(rawAbout)) {
+    const prunedAbout = normalizeAboutAccounts(rawAbout, nowMs);
+    if (Object.keys(prunedAbout).length !== Object.keys(rawAbout).length) {
+      updates[STORAGE_KEYS.ABOUT_ACCOUNTS] = prunedAbout;
+    }
+  }
+  if (Object.keys(updates).length > 0) {
+    await chrome.storage.local.set(updates);
+  }
+}
+
 export async function readState(): Promise<AppState> {
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.CONFIG,
@@ -1013,6 +1327,8 @@ export async function readState(): Promise<AppState> {
     STORAGE_KEYS.INTERCEPTION_LOGS,
     STORAGE_KEYS.HANDLE_HISTORY,
     STORAGE_KEYS.PROTECTED_ANCHORS,
+    STORAGE_KEYS.TOP_SIGNALS,
+    STORAGE_KEYS.ABOUT_ACCOUNTS,
     ...Object.values(UI_KEYS),
   ]);
   const config =
@@ -1049,6 +1365,8 @@ export async function readState(): Promise<AppState> {
     protectedAnchors: normalizeProtectedAnchors(
       data[STORAGE_KEYS.PROTECTED_ANCHORS]
     ),
+    topSignals: normalizeTopSignals(data[STORAGE_KEYS.TOP_SIGNALS]),
+    aboutAccounts: normalizeAboutAccounts(data[STORAGE_KEYS.ABOUT_ACCOUNTS]),
   };
 }
 

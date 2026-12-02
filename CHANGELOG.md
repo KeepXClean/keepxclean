@@ -4,6 +4,18 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-02
+
+### Added
+- **Dedicated Sub-Header Velocity Strip & Post X-Ray Diagnostics (`@keepxclean/shared` & `@keepxclean/extension`)**: Mounts an always-on sub-header telemetry strip (`views/m` or `views/h`, `views/followers` ratio, `save/like` ratio, and unwound destination domain) directly beneath author names on main feeds while keeping ordinary clean replies at `0px` clutter (`always_main` / `signals_only` / `off`); hovering or clicking opens `PostXRayPopover` with a 2×2 metric breakdown, plain-language diagnostic reasons for every matched signal, full unwound URLs, and 1-click actions (Pin to Top Signal, Tag Gem Author, Mute 24h, Block Domain).
+- **Three-Pillar Positive Discovery Signals & 48h Device-Local Top Signal Radar (`kxc_top_signals_v1`)**: Highlights `🚀 Rising Hit` (`< 90m` fast-rising posts), `💎 High-Save` (high bookmark-to-like gems), and `🎯 High views · Low replies` (uncrowded high-traffic posts with open replies) across 3 sensitivity tiers (`strict` / `balanced` / `broad`)—automatically vetoed on locked replies, promoted ads, skewed hollow likes, or rage-bait—and caches up to 100 gems strictly on-device (`chrome.storage.local`, 48h auto-prune, pinned entries preserved, never uploaded or synced) across Popup, X Drawer, and `#/history?tab=signals`.
+- **Forensic Transparency Disclosures, Author Content Diet & 1-Click `AboutAccountQuery` Deep Check**: Discloses affiliate tracking parameters (`?ref=`, `?via=`, `?tag=`, `?invite=`, affiliate shorteners, and exchange referral paths while exempting code hosts like `github.com`/`gitlab.com`), conversation reply restrictions (`conversation_control`), `>= 1y` old-post / necro-quote age alerts, late copypasta repost deltas, post edit counts (`edit_control`), session-local Author Content Diet (`Original % · RT % · Reply % ｜ Links %`), and user-initiated 1-click `AboutAccountQuery` location/rename/Blue-date verification (`kxc_about_accounts_v1`, 7-day local TTL) inside seamless flush-footer X HoverCards.
+- **Sub-5s Bot Sniper Defense, Cross-Thread Copypasta Dedup & GraphQL Feed Clutter Cleaner**: Added `rules.replySpam.blockSniperReplies` (Snowflake millisecond reply latency `< 5s` by default for non-followed accounts) and `blockCrossThreadDuplicates` (`SessionCopypastaTracker` across distinct `focalTweetId` threads), `rules.feedCleaner` stripping `"Discover more"`, inline `"Who to follow"`, `"Communities to join"`, and Premium upsell modules directly in GraphQL responses, plus opt-in `uiClean` switches (`hideSidebarTrends`, `hideSidebarWhoToFollow`, `hideFloatingGrok`) and interactive `v0.6.0` showcase across all 10 locales on `keepxclean.com`.
+
+### Changed
+- **Smooth `v0.5.0 -> v0.6.0` Preset Upgrade Migration (`presetVersion: 6`)**: Automatically enables `postXRay`, `rules.feedCleaner`, `blockSniperReplies`, and `blockCrossThreadDuplicates` on `standard` / `strict` presets (with pre-upgrade local backup and zero-conflict `chrome.storage.sync` hash progression) while preserving 100% of `custom` users' settings, lists, and notes.
+- Polished native X HoverCard X-Ray dock into an edge-to-edge bottom footer (`border-radius: 0 0 16px 16px`), refined 10-locale tag copy to eliminate jargon, and maintained strictly zero new extension permissions (`['storage', 'alarms']` only on both Chrome MV3 and Firefox MV3).
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

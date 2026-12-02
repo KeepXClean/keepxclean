@@ -16,7 +16,7 @@ export const ja: TranslationDictionary = {
     faq: 'よくある質問',
     privacy: 'プライバシーポリシー',
     github: 'GitHub ソース',
-    downloadCta: 'v0.5.0 を入手',
+    downloadCta: 'v0.6.0 を入手',
     addToChrome: 'Chrome に追加',
     cwsBadge: 'Chrome Web Store 審査中',
     cwsReviewBadge: 'Chrome Web Store 審査中',
@@ -32,8 +32,8 @@ export const ja: TranslationDictionary = {
     headlineHighlight: 'X のタイムラインとリプライ欄を取り戻す',
     subheadline:
       'X の GraphQL レスポンスをブラウザ内で 1ms 未満で決定論的に処理。公式 @grok 保護、同一スレッドのコピペ連投対策、10言語パブリック辞書パック、オフラインルールパック、任意の同期機能を追加権限ゼロで提供します。',
-    ctaDownload: 'GitHub リリース版 (v0.5.0) をダウンロード',
-    ctaPrimary: 'GitHub リリース版 (v0.5.0) をダウンロード',
+    ctaDownload: 'GitHub リリース版 (v0.6.0) をダウンロード',
+    ctaPrimary: 'GitHub リリース版 (v0.6.0) をダウンロード',
     ctaStore: 'Chrome に追加',
     ctaSecondary: 'GitHub でソースを見る',
     ctaGitHub: 'GitHub でソースを見る',
@@ -83,7 +83,7 @@ export const ja: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.5.0 をリリースしました！ローカルファースト・1ms 未満の決定論的エンジンに、公式 @grok 保護、重複リプライ対策、10言語辞書パックを追加権限ゼロで搭載。',
+        'KeepXClean v0.6.0 をリリースしました！ローカルファースト・1ms 未満の決定論的エンジンに、公式 @grok 保護、重複リプライ対策、10言語辞書パックを追加権限ゼロで搭載。',
       time: '2時間前',
       replies: '142',
       reposts: '389',
@@ -278,6 +278,30 @@ export const ja: TranslationDictionary = {
         desc: 'なりすまし・AIコピペ・仮想通貨煽りの客観タグと冤罪防止の複数票合意チェックを追加。Xミュート済み取込、履歴からのサンドボックス再生、高速キャッシュ圧縮にも対応。',
       },
     },
+    v060Highlights: {
+      badge: 'ポスト X-Ray ＆ 注目レーダー',
+      title: '名前下の初速メーター、端末内「注目ポスト」保存＆ストリーム浄化',
+      postXRayStrip: {
+        tag: 'メイン常時・返信は最小限',
+        title: '投稿者名の下に「閲覧初速 ｜ 拡散倍率 ｜ 保存率」を常時表示',
+        desc: 'Snowflake 実タイムスタンプから閲覧初速・フォロワー比リーチ・ブクマ率と実ドメインを表示。ホバーで 2×2 診断カードを開き、通常の短い返信は 0px のまま保ちます。',
+      },
+      topSignalRadar: {
+        tag: '100% 端末内保存',
+        title: '🚀 初動急伸（90分以内）・💎 高保存良質ポスト＆48時間ローカル保存',
+        desc: '本物の急伸ポストや高ブクマ率の有益返信を厳選（不自然ないいねや炎上釣りは自動除外）し、最大100件を端末内に48時間保存して更新見失いを防ぎます。',
+      },
+      forensicTransparency: {
+        tag: '透明化タグ＆深掘り調査',
+        title: '短縮URL実ドメイン・アフィ検知・投稿構成比＆公式深掘り調査',
+        desc: 't.co の遷移先と紹介パラメータ、返信制限、数年前の旧投稿引用を可視化。ホバーカードに独自/RT/返信比率とワンクリック拠点・公式改名回数照会を追加しました。',
+      },
+      sniperAndFeedCleaner: {
+        tag: '高速ボット＆おすすめ枠除去',
+        title: '5秒未満の自動リプボット遮断、横断コピペ除去＆雑音クリーナー',
+        desc: '投稿直後5秒未満の自動ボット返信やスレッド横断コピペを折りたたみ、スレッド末尾の「もっと見つける」やおすすめ枠・Premium宣伝を GraphQL 層で除去します。',
+      },
+    },
   },
   architecture: {
     badge: 'ローカルファースト設計',
@@ -336,10 +360,10 @@ export const ja: TranslationDictionary = {
     sectionDesc:
       'リリース ZIP を入手 · 解凍 · Chrome 拡張機能管理画面でデベロッパーモード有効化。',
     copyTooltip: 'chrome://extensions をコピー',
-    readyStatus: 'KeepXClean v0.5.0 · 準備完了',
+    readyStatus: 'KeepXClean v0.6.0 · 準備完了',
     step1Title: 'ステップ 1: 配布パッケージ (.zip) をダウンロード',
     step1Desc:
-      'GitHub Releases から最新の keepxclean-v0.5.0.zip をダウンロードし、任意のフォルダに解凍します。',
+      'GitHub Releases から最新の keepxclean-v0.6.0.zip をダウンロードし、任意のフォルダに解凍します。',
     step1Action: 'リリース版 ZIP を入手',
     step2Title: 'ステップ 2: デベロッパーモードを有効化',
     step2Desc:
@@ -408,7 +432,7 @@ export const ja: TranslationDictionary = {
     install: 'インストールガイド',
     faq: 'よくある質問',
     githubRepo: 'GitHub リポジトリ',
-    releaseZip: '最新リリース v0.5.0 (.zip)',
+    releaseZip: '最新リリース v0.6.0 (.zip)',
     statsApi: 'コミュニティ統計 API',
     issues: '問題報告・Issue',
     privacyPolicy: 'プライバシーポリシー（日英）',

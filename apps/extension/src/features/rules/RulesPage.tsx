@@ -9,6 +9,7 @@ import {
   Globe,
   Hash,
   Languages,
+  LayoutList,
   Magnet,
   MegaphoneOff,
   MessageCircle,
@@ -22,16 +23,26 @@ import {
 } from 'lucide-react';
 import {
   createDefaultCrowdSnapshot,
+  createDefaultFeedCleanerConfig,
+  createDefaultPostXRayConfig,
   TWEET_LANGUAGE_CODES,
   getTweetLanguageLabel,
   resolveEnabledCloudLangGroups,
   type FilterConfig,
   type FilterRulesConfig,
   type KeywordRuleItem,
+  type PostSignalSensitivity,
   type SceneModeKey,
   type SceneModeOverride,
+  type TelemetryStripMode,
 } from '@keepxclean/shared';
-import { formatCount, getI18n, useI18n } from '../../i18n';
+import {
+  formatCount,
+  getI18n,
+  getPostXRayUiMessages,
+  useI18n,
+  usePostXRayUiI18n,
+} from '../../i18n';
 import { mutate, useApp } from '../../state/store';
 import {
   Banner,
@@ -61,6 +72,7 @@ export const ruleDefinitions = [
   { key: 'accountQuality', icon: UserRoundCheck },
   { key: 'languageFilter', icon: Languages },
   { key: 'hidePromotedAds', icon: MegaphoneOff },
+  { key: 'feedCleaner', icon: LayoutList },
 ] as const;
 
 const SCENE_MODE_ORDER: SceneModeKey[] = [
@@ -79,8 +91,13 @@ export function summarizeRule(
   cloudKeywords: KeywordRuleItem[] = []
 ): string {
   const { m, locale } = getI18n(config.locale);
+  const pxr = getPostXRayUiMessages(config.locale);
   const rules = config.rules;
-  if (!rules[key].enabled && key !== 'keywords') {
+  const ruleEntry =
+    key === 'feedCleaner'
+      ? (rules.feedCleaner ?? createDefaultFeedCleanerConfig())
+      : rules[key];
+  if (!ruleEntry?.enabled && key !== 'keywords') {
     return m.rules.summary.disabled;
   }
   switch (key) {
@@ -101,6 +118,14 @@ export function summarizeRule(
         );
       if (r.blockPureMediaReplies) parts.push(m.rules.summary.pureMedia);
       if (r.blockDuplicateReplies) parts.push(m.rules.summary.duplicateReplies);
+      if (r.blockSniperReplies) {
+        parts.push(
+          `< ${r.sniperMaxLatencySeconds ?? 5}${pxr.sniperMaxLatencyUnit}`
+        );
+      }
+      if (r.blockCrossThreadDuplicates) {
+        parts.push(pxr.crossThreadDupTitle);
+      }
       if (r.blockAllLowFollowerBlueReplies) {
         parts.push(
           m.rules.summary.blueReplyStrict(
@@ -241,6 +266,17 @@ export function summarizeRule(
     }
     case 'hidePromotedAds':
       return m.rules.summary.hideAds;
+    case 'feedCleaner': {
+      const r = rules.feedCleaner ?? createDefaultFeedCleanerConfig();
+      const parts: string[] = [];
+      if (r.stripDiscoverMore) parts.push(pxr.feedCleanerDiscoverMoreTitle);
+      if (r.stripWhoToFollow) parts.push(pxr.feedCleanerWhoToFollowTitle);
+      if (r.stripCommunitiesToJoin) parts.push(pxr.feedCleanerCommunitiesTitle);
+      if (r.stripPremiumUpsells) parts.push(pxr.feedCleanerUpsellsTitle);
+      return parts.length
+        ? parts.join(' · ')
+        : m.rules.summary.enabledSelectItems;
+    }
   }
 }
 
@@ -332,7 +368,14 @@ export function rulePatch(
 export function RulesPage() {
   const { data } = useApp();
   const { m, locale } = useI18n();
+  const pxr = usePostXRayUiI18n();
   const { config, snapshot = createDefaultCrowdSnapshot() } = data!;
+  const postXRay = {
+    ...createDefaultPostXRayConfig(),
+    ...(config.postXRay ?? {}),
+  };
+  const feedCleaner =
+    config.rules.feedCleaner ?? createDefaultFeedCleanerConfig();
   const hashQuery = useHashQuery();
   const focusRuleParam = hashQuery.get('focus') || hashQuery.get('rule');
   const validRuleFocus = ruleDefinitions.some((r) => r.key === focusRuleParam)
@@ -394,6 +437,14 @@ export function RulesPage() {
         min: 0,
         step: 100,
         max: 20000,
+      },
+      {
+        field: 'sniperMaxLatencySeconds',
+        title: pxr.sniperMaxLatencyLabel,
+        unit: pxr.sniperMaxLatencyUnit,
+        min: 1,
+        step: 1,
+        max: 15,
       },
     ],
     grokFilter: [
@@ -491,7 +542,10 @@ export function RulesPage() {
   };
 
   const booleanFields: Partial<
-    Record<keyof FilterRulesConfig, { field: string; title: string }[]>
+    Record<
+      keyof FilterRulesConfig,
+      { field: string; title: string; desc?: string }[]
+    >
   > = {
     replySpam: [
       {
@@ -507,6 +561,16 @@ export function RulesPage() {
       {
         field: 'blockDuplicateReplies',
         title: m.rules.fields.blockDuplicateReplies,
+      },
+      {
+        field: 'blockSniperReplies',
+        title: pxr.sniperReplyTitle,
+        desc: pxr.sniperReplyDesc,
+      },
+      {
+        field: 'blockCrossThreadDuplicates',
+        title: pxr.crossThreadDupTitle,
+        desc: pxr.crossThreadDupDesc,
       },
       {
         field: 'blockBlueReplySpam',
@@ -556,6 +620,28 @@ export function RulesPage() {
       {
         field: 'blockDefaultAvatarInReplies',
         title: m.rules.fields.blockDefaultAvatarInReplies,
+      },
+    ],
+    feedCleaner: [
+      {
+        field: 'stripDiscoverMore',
+        title: pxr.feedCleanerDiscoverMoreTitle,
+        desc: pxr.feedCleanerDiscoverMoreDesc,
+      },
+      {
+        field: 'stripWhoToFollow',
+        title: pxr.feedCleanerWhoToFollowTitle,
+        desc: pxr.feedCleanerWhoToFollowDesc,
+      },
+      {
+        field: 'stripCommunitiesToJoin',
+        title: pxr.feedCleanerCommunitiesTitle,
+        desc: pxr.feedCleanerCommunitiesDesc,
+      },
+      {
+        field: 'stripPremiumUpsells',
+        title: pxr.feedCleanerUpsellsTitle,
+        desc: pxr.feedCleanerUpsellsDesc,
       },
     ],
   };
@@ -734,7 +820,11 @@ export function RulesPage() {
           <h2>{m.rules.dimensionsHeading}</h2>
           <span className="small muted">
             {m.rules.enabledCount(
-              ruleDefinitions.filter((r) => config.rules[r.key].enabled).length,
+              ruleDefinitions.filter((r) =>
+                r.key === 'feedCleaner'
+                  ? feedCleaner.enabled
+                  : Boolean(config.rules[r.key]?.enabled)
+              ).length,
               ruleDefinitions.length
             )}
           </span>
@@ -744,9 +834,13 @@ export function RulesPage() {
           {ruleDefinitions.map((rule) => {
             const def = m.rules.defs[rule.key];
             const open = expanded === rule.key;
-            const ruleEnabled = config.rules[rule.key].enabled;
+            const ruleState =
+              rule.key === 'feedCleaner'
+                ? feedCleaner
+                : config.rules[rule.key];
+            const ruleEnabled = Boolean(ruleState?.enabled);
             const isFocused = activeFocusId === rule.key;
-            const values = config.rules[rule.key] as unknown as Record<
+            const values = (ruleState ?? {}) as unknown as Record<
               string,
               number | boolean
             >;
@@ -825,7 +919,11 @@ export function RulesPage() {
                       </div>
                     )}
                     {booleanFields[rule.key]?.map((field) => (
-                      <Setting key={field.field} title={field.title}>
+                      <Setting
+                        key={field.field}
+                        title={field.title}
+                        description={field.desc}
+                      >
                         <Switch
                           label={field.title}
                           checked={Boolean(values[field.field])}
@@ -938,6 +1036,110 @@ export function RulesPage() {
             );
           })}
         </div>
+
+        <Panel
+          data-kxc-post-xray-panel="true"
+          title={pxr.postXRaySectionTitle}
+          description={pxr.postXRaySectionDesc}
+        >
+          <Setting title={pxr.telemetryModeLabel}>
+            <Segmented<TelemetryStripMode>
+              label={pxr.telemetryModeLabel}
+              value={postXRay.telemetryMode}
+              options={[
+                {
+                  value: 'always_main',
+                  label: pxr.telemetryModeAlwaysMain,
+                },
+                {
+                  value: 'signals_only',
+                  label: pxr.telemetryModeSignalsOnly,
+                },
+                { value: 'off', label: pxr.telemetryModeOff },
+              ]}
+              onChange={(telemetryMode) =>
+                perform({
+                  type: 'config.patch',
+                  patch: {
+                    postXRay: { ...postXRay, telemetryMode },
+                  },
+                })
+              }
+            />
+          </Setting>
+          <Setting
+            title={pxr.enablePositiveTitle}
+            description={pxr.enablePositiveDesc}
+          >
+            <Switch
+              label={pxr.enablePositiveTitle}
+              checked={postXRay.enablePositiveSignals}
+              onChange={(enablePositiveSignals) =>
+                perform({
+                  type: 'config.patch',
+                  patch: {
+                    postXRay: { ...postXRay, enablePositiveSignals },
+                  },
+                })
+              }
+            />
+          </Setting>
+          {postXRay.enablePositiveSignals && (
+            <Setting title={pxr.sensitivityLabel}>
+              <Segmented<PostSignalSensitivity>
+                label={pxr.sensitivityLabel}
+                value={postXRay.sensitivity}
+                options={[
+                  { value: 'strict', label: pxr.sensitivityStrict },
+                  { value: 'balanced', label: pxr.sensitivityBalanced },
+                  { value: 'broad', label: pxr.sensitivityBroad },
+                ]}
+                onChange={(sensitivity) =>
+                  perform({
+                    type: 'config.patch',
+                    patch: {
+                      postXRay: { ...postXRay, sensitivity },
+                    },
+                  })
+                }
+              />
+            </Setting>
+          )}
+          <Setting
+            title={pxr.enableForensicTitle}
+            description={pxr.enableForensicDesc}
+          >
+            <Switch
+              label={pxr.enableForensicTitle}
+              checked={postXRay.enableForensicSignals}
+              onChange={(enableForensicSignals) =>
+                perform({
+                  type: 'config.patch',
+                  patch: {
+                    postXRay: { ...postXRay, enableForensicSignals },
+                  },
+                })
+              }
+            />
+          </Setting>
+          <Setting
+            title={pxr.captureTopSignalsTitle}
+            description={pxr.captureTopSignalsDesc}
+          >
+            <Switch
+              label={pxr.captureTopSignalsTitle}
+              checked={postXRay.captureTopSignals}
+              onChange={(captureTopSignals) =>
+                perform({
+                  type: 'config.patch',
+                  patch: {
+                    postXRay: { ...postXRay, captureTopSignals },
+                  },
+                })
+              }
+            />
+          </Setting>
+        </Panel>
 
         <Panel title={m.rules.exemptionsTitle} description={m.rules.exemptionsDesc}>
           <Setting

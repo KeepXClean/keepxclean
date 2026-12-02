@@ -1,4 +1,6 @@
 import {
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   MAX_ACCOUNT_NOTES,
   type AccountNoteEntry,
@@ -21,6 +23,8 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'exemptFollowers',
   'profileSceneBadgeOnly',
   'showInlineXRayPills',
+  'postXRay',
+  'uiClean',
   'locale',
   'theme',
   'enableCloudKeywords',
@@ -43,6 +47,12 @@ const V040_REPLY_SPAM_NEW_FIELDS = [
   'blockBlueReplySpam',
   'blueReplyMaxFollowers',
   'blockAllLowFollowerBlueReplies',
+] as const;
+
+const V060_REPLY_SPAM_NEW_FIELDS = [
+  'blockSniperReplies',
+  'sniperMaxLatencySeconds',
+  'blockCrossThreadDuplicates',
 ] as const;
 
 const syncHashTextEncoder = new TextEncoder();
@@ -535,6 +545,10 @@ export function extractSyncedPayload(
     exemptFollowers: config.exemptFollowers ?? true,
     profileSceneBadgeOnly: config.profileSceneBadgeOnly,
     showInlineXRayPills: config.showInlineXRayPills ?? true,
+    postXRay: structuredClone(
+      config.postXRay ?? createDefaultPostXRayConfig()
+    ),
+    uiClean: structuredClone(config.uiClean ?? createDefaultUICleanConfig()),
     locale: config.locale,
     theme: config.theme,
     enableCloudKeywords: config.enableCloudKeywords,
@@ -647,7 +661,33 @@ export async function computePreMigrationSyncedHashes(
         ? (rawRules.replySpam as Record<string, unknown>)
         : {};
 
+    const stripV060Additions = (payloadObj: Record<string, unknown>) => {
+      if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'postXRay')) {
+        delete payloadObj.postXRay;
+      }
+      if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'uiClean')) {
+        delete payloadObj.uiClean;
+      }
+      const pRules = payloadObj.rules as Record<string, unknown> | undefined;
+      if (pRules) {
+        if (!Object.prototype.hasOwnProperty.call(rawRules, 'feedCleaner')) {
+          delete pRules.feedCleaner;
+        }
+        const normReplySpam = pRules.replySpam as
+          | Record<string, unknown>
+          | undefined;
+        if (normReplySpam) {
+          for (const field of V060_REPLY_SPAM_NEW_FIELDS) {
+            if (!Object.prototype.hasOwnProperty.call(rawReplySpam, field)) {
+              delete normReplySpam[field];
+            }
+          }
+        }
+      }
+    };
+
     const stripV050Additions = (payloadObj: Record<string, unknown>) => {
+      stripV060Additions(payloadObj);
       if (
         !Object.prototype.hasOwnProperty.call(cleanRaw, 'showInlineXRayPills')
       ) {
@@ -736,7 +776,16 @@ export async function computePreMigrationSyncedHashes(
       typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 4;
     canonicalCandidates.add(canonicalJson(normalizedV040));
 
-    // 3c. Pre-applyPresetToConfig current-schema payload (with stored presetVersion if present)
+    // 3c. Exact v0.5.0 (presetVersion: 5) pre-migration payload shape
+    const normalizedV050 = extractSyncedPayload(
+      prePresetValidated
+    ) as unknown as Record<string, unknown>;
+    stripV060Additions(normalizedV050);
+    normalizedV050.presetVersion =
+      typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 5;
+    canonicalCandidates.add(canonicalJson(normalizedV050));
+
+    // 3d. Pre-applyPresetToConfig current-schema payload (with stored presetVersion if present)
     const prePresetPayload = extractSyncedPayload(
       prePresetValidated
     ) as unknown as Record<string, unknown>;
@@ -756,6 +805,9 @@ export async function computePreMigrationSyncedHashes(
           cleanRaw as unknown as FilterConfig
         ) as unknown as Record<string, unknown>;
         canonicalCandidates.add(canonicalJson(directPayload));
+        const directPreV060 = structuredClone(directPayload);
+        stripV060Additions(directPreV060);
+        canonicalCandidates.add(canonicalJson(directPreV060));
         const directPreV050 = structuredClone(directPayload);
         stripV050Additions(directPreV050);
         canonicalCandidates.add(canonicalJson(directPreV050));

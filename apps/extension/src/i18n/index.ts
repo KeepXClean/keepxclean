@@ -4,8 +4,10 @@ import { useApp } from '../state/store';
 import {
   getActiveLocaleSetting,
   getI18n,
+  getPostXRayUiMessages,
   getXRayUiMessages,
   type I18nContext,
+  type PostXRayUiMessages,
   type XRayUiMessages,
 } from './core';
 
@@ -22,6 +24,12 @@ export function useXRayUiI18n(): XRayUiMessages {
   const app = useApp();
   const setting = app.data?.config.locale ?? getActiveLocaleSetting();
   return useMemo(() => getXRayUiMessages(setting), [setting]);
+}
+
+export function usePostXRayUiI18n(): PostXRayUiMessages {
+  const app = useApp();
+  const setting = app.data?.config.locale ?? getActiveLocaleSetting();
+  return useMemo(() => getPostXRayUiMessages(setting), [setting]);
 }
 
 export function useDocumentLocale(title: string, locale: SupportedLocale) {

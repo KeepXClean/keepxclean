@@ -205,6 +205,11 @@ export const en: ExtensionMessages = {
         desc: 'Silently remove native promoted ads in timelines and replies',
         note: 'Promoted ads are always cleanly stripped even in Collapse mode—no ad placeholders and no log clutter.',
       },
+      feedCleaner: {
+        title: 'Feed Clutter Cleaner',
+        desc: 'Strip "Discover more" thread tails, inline "Who to follow", Community cards, and Premium upsells',
+        note: 'Cleanly strips non-post recommendation modules directly at the GraphQL stream layer without touching normal posts or cluttering your interception log.',
+      },
     },
     fields: {
       minWeightedLength: {

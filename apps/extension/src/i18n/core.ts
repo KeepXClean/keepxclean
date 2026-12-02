@@ -28,6 +28,11 @@ export {
   XRAY_UI_LOCALES,
   type XRayUiMessages,
 } from './xray-locales';
+export {
+  getPostXRayUiMessages,
+  POST_XRAY_UI_LOCALES,
+  type PostXRayUiMessages,
+} from './post-xray-locales';
 
 export const LOCALES: Record<SupportedLocale, ExtensionMessages> = {
   en,

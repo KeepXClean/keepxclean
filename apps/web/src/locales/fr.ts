@@ -16,7 +16,7 @@ export const fr: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Confidentialité',
     github: 'GitHub',
-    downloadCta: 'Obtenir v0.5.0',
+    downloadCta: 'Obtenir v0.6.0',
     addToChrome: 'Ajouter à Chrome',
     cwsBadge: 'En cours d’examen sur Chrome Web Store',
     cwsReviewBadge: 'En cours d’examen sur Chrome Web Store',
@@ -32,8 +32,8 @@ export const fr: TranslationDictionary = {
     headlineHighlight: 'dans vos réponses et timeline sur X',
     subheadline:
       'Filtrage local déterministe en < 1ms sur les réponses GraphQL de X. Protection officielle de @grok, blocage des réponses dupliquées, packs publics en 10 langues, packs hors ligne et synchronisation facultative sans nouvelle permission.',
-    ctaDownload: 'Télécharger la version (v0.5.0)',
-    ctaPrimary: 'Télécharger la version (v0.5.0)',
+    ctaDownload: 'Télécharger la version (v0.6.0)',
+    ctaPrimary: 'Télécharger la version (v0.6.0)',
     ctaStore: 'Ajouter à Chrome',
     ctaSecondary: 'Voir le code sur GitHub',
     ctaGitHub: 'Voir le code sur GitHub',
@@ -83,7 +83,7 @@ export const fr: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.5.0 est disponible ! Moteur local déterministe en < 1ms avec protection officielle de @grok, déduplication des réponses copiées et packs publics en 10 langues, sans nouvelle permission.',
+        'KeepXClean v0.6.0 est disponible ! Moteur local déterministe en < 1ms avec protection officielle de @grok, déduplication des réponses copiées et packs publics en 10 langues, sans nouvelle permission.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -278,6 +278,30 @@ export const fr: TranslationDictionary = {
         desc: 'Ajoute des verdicts objectifs (Usurpateur, Spam IA, Shill crypto) avec consensus anti-piégeage, l’import des comptes masqués X, le rejeu dans le bac à sable et un cache allégé.',
       },
     },
+    v060Highlights: {
+      badge: 'Post X-Ray & Top Signal',
+      title: 'Barre de vélocité sous le nom, radar local Top Signal & nettoyage du flux',
+      postXRayStrip: {
+        tag: 'Fixe sur posts · Sobre en réponses',
+        title: 'Vélocité de vues, portée par abonné & ratio signets/likes',
+        desc: 'Affiche vélocité en direct (/min ou /h), multiple de portée et ratio de signets sous le nom sur les flux principaux tout en gardant les réponses propres à 0px.',
+      },
+      topSignalRadar: {
+        tag: '100% local sur l’appareil',
+        title: '🚀 Percées (<90m), 💎 Pépites enregistrées & coffre local 48h',
+        desc: 'Met en avant les vraies percées rapides et posts très enregistrés (veto automatique sur likes gonflés ou polémique) et conserve jusqu’à 100 pépites localement pendant 48h.',
+      },
+      forensicTransparency: {
+        tag: 'Transparence & vérification',
+        title: 'Destination réelle des liens, codes affiliés, diète de posts & contrôle profond',
+        desc: 'Révèle les vrais domaines derrière t.co, paramètres de parrainage, réponses restreintes, citations anciennes, ratio original/RT/réponse et pays/renommages officiels du compte.',
+      },
+      sniperAndFeedCleaner: {
+        tag: 'Bots <5s & flux épuré',
+        title: 'Blocage des bots instantanés (<5s), copié-collé inter-fils & modules parasites',
+        desc: 'Replie les réponses automatiques sous 5 secondes et le spam inter-fils, et supprime « Discover more », « Qui suivre » et promos Premium directement dans le flux GraphQL.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture Local-First',
@@ -336,10 +360,10 @@ export const fr: TranslationDictionary = {
     sectionDesc:
       'Télécharger l’archive ZIP · Extraire le dossier · Activer le mode développeur Chrome et charger.',
     copyTooltip: 'Copier chrome://extensions',
-    readyStatus: 'KeepXClean v0.5.0 · Prêt à nettoyer',
+    readyStatus: 'KeepXClean v0.6.0 · Prêt à nettoyer',
     step1Title: 'Étape 1 : Télécharger l’archive (.zip)',
     step1Desc:
-      'Téléchargez la dernière archive keepxclean (v0.5.0) depuis les versions GitHub et extrayez-la dans un dossier.',
+      'Téléchargez la dernière archive keepxclean (v0.6.0) depuis les versions GitHub et extrayez-la dans un dossier.',
     step1Action: 'Télécharger le fichier ZIP',
     step2Title: 'Étape 2 : Activer le mode développeur',
     step2Desc:
@@ -408,7 +432,7 @@ export const fr: TranslationDictionary = {
     install: 'Guide d’installation',
     faq: 'FAQ',
     githubRepo: 'Dépôt GitHub',
-    releaseZip: 'Version v0.5.0 (.zip)',
+    releaseZip: 'Version v0.6.0 (.zip)',
     statsApi: 'API Statistiques',
     issues: 'Suivi des Problèmes',
     privacyPolicy: 'Politique de Confidentialité (Bilingue)',

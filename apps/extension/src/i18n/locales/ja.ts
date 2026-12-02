@@ -204,6 +204,11 @@ export const ja: ExtensionMessages = {
         desc: 'タイムラインや返信欄のネイティブ広告を静かに除去',
         note: '折りたたみモードでも広告枠を残さず完全に除去し、浄化ログも汚しません。',
       },
+      feedCleaner: {
+        title: 'ストリーム雑音クリーナー',
+        desc: 'スレッド末尾の「もっと見つける」、おすすめユーザー、コミュニティ誘導、Premium 宣伝枠を除去',
+        note: 'GraphQL ストリーム層でおすすめモジュールを静かに除去し、返信を読んだ後に無関係なアルゴリズム枠へ吸い込まれるのを防ぎます。',
+      },
     },
     fields: {
       minWeightedLength: {

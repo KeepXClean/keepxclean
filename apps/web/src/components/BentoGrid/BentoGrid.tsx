@@ -5,15 +5,19 @@ import {
   BookMarked,
   Clock,
   Eye,
+  FileSearch,
   Filter,
+  Gauge,
   Globe,
   Link2,
   MessageCircle,
   Package,
   Quote,
   RefreshCw,
+  Rocket,
   ScanFace,
   SlidersHorizontal,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../../locales';
@@ -29,10 +33,34 @@ export interface BentoGridProps {
 export function BentoGrid({ className = '' }: BentoGridProps) {
   const { t } = useI18n();
   const bento = t.bento;
+  const v060 = bento.v060Highlights;
   const v050 = bento.v050Highlights;
   const v040 = bento.v040Highlights;
   const v030 = bento.v030Highlights;
   const highlights = bento.v020Highlights;
+
+  const v060Cards = [
+    {
+      id: 'post-xray-strip',
+      icon: <Gauge size={18} aria-hidden="true" />,
+      ...v060.postXRayStrip,
+    },
+    {
+      id: 'top-signal-radar',
+      icon: <Rocket size={18} aria-hidden="true" />,
+      ...v060.topSignalRadar,
+    },
+    {
+      id: 'forensic-transparency',
+      icon: <FileSearch size={18} aria-hidden="true" />,
+      ...v060.forensicTransparency,
+    },
+    {
+      id: 'sniper-and-feed-cleaner',
+      icon: <Sparkles size={18} aria-hidden="true" />,
+      ...v060.sniperAndFeedCleaner,
+    },
+  ];
 
   const v050Cards = [
     {
@@ -139,6 +167,33 @@ export function BentoGrid({ className = '' }: BentoGridProps) {
         <HonestStatusCard />
         <ProfileBadgeCard />
         <LangFilterCard />
+      </div>
+
+      <div
+        className="bento-highlights-section"
+        data-testid="bento-v060-highlights"
+      >
+        <div className="bento-highlights-header">
+          <span className="m5-badge">{v060.badge}</span>
+          <h3 className="bento-highlights-title">{v060.title}</h3>
+        </div>
+
+        <div className="bento-highlights-grid">
+          {v060Cards.map((card) => (
+            <article
+              key={card.id}
+              className="bento-highlight-card"
+              data-testid={`bento-highlight-${card.id}`}
+            >
+              <div className="bento-highlight-top">
+                <span className="bento-highlight-icon">{card.icon}</span>
+                <span className="bento-highlight-tag">{card.tag}</span>
+              </div>
+              <h4 className="bento-highlight-card-title">{card.title}</h4>
+              <p className="bento-highlight-card-desc">{card.desc}</p>
+            </article>
+          ))}
+        </div>
       </div>
 
       <div

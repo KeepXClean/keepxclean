@@ -18,8 +18,10 @@ import {
   type Command,
 } from '../services/model';
 import {
+  normalizeAboutAccounts,
   normalizeHandleHistory,
   normalizeProtectedAnchors,
+  normalizeTopSignals,
 } from '../background/repository';
 import { normalizeParseHealth } from '../services/parse-health';
 import {
@@ -53,6 +55,8 @@ const RELEVANT_STORAGE_KEYS = [
   STORAGE_KEYS.INTERCEPTION_LOGS,
   STORAGE_KEYS.HANDLE_HISTORY,
   STORAGE_KEYS.PROTECTED_ANCHORS,
+  STORAGE_KEYS.TOP_SIGNALS,
+  STORAGE_KEYS.ABOUT_ACCOUNTS,
   UI_KEYS.stats,
   UI_KEYS.sync,
   UI_KEYS.cloudSync,
@@ -98,6 +102,13 @@ function getExpectedStorageKeys(action: Command): readonly string[] | null {
     case 'anchor.save':
     case 'anchor.delete':
       return [STORAGE_KEYS.PROTECTED_ANCHORS];
+    case 'topSignal.upsert':
+    case 'topSignal.pin':
+    case 'topSignal.delete':
+    case 'topSignal.clear':
+      return [STORAGE_KEYS.TOP_SIGNALS];
+    case 'aboutAccount.save':
+      return [STORAGE_KEYS.ABOUT_ACCOUNTS];
     case 'xray.observe':
       return null;
     case 'block.start':
@@ -149,7 +160,13 @@ function isActionReflectedInState(
         return true;
       case 'config.patch': {
         for (const [k, v] of Object.entries(action.patch)) {
-          if (k === 'rules' || k === 'sceneModes') continue;
+          if (
+            k === 'rules' ||
+            k === 'sceneModes' ||
+            k === 'postXRay' ||
+            k === 'uiClean'
+          )
+            continue;
           if (k === 'enabledCloudLangGroups') {
             if (v === undefined) {
               if (state.config.enabledCloudLangGroups !== undefined) {
@@ -188,6 +205,30 @@ function isActionReflectedInState(
               (state.config.sceneModes?.[
                 sk as keyof typeof state.config.sceneModes
               ] ?? 'inherit') !== sv
+            ) {
+              return false;
+            }
+          }
+        }
+        if (action.patch.postXRay !== undefined) {
+          for (const [pk, pv] of Object.entries(action.patch.postXRay)) {
+            if (
+              pv !== undefined &&
+              (state.config.postXRay as Record<string, unknown> | undefined)?.[
+                pk
+              ] !== pv
+            ) {
+              return false;
+            }
+          }
+        }
+        if (action.patch.uiClean !== undefined) {
+          for (const [uk, uv] of Object.entries(action.patch.uiClean)) {
+            if (
+              uv !== undefined &&
+              (state.config.uiClean as Record<string, unknown> | undefined)?.[
+                uk
+              ] !== uv
             ) {
               return false;
             }
@@ -556,6 +597,20 @@ function isActionReflectedInState(
       }
       case 'snapshot.refresh':
         return state.sync.status === 'success';
+      case 'topSignal.pin':
+        return (
+          state.topSignals?.some(
+            (s) => s.tweetId === action.tweetId && Boolean(s.pinned) === action.pinned
+          ) ?? false
+        );
+      case 'topSignal.delete':
+        return !(state.topSignals?.some((s) => s.tweetId === action.tweetId) ?? false);
+      case 'topSignal.clear':
+        return action.keepPinned === false
+          ? (state.topSignals?.length ?? 0) === 0
+          : (state.topSignals ?? []).every((s) => s.pinned === true);
+      case 'aboutAccount.save':
+        return Boolean(state.aboutAccounts?.[action.record.uid]);
       default:
         return false;
     }
@@ -584,6 +639,8 @@ const keySeq = {
   imports: 0,
   handleHistory: 0,
   protectedAnchors: 0,
+  topSignals: 0,
+  aboutAccounts: 0,
 };
 const inFlightTickets = new Set<MutationTicket>();
 
@@ -599,6 +656,10 @@ function getKeySeqForStorageKey(storageKey: string): number {
       return keySeq.handleHistory;
     case STORAGE_KEYS.PROTECTED_ANCHORS:
       return keySeq.protectedAnchors;
+    case STORAGE_KEYS.TOP_SIGNALS:
+      return keySeq.topSignals;
+    case STORAGE_KEYS.ABOUT_ACCOUNTS:
+      return keySeq.aboutAccounts;
     case UI_KEYS.stats:
       return keySeq.stats;
     case UI_KEYS.sync:
@@ -639,6 +700,12 @@ function mergeFreshWithNewerKeySeq(
       : {}),
     ...(keySeq.protectedAnchors > minSeq
       ? { protectedAnchors: current.data.protectedAnchors }
+      : {}),
+    ...(keySeq.topSignals > minSeq
+      ? { topSignals: current.data.topSignals }
+      : {}),
+    ...(keySeq.aboutAccounts > minSeq
+      ? { aboutAccounts: current.data.aboutAccounts }
       : {}),
   };
 }
@@ -808,6 +875,14 @@ function onStorage(
       data.protectedAnchors = normalizeProtectedAnchors(
         changes[STORAGE_KEYS.PROTECTED_ANCHORS].newValue
       );
+    if (changes[STORAGE_KEYS.TOP_SIGNALS])
+      data.topSignals = normalizeTopSignals(
+        changes[STORAGE_KEYS.TOP_SIGNALS].newValue
+      );
+    if (changes[STORAGE_KEYS.ABOUT_ACCOUNTS])
+      data.aboutAccounts = normalizeAboutAccounts(
+        changes[STORAGE_KEYS.ABOUT_ACCOUNTS].newValue
+      );
 
     const storageSeq = ++nextStateSeq;
     if (changes[STORAGE_KEYS.CONFIG]) keySeq.config = storageSeq;
@@ -816,6 +891,9 @@ function onStorage(
     if (changes[STORAGE_KEYS.HANDLE_HISTORY]) keySeq.handleHistory = storageSeq;
     if (changes[STORAGE_KEYS.PROTECTED_ANCHORS])
       keySeq.protectedAnchors = storageSeq;
+    if (changes[STORAGE_KEYS.TOP_SIGNALS]) keySeq.topSignals = storageSeq;
+    if (changes[STORAGE_KEYS.ABOUT_ACCOUNTS])
+      keySeq.aboutAccounts = storageSeq;
     if (changes[UI_KEYS.stats]) keySeq.stats = storageSeq;
     if (changes[UI_KEYS.sync]) keySeq.sync = storageSeq;
     if (changes[UI_KEYS.cloudSync]) keySeq.cloudSync = storageSeq;

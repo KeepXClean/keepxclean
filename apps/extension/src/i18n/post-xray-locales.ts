@@ -1,0 +1,997 @@
+import {
+  resolveLocale,
+  type SupportedLocale,
+  type UILocaleSetting,
+} from '@keepxclean/shared';
+import { getActiveLocaleSetting } from './state';
+
+export interface PostXRayUiMessages {
+  popoverTitle: string;
+  publishedAgo: (ageText: string) => string;
+  metricVelocity: string;
+  metricReach: string;
+  metricBookmarkRatio: string;
+  metricEngagementRate: string;
+  unwoundLinksTitle: string;
+  directCleanLink: string;
+  affiliateParamTag: (hint: string) => string;
+  actionMarkGem: string;
+  actionPinTopSignal: string;
+  actionPinnedTopSignal: string;
+  actionMute24h: string;
+  actionBlockDomain: (domain: string) => string;
+  pinnedSignalToast: string;
+  muted24hToast: (handle: string) => string;
+  blockedDomainToast: (domain: string) => string;
+  dietLabel: (
+    n: number,
+    orig: number,
+    rt: number,
+    reply: number,
+    link: number
+  ) => string;
+  deepCheckBtn: string;
+  deepCheckingBtn: string;
+  basedInLabel: (loc: string) => string;
+  createdInLabel: (loc: string) => string;
+  officialRenamesLabel: (count: number, last?: string) => string;
+  verifiedSinceLabel: (date: string) => string;
+  dormantTakeoverAlert: string;
+  tabControls: string;
+  tabTopSignals: (count: number) => string;
+  filterAll: string;
+  filterBreakout: string;
+  filterGems: string;
+  filterLowReply: string;
+  filterPinned: string;
+  emptyTopSignalsTitle: string;
+  emptyTopSignalsDesc: string;
+  pinBtn: string;
+  unpinBtn: string;
+  clearUnpinnedBtn: string;
+  localPrivacyNote: string;
+  postXRaySectionTitle: string;
+  postXRaySectionDesc: string;
+  telemetryModeLabel: string;
+  telemetryModeAlwaysMain: string;
+  telemetryModeSignalsOnly: string;
+  telemetryModeOff: string;
+  enablePositiveTitle: string;
+  enablePositiveDesc: string;
+  sensitivityLabel: string;
+  sensitivityStrict: string;
+  sensitivityBalanced: string;
+  sensitivityBroad: string;
+  enableForensicTitle: string;
+  enableForensicDesc: string;
+  captureTopSignalsTitle: string;
+  captureTopSignalsDesc: string;
+  sniperReplyTitle: string;
+  sniperReplyDesc: string;
+  sniperMaxLatencyLabel: string;
+  sniperMaxLatencyUnit: string;
+  crossThreadDupTitle: string;
+  crossThreadDupDesc: string;
+  feedCleanerDiscoverMoreTitle: string;
+  feedCleanerDiscoverMoreDesc: string;
+  feedCleanerWhoToFollowTitle: string;
+  feedCleanerWhoToFollowDesc: string;
+  feedCleanerCommunitiesTitle: string;
+  feedCleanerCommunitiesDesc: string;
+  feedCleanerUpsellsTitle: string;
+  feedCleanerUpsellsDesc: string;
+  uiCleanSectionTitle: string;
+  uiCleanSectionDesc: string;
+  hideTrendsTitle: string;
+  hideTrendsDesc: string;
+  hideWhoToFollowSidebarTitle: string;
+  hideWhoToFollowSidebarDesc: string;
+  hideFloatingGrokTitle: string;
+  hideFloatingGrokDesc: string;
+}
+
+export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
+  {
+    en: {
+      popoverTitle: 'Post X-Ray Diagnostics',
+      publishedAgo: (t) => `Published ${t} ago`,
+      metricVelocity: 'Velocity',
+      metricReach: 'Views / Followers',
+      metricBookmarkRatio: 'Saves / Likes',
+      metricEngagementRate: 'Engagement Rate',
+      unwoundLinksTitle: 'True Destination URLs',
+      directCleanLink: 'Direct link (no referral parameters)',
+      affiliateParamTag: (h) => `Referral: ${h}`,
+      actionMarkGem: '💎 Tag Gem Author',
+      actionPinTopSignal: '📌 Pin to Top Signal',
+      actionPinnedTopSignal: '📌 Pinned',
+      actionMute24h: '🔇 Mute 24h',
+      actionBlockDomain: (d) => `🚫 Block ${d}`,
+      pinnedSignalToast: 'Pinned post to Top Signal Radar',
+      muted24hToast: (h) => `Muted @${h} for 24h`,
+      blockedDomainToast: (d) => `Blocked domain ${d}`,
+      dietLabel: (n, o, rt, r, l) =>
+        `Last ${n}: Orig ${o}% · RT ${rt}% · Reply ${r}% ｜ Links ${l}%`,
+      deepCheckBtn: '🔍 Deep Check',
+      deepCheckingBtn: 'Checking…',
+      basedInLabel: (l) => `Based in: ${l}`,
+      createdInLabel: (l) => `Registered: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Official renames: ${c}${last ? ` (last ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue since: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Veteran account + recent Blue/renames (suspect bought account)',
+      tabControls: '🛡️ Controls',
+      tabTopSignals: (c) => `🚀 Top Signal (${c})`,
+      filterAll: 'All',
+      filterBreakout: '🚀 Rising Hit',
+      filterGems: '💎 High-Save',
+      filterLowReply: '🎯 Low-Reply',
+      filterPinned: '📌 Pinned',
+      emptyTopSignalsTitle: 'No high-signal posts captured yet',
+      emptyTopSignalsDesc:
+        'Rising hits, high-save gems, and high-traffic low-reply posts you scroll past are saved locally here for 48h (never uploaded or synced).',
+      pinBtn: 'Pin',
+      unpinBtn: 'Pinned',
+      clearUnpinnedBtn: 'Clear unpinned',
+      localPrivacyNote: '100% device-local · 48h auto-prune (pinned kept)',
+      postXRaySectionTitle: 'Post X-Ray & Sub-Header Velocity Strip',
+      postXRaySectionDesc:
+        'Displays velocity, reach ratio, and save-to-like ratio below author names on main feeds while keeping compact replies clean.',
+      telemetryModeLabel: 'Sub-header strip display',
+      telemetryModeAlwaysMain: 'Always on main posts',
+      telemetryModeSignalsOnly: 'Only when signals hit',
+      telemetryModeOff: 'Off',
+      enablePositiveTitle:
+        'Highlight Rising Hits, High-Save Gems & Low-Reply Posts',
+      enablePositiveDesc:
+        'Lights up mint pills on <90m fast-rising posts, high save-to-like gems, and uncrowded high-traffic posts',
+      sensitivityLabel: 'Discovery sensitivity',
+      sensitivityStrict: 'Curated (Top ~4%)',
+      sensitivityBalanced: 'Balanced',
+      sensitivityBroad: 'Broad',
+      enableForensicTitle: 'Show Transparency & Anti-Manipulation Tags',
+      enableForensicDesc:
+        'Discloses affiliate referral links, restricted replies, old-post quotes, rage-bait, and skewed like ratios',
+      captureTopSignalsTitle: 'Auto-save gems to local Top Signal Radar',
+      captureTopSignalsDesc:
+        'Retains up to 100 breakout/gem posts on this device for 48h so refreshed feeds never lose great posts',
+      sniperReplyTitle: 'Block ultra-fast bot sniper replies',
+      sniperReplyDesc:
+        'Intercepts non-followed replies posted impossibly fast after the original post (Snowflake delta)',
+      sniperMaxLatencyLabel: 'Max bot reply latency',
+      sniperMaxLatencyUnit: 'sec',
+      crossThreadDupTitle: 'Block cross-thread copypasta replies',
+      crossThreadDupDesc:
+        'Intercepts identical spam replies pasted across different conversation threads in the same session',
+      feedCleanerDiscoverMoreTitle: 'Strip "Discover more" at bottom of threads',
+      feedCleanerDiscoverMoreDesc:
+        'Removes algorithmic unrelated posts injected below reply sections',
+      feedCleanerWhoToFollowTitle: 'Strip inline "Who to follow" carousels',
+      feedCleanerWhoToFollowDesc:
+        'Removes account recommendation modules injected between timeline posts',
+      feedCleanerCommunitiesTitle: 'Strip "Communities to join" modules',
+      feedCleanerCommunitiesDesc:
+        'Removes suggested community cards injected into feeds',
+      feedCleanerUpsellsTitle: 'Strip Premium & Verified Orgs upsell prompts',
+      feedCleanerUpsellsDesc:
+        'Removes subscription promo banners and inline upsell cards in streams',
+      uiCleanSectionTitle: 'X Sidebar & Floating Chrome Declutter',
+      uiCleanSectionDesc:
+        'Optional page layout toggles to hide outer distractions on X (all off by default).',
+      hideTrendsTitle: 'Hide right-sidebar Trends ("What’s happening")',
+      hideTrendsDesc: 'Hides trending topics and news modules in the right column',
+      hideWhoToFollowSidebarTitle: 'Hide right-sidebar "Who to follow"',
+      hideWhoToFollowSidebarDesc: 'Hides account suggestion cards in the right column',
+      hideFloatingGrokTitle: 'Hide floating Grok drawer button',
+      hideFloatingGrokDesc: 'Hides the fixed bottom-right Grok chat overlay button',
+    },
+    'zh-CN': {
+      popoverTitle: '推文 X-Ray 透视诊断',
+      publishedAgo: (t) => `发布于 ${t}前`,
+      metricVelocity: '实时浏览流速',
+      metricReach: '浏览 / 粉丝比',
+      metricBookmarkRatio: '收藏比 (藏/赞)',
+      metricEngagementRate: '综合互动率',
+      unwoundLinksTitle: '外链真实终点透视',
+      directCleanLink: '真实直达域名（无返利追踪参数）',
+      affiliateParamTag: (h) => `返利参数：${h}`,
+      actionMarkGem: '💎 标为宝藏作者',
+      actionPinTopSignal: '📌 固定到高能榜',
+      actionPinnedTopSignal: '📌 已固定在高能榜',
+      actionMute24h: '🔇 静默作者 24h',
+      actionBlockDomain: (d) => `🚫 屏蔽 ${d}`,
+      pinnedSignalToast: '已固定到本机「今日高能榜」',
+      muted24hToast: (h) => `已静默 @${h} 24 小时`,
+      blockedDomainToast: (d) => `已将域名 ${d} 加入屏蔽列表`,
+      dietLabel: (n, o, rt, r, l) =>
+        `近 ${n} 条成分：原创 ${o}% · 转推 ${rt}% · 回复 ${r}% ｜ 外链 ${l}%`,
+      deepCheckBtn: '🔍 深度验号',
+      deepCheckingBtn: '验号中…',
+      basedInLabel: (l) => `账号常驻地：${l}`,
+      createdInLabel: (l) => `注册国家/地区：${l}`,
+      officialRenamesLabel: (c, last) =>
+        `官方累计改名：${c} 次${last ? `（最近 ${last}）` : ''}`,
+      verifiedSinceLabel: (d) => `蓝标开通于：${d}`,
+      dormantTakeoverAlert:
+        '⚠️ 多年老号 + 近期新开蓝标/高频改名（疑似买号转手改名）',
+      tabControls: '🛡️ 净化控制',
+      tabTopSignals: (c) => `🚀 今日高能 (${c})`,
+      filterAll: '全部',
+      filterBreakout: '🚀 潜力热帖',
+      filterGems: '💎 高藏干货',
+      filterLowReply: '🎯 高流低评',
+      filterPinned: '📌 已固定',
+      emptyTopSignalsTitle: '暂未捕获今日高能推文',
+      emptyTopSignalsDesc:
+        '浏览时间线时命中的「🚀 潜力热帖」、「💎 高藏干货」与「🎯 高流低评」会自动暂存于本机（未固定项 48 小时自动清理，绝不上传云端），防手滑刷新冲走。',
+      pinBtn: '固定',
+      unpinBtn: '已固定',
+      clearUnpinnedBtn: '清理未固定',
+      localPrivacyNote: '100% 仅存本机 · 未固定项 48h 自动清理',
+      postXRaySectionTitle: '推文级 X-Ray 与姓名下方流速仪表条',
+      postXRaySectionDesc:
+        '在主帖姓名正下方常驻展示「浏览增速 ｜ 浏览/粉 ｜ 收藏比」，评论区短回复仅在命中信号时按需露出。',
+      telemetryModeLabel: '流速仪表条展示策略',
+      telemetryModeAlwaysMain: '主帖常驻（推荐）',
+      telemetryModeSignalsOnly: '仅命中信号时显示',
+      telemetryModeOff: '关闭仪表条',
+      enablePositiveTitle:
+        '点亮正向寻宝信号（🚀 潜力热帖 / 💎 高藏干货 / 🎯 高流低评）',
+      enablePositiveDesc:
+        '识别 90 分钟内高增速潜力热帖、高收藏率干货帖与高流量少评论蓝海帖（遇控评/买赞/引战虚火自动排除）',
+      sensitivityLabel: '寻宝雷达灵敏度',
+      sensitivityStrict: '严选神帖（约前 4%）',
+      sensitivityBalanced: '均衡标准',
+      sensitivityBroad: '敏锐广谱',
+      enableForensicTitle: '显示潜规则与反操纵透明标签',
+      enableForensicDesc:
+        '客观披露返利推广参数、楼主控评、旧闻充新、高争议引战帖与刷赞比例异常',
+      captureTopSignalsTitle: '自动收录至本机「今日高能榜」',
+      captureTopSignalsDesc:
+        '在本机最多暂存 100 条高能潜力帖/干货帖（不同步云端），手滑刷新也能随时找回',
+      sniperReplyTitle: '自动拦截评论区秒回抢评脚本',
+      sniperReplyDesc:
+        '基于 Snowflake 毫秒级时间差，拦截原帖刚发出数秒内即秒回的非关注自动化机器人',
+      sniperMaxLatencyLabel: '秒回脚本判定阈值',
+      sniperMaxLatencyUnit: '秒内',
+      crossThreadDupTitle: '自动拦截跨帖复读水评',
+      crossThreadDupDesc:
+        '拦截同一会话内跨不同推文评论区反复粘贴相同话术的引流账号',
+      feedCleanerDiscoverMoreTitle: '剥离评论区底部「发现更多 (Discover more)」推荐流',
+      feedCleanerDiscoverMoreDesc:
+        '阻止看完评论区后无缝滑入无关算法推荐流的时间黑洞',
+      feedCleanerWhoToFollowTitle: '剥离信息流穿插「推荐关注 (Who to follow)」模块',
+      feedCleanerWhoToFollowDesc: '移除时间线推文之间穿插的推荐关注卡片',
+      feedCleanerCommunitiesTitle: '剥离信息流穿插「推荐社群」卡片',
+      feedCleanerCommunitiesDesc: '移除时间线中硬塞的加入社群推荐模块',
+      feedCleanerUpsellsTitle: '剥离信息流 Premium 订阅促销插卡',
+      feedCleanerUpsellsDesc: '移除信息流内嵌的会员升级横幅与机构认证促销提示',
+      uiCleanSectionTitle: 'X 页面右侧栏与悬浮按钮极简开关',
+      uiCleanSectionDesc:
+        '可选的外围界面降噪开关（默认全部关闭，按需开启以保持视野专注）。',
+      hideTrendsTitle: '隐藏右侧栏「热搜趋势 / 有什么新鲜事」',
+      hideTrendsDesc: '隐藏桌面端右栏实时热搜与新闻聚合模块',
+      hideWhoToFollowSidebarTitle: '隐藏右侧栏「推荐关注」面板',
+      hideWhoToFollowSidebarDesc: '隐藏桌面端右栏固定推荐关注框',
+      hideFloatingGrokTitle: '隐藏右下角悬浮 Grok 聊天入口',
+      hideFloatingGrokDesc: '隐藏页面右下角常驻悬浮的 Grok 抽屉按钮',
+    },
+    'zh-TW': {
+      popoverTitle: '推文 X-Ray 透視診斷',
+      publishedAgo: (t) => `發布於 ${t}前`,
+      metricVelocity: '即時瀏覽流速',
+      metricReach: '瀏覽 / 粉絲比',
+      metricBookmarkRatio: '收藏比 (藏/讚)',
+      metricEngagementRate: '綜合互動率',
+      unwoundLinksTitle: '外鏈真實終點透視',
+      directCleanLink: '真實直達網域（無返利追蹤參數）',
+      affiliateParamTag: (h) => `返利參數：${h}`,
+      actionMarkGem: '💎 標為寶藏作者',
+      actionPinTopSignal: '📌 固定到高能榜',
+      actionPinnedTopSignal: '📌 已固定在高能榜',
+      actionMute24h: '🔇 靜默作者 24h',
+      actionBlockDomain: (d) => `🚫 封鎖 ${d}`,
+      pinnedSignalToast: '已固定到本機「今日高能榜」',
+      muted24hToast: (h) => `已靜默 @${h} 24 小時`,
+      blockedDomainToast: (d) => `已將網域 ${d} 加入封鎖清單`,
+      dietLabel: (n, o, rt, r, l) =>
+        `近 ${n} 則成分：原創 ${o}% · 轉推 ${rt}% · 回覆 ${r}% ｜ 外鏈 ${l}%`,
+      deepCheckBtn: '🔍 深度驗號',
+      deepCheckingBtn: '驗號中…',
+      basedInLabel: (l) => `帳號常駐地：${l}`,
+      createdInLabel: (l) => `註冊地區：${l}`,
+      officialRenamesLabel: (c, last) =>
+        `官方累計改名：${c} 次${last ? `（最近 ${last}）` : ''}`,
+      verifiedSinceLabel: (d) => `藍標開通於：${d}`,
+      dormantTakeoverAlert:
+        '⚠️ 多年老號 + 近期新開藍標/高頻改名（疑似買號轉手改名）',
+      tabControls: '🛡️ 淨化控制',
+      tabTopSignals: (c) => `🚀 今日高能 (${c})`,
+      filterAll: '全部',
+      filterBreakout: '🚀 潛力熱貼',
+      filterGems: '💎 高藏乾貨',
+      filterLowReply: '🎯 高流低評',
+      filterPinned: '📌 已固定',
+      emptyTopSignalsTitle: '暫未捕獲今日高能推文',
+      emptyTopSignalsDesc:
+        '瀏覽時間軸時命中的「🚀 潛力熱貼」、「💎 高藏乾貨」與「🎯 高流低評」會自動暫存於本機（未固定項 48 小時自動清理，絕不上傳雲端）。',
+      pinBtn: '固定',
+      unpinBtn: '已固定',
+      clearUnpinnedBtn: '清理未固定',
+      localPrivacyNote: '100% 僅存本機 · 未固定項 48h 自動清理',
+      postXRaySectionTitle: '推文級 X-Ray 與姓名下方流速儀表條',
+      postXRaySectionDesc:
+        '在主貼姓名正下方常駐顯示「瀏覽增速 ｜ 瀏覽/粉 ｜ 收藏比」，留言區短回覆僅在命中訊號時按需露出。',
+      telemetryModeLabel: '流速儀表條顯示策略',
+      telemetryModeAlwaysMain: '主貼常駐（推薦）',
+      telemetryModeSignalsOnly: '僅命中訊號時顯示',
+      telemetryModeOff: '關閉儀表條',
+      enablePositiveTitle:
+        '點亮正向尋寶訊號（🚀 潛力熱貼 / 💎 高藏乾貨 / 🎯 高流低評）',
+      enablePositiveDesc:
+        '識別 90 分鐘內高增速潛力熱貼、高收藏率乾貨貼與高流量少回覆藍海貼（遇控評/刷讚/引戰自動排除）',
+      sensitivityLabel: '尋寶雷達靈敏度',
+      sensitivityStrict: '嚴選神貼（約前 4%）',
+      sensitivityBalanced: '均衡標準',
+      sensitivityBroad: '敏銳廣譜',
+      enableForensicTitle: '顯示潛規則與反操縱透明標籤',
+      enableForensicDesc:
+        '客觀揭露返利推廣參數、樓主控評、舊聞充新、高爭議引戰貼與刷讚比例異常',
+      captureTopSignalsTitle: '自動收錄至本機「今日高能榜」',
+      captureTopSignalsDesc:
+        '在本機最多暫存 100 則高能潛力貼/乾貨貼（不同步雲端），手滑重整也能隨時找回',
+      sniperReplyTitle: '自動攔截留言區秒回搶評腳本',
+      sniperReplyDesc:
+        '基於 Snowflake 毫秒級時間差，攔截原貼剛發出數秒內即秒回的非追蹤機器人',
+      sniperMaxLatencyLabel: '秒回腳本判定門檻',
+      sniperMaxLatencyUnit: '秒內',
+      crossThreadDupTitle: '自動攔截跨貼複讀灌水',
+      crossThreadDupDesc: '攔截同一工作階段跨不同推文重複貼上相同話術的導流帳號',
+      feedCleanerDiscoverMoreTitle: '剝離留言區底部「發掘更多 (Discover more)」推薦流',
+      feedCleanerDiscoverMoreDesc: '阻止看完留言後無縫滑入無關演算法推薦流',
+      feedCleanerWhoToFollowTitle: '剝離動態消息穿插「推薦跟隨」模組',
+      feedCleanerWhoToFollowDesc: '移除推文之間穿插的推薦帳號卡片',
+      feedCleanerCommunitiesTitle: '剝離動態消息穿插「推薦社群」卡片',
+      feedCleanerCommunitiesDesc: '移除動態消息中穿插的社群推薦模組',
+      feedCleanerUpsellsTitle: '剝離動態消息 Premium 訂閱促銷插卡',
+      feedCleanerUpsellsDesc: '移除內嵌的會員升級橫幅與機構認證促銷提示',
+      uiCleanSectionTitle: 'X 頁面右側欄與懸浮按鈕極簡開關',
+      uiCleanSectionDesc: '可選的外圍介面降噪開關（預設全部關閉）。',
+      hideTrendsTitle: '隱藏右側欄「流行趨勢 / 新鮮事」',
+      hideTrendsDesc: '隱藏桌面版右欄熱門趨勢與新聞模組',
+      hideWhoToFollowSidebarTitle: '隱藏右側欄「推薦跟隨」面板',
+      hideWhoToFollowSidebarDesc: '隱藏桌面版右欄固定推薦跟隨框',
+      hideFloatingGrokTitle: '隱藏右下角懸浮 Grok 聊天按鈕',
+      hideFloatingGrokDesc: '隱藏頁面右下角常駐的 Grok 抽屜入口',
+    },
+    ja: {
+      popoverTitle: 'ポスト X-Ray 診断',
+      publishedAgo: (t) => `${t}前に投稿`,
+      metricVelocity: '閲覧初速',
+      metricReach: '拡散倍率 (閲覧/フォロワー)',
+      metricBookmarkRatio: '保存率 (ブクマ/いいね)',
+      metricEngagementRate: '反応率',
+      unwoundLinksTitle: '短縮URLの実際の遷移先',
+      directCleanLink: '直リンク（アフィ・紹介パラメータなし）',
+      affiliateParamTag: (h) => `紹介パラメータ: ${h}`,
+      actionMarkGem: '💎 良質アカウント登録',
+      actionPinTopSignal: '📌 注目リストに固定',
+      actionPinnedTopSignal: '📌 固定済み',
+      actionMute24h: '🔇 24時間ミュート',
+      actionBlockDomain: (d) => `🚫 ${d} をブロック`,
+      pinnedSignalToast: '注目リストに固定しました',
+      muted24hToast: (h) => `@${h} を24時間ミュートしました`,
+      blockedDomainToast: (d) => `ドメイン ${d} をブロックしました`,
+      dietLabel: (n, o, rt, r, l) =>
+        `直近${n}件: 独自 ${o}% · RT ${rt}% · 返信 ${r}% ｜ 外部URL ${l}%`,
+      deepCheckBtn: '🔍 深掘り調査',
+      deepCheckingBtn: '確認中…',
+      basedInLabel: (l) => `拠点地域: ${l}`,
+      createdInLabel: (l) => `作成国: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `公式ID変更回数: ${c}回${last ? ` (最終 ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue取得日: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ 長期休眠アカ＋直近のBlue取得/頻繁な改名（転売アカの疑い）',
+      tabControls: '🛡️ コントロール',
+      tabTopSignals: (c) => `🚀 注目ポスト (${c})`,
+      filterAll: 'すべて',
+      filterBreakout: '🚀 初動急伸',
+      filterGems: '💎 高保存良質',
+      filterLowReply: '🎯 少返信・高閲覧',
+      filterPinned: '📌 固定済み',
+      emptyTopSignalsTitle: '注目ポストはまだありません',
+      emptyTopSignalsDesc:
+        'タイムラインで検出された「🚀 初動急伸」や「💎 高保存良質」ポストを端末内に48時間自動保存します（クラウド送信なし）。',
+      pinBtn: '固定',
+      unpinBtn: '固定済',
+      clearUnpinnedBtn: '未固定を消去',
+      localPrivacyNote: '100% 端末内保存 · 未固定は48時間で自動消去',
+      postXRaySectionTitle: 'ポスト X-Ray と名前下の初速メーターバー',
+      postXRaySectionDesc:
+        'タイムラインの投稿者名の下に「閲覧初速 ｜ 拡散倍率 ｜ 保存率」を常時表示し、返信欄はシグナル検出時のみ表示します。',
+      telemetryModeLabel: 'メーターバー表示モード',
+      telemetryModeAlwaysMain: 'メイン投稿に常時表示',
+      telemetryModeSignalsOnly: 'シグナル検出時のみ',
+      telemetryModeOff: 'オフ',
+      enablePositiveTitle: '良質・急伸シグナル（🚀 初動急伸 / 💎 高保存）を強調',
+      enablePositiveDesc:
+        '投稿90分以内の急伸ポストやブックマーク率の高い有益ポストをハイライト表示します',
+      sensitivityLabel: '検出感度',
+      sensitivityStrict: '厳選（上位約4%）',
+      sensitivityBalanced: '標準',
+      sensitivityBroad: '広め',
+      enableForensicTitle: 'ステマ・制限・旧投稿の透明化タグを表示',
+      enableForensicDesc:
+        'アフィリエイトURL、返信制限、過去ポスト引用、炎上釣り、不自然ないいね比率を可視化します',
+      captureTopSignalsTitle: '注目リストへ自動ローカル保存',
+      captureTopSignalsDesc:
+        '最大100件の良質ポストを端末内に一時保存し、画面更新で見失った投稿を見返せます',
+      sniperReplyTitle: '超高速自動リプボットを自動折りたたみ',
+      sniperReplyDesc:
+        '元ポスト投稿から数秒以内に自動送信される非フォローアカウントのボット返信を遮断します',
+      sniperMaxLatencyLabel: '自動ボット判定秒数',
+      sniperMaxLatencyUnit: '秒以内',
+      crossThreadDupTitle: 'スレッド横断コピペ返信を遮断',
+      crossThreadDupDesc:
+        '複数スレッドに同一文面を連投するスパム返信を検出して折りたたみます',
+      feedCleanerDiscoverMoreTitle: '返信欄下部の「もっと見つける (Discover more)」を除去',
+      feedCleanerDiscoverMoreDesc:
+        'スレッド末尾に挿入される無関係なおすすめ投稿ストリームを非表示にします',
+      feedCleanerWhoToFollowTitle: 'タイムライン内の「おすすめユーザー」カードを除去',
+      feedCleanerWhoToFollowDesc: '投稿間に挿入されるフォロー推奨モジュールを除去します',
+      feedCleanerCommunitiesTitle: '「参加おすすめコミュニティ」カードを除去',
+      feedCleanerCommunitiesDesc: 'タイムライン内のコミュニティ誘導カードを除去します',
+      feedCleanerUpsellsTitle: 'Premium 課金プロモーションカードを除去',
+      feedCleanerUpsellsDesc: 'ストリーム内のアップセルバナーを除去します',
+      uiCleanSectionTitle: '右サイドバー・フローティングUIのシンプル化',
+      uiCleanSectionDesc: '画面外周のノイズを隠すオプション（初期値はすべてオフ）。',
+      hideTrendsTitle: '右サイドバーの「トレンド / いまどうしてる？」を隠す',
+      hideTrendsDesc: '右カラムのトレンド・ニュース枠を非表示にします',
+      hideWhoToFollowSidebarTitle: '右サイドバーの「おすすめユーザー」を隠す',
+      hideWhoToFollowSidebarDesc: '右カラムのおすすめ枠を非表示にします',
+      hideFloatingGrokTitle: '右下のフローティング Grok ボタンを隠す',
+      hideFloatingGrokDesc: '画面右下に常駐する Grok チャットボタンを隠します',
+    },
+    ko: {
+      popoverTitle: '게시물 X-Ray 진단',
+      publishedAgo: (t) => `${t} 전 게시`,
+      metricVelocity: '조회 속도',
+      metricReach: '확산 배율 (조회/팔로워)',
+      metricBookmarkRatio: '저장 비율 (북마크/좋아요)',
+      metricEngagementRate: '반응률',
+      unwoundLinksTitle: '실제 연결 도메인 투시',
+      directCleanLink: '직접 링크 (레퍼럴 파라미터 없음)',
+      affiliateParamTag: (h) => `제휴 파라미터: ${h}`,
+      actionMarkGem: '💎 알짜 작성자 태그',
+      actionPinTopSignal: '📌 하이라이트 고정',
+      actionPinnedTopSignal: '📌 고정됨',
+      actionMute24h: '🔇 24시간 뮤트',
+      actionBlockDomain: (d) => `🚫 ${d} 차단`,
+      pinnedSignalToast: '하이라이트 목록에 고정했습니다',
+      muted24hToast: (h) => `@${h} 계정을 24시간 뮤트했습니다`,
+      blockedDomainToast: (d) => `${d} 도메인을 차단했습니다`,
+      dietLabel: (n, o, rt, r, l) =>
+        `최근 ${n}개: 원글 ${o}% · RT ${rt}% · 답글 ${r}% ｜ 외부링크 ${l}%`,
+      deepCheckBtn: '🔍 심층 계정 조회',
+      deepCheckingBtn: '조회 중…',
+      basedInLabel: (l) => `계정 기반 지역: ${l}`,
+      createdInLabel: (l) => `가입 국가: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `공식 아이디 변경: ${c}회${last ? ` (최근 ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `블루 시작일: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ 오래된 계정 + 최근 블루/잦은 아이디 변경 (구매 계정 의심)',
+      tabControls: '🛡️ 필터 제어',
+      tabTopSignals: (c) => `🚀 오늘의 알짜 (${c})`,
+      filterAll: '전체',
+      filterBreakout: '🚀 초기 급상승',
+      filterGems: '💎 고저장 알짜',
+      filterLowReply: '🎯 고조회·저답글',
+      filterPinned: '📌 고정됨',
+      emptyTopSignalsTitle: '아직 포착된 알짜 게시물이 없습니다',
+      emptyTopSignalsDesc:
+        '타임라인에서 발견된 초기 급상승 및 고저장 알짜 글을 기기 로컬에 48시간 동안 보관합니다 (클라우드 전송 없음).',
+      pinBtn: '고정',
+      unpinBtn: '고정됨',
+      clearUnpinnedBtn: '미고정 비우기',
+      localPrivacyNote: '100% 기기 로컬 저장 · 미고정 항목 48시간 후 자동 정리',
+      postXRaySectionTitle: '게시물 X-Ray 및 이름 아래 속도 계기판',
+      postXRaySectionDesc:
+        '메인 피드 작성자 이름 아래에 조회 속도·확산 배율·저장비를 상시 표시하고 답글은 신호 감지 시에만 표시합니다.',
+      telemetryModeLabel: '계기판 표시 모드',
+      telemetryModeAlwaysMain: '메인 게시물 상시 표시',
+      telemetryModeSignalsOnly: '신호 감지 시에만 표시',
+      telemetryModeOff: '끄기',
+      enablePositiveTitle: '초기 급상승 & 고저장 알짜 배지 강조',
+      enablePositiveDesc:
+        '90분 이내 급상승 글과 북마크 전환율이 높은 알짜 게시물을 민트 배지로 강조합니다',
+      sensitivityLabel: '탐지 민감도',
+      sensitivityStrict: '엄선 (상위 약 4%)',
+      sensitivityBalanced: '표준',
+      sensitivityBroad: '넓게',
+      enableForensicTitle: '제휴 링크·답글 제한·오래된 글 투명 태그 표시',
+      enableForensicDesc:
+        '레퍼럴 파라미터, 답글 제한, 과거 글 인용, 어그로성 논쟁, 비정상 좋아요 비율을 표시합니다',
+      captureTopSignalsTitle: '로컬 오늘의 알짜 목록에 자동 보관',
+      captureTopSignalsDesc:
+        '최대 100개의 알짜 글을 기기에 임시 저장하여 새로고침으로 놓친 글을 다시 볼 수 있습니다',
+      sniperReplyTitle: '초고속 자동 답글 봇 차단',
+      sniperReplyDesc:
+        '원글 게시 직후 수 초 내에 달리는 비팔로우 자동 봇 답글을 접습니다',
+      sniperMaxLatencyLabel: '자동 봇 판정 시간',
+      sniperMaxLatencyUnit: '초 이내',
+      crossThreadDupTitle: '스레드 간 복붙 도배 답글 차단',
+      crossThreadDupDesc:
+        '여러 게시물 답글창에 동일한 문구를 반복 게시하는 스팸을 차단합니다',
+      feedCleanerDiscoverMoreTitle: '답글 하단 "더 찾아보기 (Discover more)" 제거',
+      feedCleanerDiscoverMoreDesc: '답글 끝에 붙는 무관한 추천 스트림을 제거합니다',
+      feedCleanerWhoToFollowTitle: '피드 내 "팔로우 추천" 모듈 제거',
+      feedCleanerWhoToFollowDesc: '타임라인 중간에 삽입되는 계정 추천 카드를 제거합니다',
+      feedCleanerCommunitiesTitle: '피드 내 "커뮤니티 추천" 카드 제거',
+      feedCleanerCommunitiesDesc: '타임라인에 삽입되는 커뮤니티 가입 카드를 제거합니다',
+      feedCleanerUpsellsTitle: 'Premium 구독 프로모션 카드 제거',
+      feedCleanerUpsellsDesc: '피드 내 구독 업셀 배너를 제거합니다',
+      uiCleanSectionTitle: '우측 사이드바 및 플로팅 버튼 미니멀 스위치',
+      uiCleanSectionDesc: '외곽 화면 요소를 숨기는 선택형 스위치입니다 (기본 꺼짐).',
+      hideTrendsTitle: '우측 사이드바 실시간 트렌드 숨기기',
+      hideTrendsDesc: '우측 컬럼의 트렌드 및 뉴스 박스를 숨깁니다',
+      hideWhoToFollowSidebarTitle: '우측 사이드바 팔로우 추천 숨기기',
+      hideWhoToFollowSidebarDesc: '우측 컬럼의 팔로우 추천 패널을 숨깁니다',
+      hideFloatingGrokTitle: '우측 하단 플로팅 Grok 버튼 숨기기',
+      hideFloatingGrokDesc: '화면 우측 하단에 떠 있는 Grok 버튼을 숨깁니다',
+    },
+    es: {
+      popoverTitle: 'Diagnóstico X-Ray del post',
+      publishedAgo: (t) => `Publicado hace ${t}`,
+      metricVelocity: 'Velocidad',
+      metricReach: 'Alcance / Seguidores',
+      metricBookmarkRatio: 'Guardados / Likes',
+      metricEngagementRate: 'Tasa de interacción',
+      unwoundLinksTitle: 'Destino real de enlaces',
+      directCleanLink: 'Enlace directo (sin parámetros de referido)',
+      affiliateParamTag: (h) => `Referido: ${h}`,
+      actionMarkGem: '💎 Etiquetar autor joya',
+      actionPinTopSignal: '📌 Fijar en Top Signal',
+      actionPinnedTopSignal: '📌 Fijado',
+      actionMute24h: '🔇 Silenciar 24h',
+      actionBlockDomain: (d) => `🚫 Bloquear ${d}`,
+      pinnedSignalToast: 'Post fijado en Top Signal local',
+      muted24hToast: (h) => `@${h} silenciado por 24h`,
+      blockedDomainToast: (d) => `Dominio ${d} bloqueado`,
+      dietLabel: (n, o, rt, r, l) =>
+        `Últ. ${n}: Orig ${o}% · RT ${rt}% · Resp ${r}% ｜ Enlaces ${l}%`,
+      deepCheckBtn: '🔍 Verificación profunda',
+      deepCheckingBtn: 'Consultando…',
+      basedInLabel: (l) => `Ubicación cuenta: ${l}`,
+      createdInLabel: (l) => `País registro: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Cambios de @handle: ${c}${last ? ` (últ. ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue desde: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Cuenta antigua + Blue/renombres recientes (posible cuenta comprada)',
+      tabControls: '🛡️ Controles',
+      tabTopSignals: (c) => `🚀 Top Signal (${c})`,
+      filterAll: 'Todos',
+      filterBreakout: '🚀 Despegue',
+      filterGems: '💎 Joyas',
+      filterLowReply: '🎯 Pocas resp.',
+      filterPinned: '📌 Fijados',
+      emptyTopSignalsTitle: 'Aún no hay posts destacados hoy',
+      emptyTopSignalsDesc:
+        'Los posts en despegue y alto guardado se indexan localmente por 48h (nunca se suben a la nube).',
+      pinBtn: 'Fijar',
+      unpinBtn: 'Fijado',
+      clearUnpinnedBtn: 'Limpiar no fijados',
+      localPrivacyNote: '100% local en tu equipo · limpieza automática 48h',
+      postXRaySectionTitle: 'Post X-Ray y barra de velocidad bajo el nombre',
+      postXRaySectionDesc:
+        'Muestra velocidad, alcance y ratio de guardados debajo del autor en feeds principales.',
+      telemetryModeLabel: 'Modo de barra de métricas',
+      telemetryModeAlwaysMain: 'Siempre en posts principales',
+      telemetryModeSignalsOnly: 'Solo con señales activas',
+      telemetryModeOff: 'Desactivado',
+      enablePositiveTitle: 'Destacar despegues tempranos y joyas guardadas',
+      enablePositiveDesc:
+        'Resalta posts con alta tracción (<90m) y alto ratio de marcadores',
+      sensitivityLabel: 'Sensibilidad',
+      sensitivityStrict: 'Selectivo (Top ~4%)',
+      sensitivityBalanced: 'Equilibrado',
+      sensitivityBroad: 'Amplio',
+      enableForensicTitle: 'Mostrar etiquetas de transparencia',
+      enableForensicDesc:
+        'Indica enlaces de afiliados, respuestas restringidas, citas antiguas y polémica',
+      captureTopSignalsTitle: 'Guardar joyas automáticamente en Top Signal local',
+      captureTopSignalsDesc:
+        'Conserva hasta 100 posts destacados en el dispositivo durante 48h',
+      sniperReplyTitle: 'Bloquear respuestas bot instantáneas',
+      sniperReplyDesc:
+        'Colapsa respuestas automáticas publicadas pocos segundos después del post original',
+      sniperMaxLatencyLabel: 'Latencia máxima bot',
+      sniperMaxLatencyUnit: 'seg',
+      crossThreadDupTitle: 'Bloquear copypasta entre hilos',
+      crossThreadDupDesc:
+        'Intercepta respuestas idénticas repetidas en distintos hilos durante la sesión',
+      feedCleanerDiscoverMoreTitle: 'Eliminar "Discover more" al final de los hilos',
+      feedCleanerDiscoverMoreDesc:
+        'Oculta el flujo algorítmico no relacionado debajo de los comentarios',
+      feedCleanerWhoToFollowTitle: 'Eliminar módulos "A quién seguir" en el feed',
+      feedCleanerWhoToFollowDesc: 'Quita tarjetas de sugerencias insertadas en el timeline',
+      feedCleanerCommunitiesTitle: 'Eliminar tarjetas de "Comunidades sugeridas"',
+      feedCleanerCommunitiesDesc: 'Quita sugerencias de comunidades del timeline',
+      feedCleanerUpsellsTitle: 'Eliminar promociones de Premium en el feed',
+      feedCleanerUpsellsDesc: 'Quita banners de suscripción insertados en el flujo',
+      uiCleanSectionTitle: 'Modo minimalista de barra lateral en X',
+      uiCleanSectionDesc: 'Interruptores opcionales para ocultar paneles laterales (desactivados por defecto).',
+      hideTrendsTitle: 'Ocultar Tendencias en barra derecha',
+      hideTrendsDesc: 'Oculta el panel de tendencias y noticias de la columna derecha',
+      hideWhoToFollowSidebarTitle: 'Ocultar "A quién seguir" en barra derecha',
+      hideWhoToFollowSidebarDesc: 'Oculta sugerencias de cuentas en la columna derecha',
+      hideFloatingGrokTitle: 'Ocultar botón flotante de Grok',
+      hideFloatingGrokDesc: 'Oculta el botón flotante inferior derecho de Grok',
+    },
+    pt: {
+      popoverTitle: 'Diagnóstico X-Ray do post',
+      publishedAgo: (t) => `Publicado há ${t}`,
+      metricVelocity: 'Velocidade',
+      metricReach: 'Alcance / Seguidores',
+      metricBookmarkRatio: 'Salvos / Curtidas',
+      metricEngagementRate: 'Taxa de engajamento',
+      unwoundLinksTitle: 'Destino real dos links',
+      directCleanLink: 'Link direto (sem parâmetros de afiliado)',
+      affiliateParamTag: (h) => `Indicação: ${h}`,
+      actionMarkGem: '💎 Marcar autor valioso',
+      actionPinTopSignal: '📌 Fixar no Top Signal',
+      actionPinnedTopSignal: '📌 Fixado',
+      actionMute24h: '🔇 Silenciar 24h',
+      actionBlockDomain: (d) => `🚫 Bloquear ${d}`,
+      pinnedSignalToast: 'Post fixado no Top Signal local',
+      muted24hToast: (h) => `@${h} silenciado por 24h`,
+      blockedDomainToast: (d) => `Domínio ${d} bloqueado`,
+      dietLabel: (n, o, rt, r, l) =>
+        `Últ. ${n}: Orig ${o}% · RT ${rt}% · Resp ${r}% ｜ Links ${l}%`,
+      deepCheckBtn: '🔍 Verificação profunda',
+      deepCheckingBtn: 'Consultando…',
+      basedInLabel: (l) => `Local da conta: ${l}`,
+      createdInLabel: (l) => `País de criação: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Trocas de @handle: ${c}${last ? ` (últ. ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue desde: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Conta antiga + Blue/trocas recentes (possível conta comprada)',
+      tabControls: '🛡️ Controles',
+      tabTopSignals: (c) => `🚀 Top Signal (${c})`,
+      filterAll: 'Todos',
+      filterBreakout: '🚀 Em alta',
+      filterGems: '💎 Úteis',
+      filterLowReply: '🎯 Poucas resp.',
+      filterPinned: '📌 Fixados',
+      emptyTopSignalsTitle: 'Nenhum post de alto sinal hoje',
+      emptyTopSignalsDesc:
+        'Posts em alta rápida e com muitos salvamentos ficam salvos localmente por 48h (sem envio à nuvem).',
+      pinBtn: 'Fixar',
+      unpinBtn: 'Fixado',
+      clearUnpinnedBtn: 'Limpar não fixados',
+      localPrivacyNote: '100% local no dispositivo · limpeza em 48h',
+      postXRaySectionTitle: 'Post X-Ray e barra de velocidade sob o nome',
+      postXRaySectionDesc:
+        'Exibe velocidade, alcance e proporção de salvamentos abaixo do nome nos feeds principais.',
+      telemetryModeLabel: 'Exibição da barra de métricas',
+      telemetryModeAlwaysMain: 'Sempre nos posts principais',
+      telemetryModeSignalsOnly: 'Apenas com sinais ativos',
+      telemetryModeOff: 'Desativado',
+      enablePositiveTitle: 'Destacar posts em alta rápida e alto salvamento',
+      enablePositiveDesc:
+        'Acende selos verdes em posts <90m em alta e conteúdos muito salvos',
+      sensitivityLabel: 'Sensibilidade',
+      sensitivityStrict: 'Seletivo (Top ~4%)',
+      sensitivityBalanced: 'Equilibrado',
+      sensitivityBroad: 'Amplo',
+      enableForensicTitle: 'Mostrar selos de transparência',
+      enableForensicDesc:
+        'Revela links de afiliado, respostas restritas, citações antigas e curtidas atípicas',
+      captureTopSignalsTitle: 'Salvar automaticamente no Top Signal local',
+      captureTopSignalsDesc:
+        'Guarda até 100 posts úteis localmente por 48h para não perdê-los ao atualizar o feed',
+      sniperReplyTitle: 'Bloquear respostas automáticas instantâneas',
+      sniperReplyDesc:
+        'Recolhe respostas de bots enviadas poucos segundos após a publicação original',
+      sniperMaxLatencyLabel: 'Latência máxima do bot',
+      sniperMaxLatencyUnit: 'seg',
+      crossThreadDupTitle: 'Bloquear copypasta entre tópicos',
+      crossThreadDupDesc:
+        'Intercepta respostas idênticas coladas em diferentes conversas na sessão',
+      feedCleanerDiscoverMoreTitle: 'Remover "Discover more" no fim dos comentários',
+      feedCleanerDiscoverMoreDesc:
+        'Remove recomendações algorítmicas desconexas abaixo das respostas',
+      feedCleanerWhoToFollowTitle: 'Remover cartões "Quem seguir" no feed',
+      feedCleanerWhoToFollowDesc: 'Remove módulos de sugestão de contas na timeline',
+      feedCleanerCommunitiesTitle: 'Remover cartões de "Comunidades sugeridas"',
+      feedCleanerCommunitiesDesc: 'Remove sugestões de comunidades na timeline',
+      feedCleanerUpsellsTitle: 'Remover promoções do Premium no feed',
+      feedCleanerUpsellsDesc: 'Remove banners de assinatura inseridos no feed',
+      uiCleanSectionTitle: 'Modo minimalista da barra lateral do X',
+      uiCleanSectionDesc: 'Opções para ocultar painéis laterais externos (desativadas por padrão).',
+      hideTrendsTitle: 'Ocultar Assuntos do Momento na barra direita',
+      hideTrendsDesc: 'Oculta o painel de tendências da coluna direita',
+      hideWhoToFollowSidebarTitle: 'Ocultar "Quem seguir" na barra direita',
+      hideWhoToFollowSidebarDesc: 'Oculta sugestões de contas na coluna direita',
+      hideFloatingGrokTitle: 'Ocultar botão flutuante do Grok',
+      hideFloatingGrokDesc: 'Oculta o botão flutuante do Grok no canto inferior direito',
+    },
+    fr: {
+      popoverTitle: 'Diagnostic X-Ray du post',
+      publishedAgo: (t) => `Publié il y a ${t}`,
+      metricVelocity: 'Vélocité',
+      metricReach: 'Portée / Abonnés',
+      metricBookmarkRatio: 'Signets / Likes',
+      metricEngagementRate: 'Taux d’interaction',
+      unwoundLinksTitle: 'Destination réelle des liens',
+      directCleanLink: 'Lien direct (sans paramètre de parrainage)',
+      affiliateParamTag: (h) => `Parrainage : ${h}`,
+      actionMarkGem: '💎 Marquer auteur pépite',
+      actionPinTopSignal: '📌 Épingler dans Top Signal',
+      actionPinnedTopSignal: '📌 Épinglé',
+      actionMute24h: '🔇 Masquer 24h',
+      actionBlockDomain: (d) => `🚫 Bloquer ${d}`,
+      pinnedSignalToast: 'Post épinglé dans Top Signal local',
+      muted24hToast: (h) => `@${h} masqué pendant 24h`,
+      blockedDomainToast: (d) => `Domaine ${d} bloqué`,
+      dietLabel: (n, o, rt, r, l) =>
+        `${n} dern. : Orig ${o}% · RT ${rt}% · Rép ${r}% ｜ Liens ${l}%`,
+      deepCheckBtn: '🔍 Vérification approfondie',
+      deepCheckingBtn: 'Vérification…',
+      basedInLabel: (l) => `Basé en : ${l}`,
+      createdInLabel: (l) => `Pays création : ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Changements @handle : ${c}${last ? ` (dern. ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue depuis : ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Ancien compte + Blue/renommages récents (rachat suspect)',
+      tabControls: '🛡️ Contrôles',
+      tabTopSignals: (c) => `🚀 Top Signal (${c})`,
+      filterAll: 'Tous',
+      filterBreakout: '🚀 Percée',
+      filterGems: '💎 Pépites',
+      filterLowReply: '🎯 Peu de rép.',
+      filterPinned: '📌 Épinglés',
+      emptyTopSignalsTitle: 'Aucune pépite capturée pour le moment',
+      emptyTopSignalsDesc:
+        'Les posts en percée et à fort taux de signets sont gardés localement 48h (jamais envoyés dans le cloud).',
+      pinBtn: 'Épingler',
+      unpinBtn: 'Épinglé',
+      clearUnpinnedBtn: 'Vider non épinglés',
+      localPrivacyNote: '100% local sur cet appareil · purge auto 48h',
+      postXRaySectionTitle: 'Post X-Ray et barre de vélocité sous le nom',
+      postXRaySectionDesc:
+        'Affiche vélocité, portée et ratio de signets sous le nom sur les flux principaux.',
+      telemetryModeLabel: 'Affichage de la barre',
+      telemetryModeAlwaysMain: 'Toujours sur les posts principaux',
+      telemetryModeSignalsOnly: 'Uniquement sur signal actif',
+      telemetryModeOff: 'Désactivé',
+      enablePositiveTitle: 'Mettre en avant percées rapides et pépites',
+      enablePositiveDesc:
+        'Illumine les posts <90m à forte traction et les contenus très enregistrés',
+      sensitivityLabel: 'Sensibilité',
+      sensitivityStrict: 'Sélectif (Top ~4%)',
+      sensitivityBalanced: 'Équilibré',
+      sensitivityBroad: 'Large',
+      enableForensicTitle: 'Afficher les badges de transparence',
+      enableForensicDesc:
+        'Signale liens affiliés, réponses restreintes, citations anciennes et likes suspects',
+      captureTopSignalsTitle: 'Enregistrer automatiquement dans Top Signal local',
+      captureTopSignalsDesc:
+        'Conserve jusqu’à 100 pépites localement pendant 48h contre les rafraîchissements accidentels',
+      sniperReplyTitle: 'Bloquer les réponses bots ultra-rapides',
+      sniperReplyDesc:
+        'Replie les réponses envoyées quelques secondes après la publication originale',
+      sniperMaxLatencyLabel: 'Délai max bot',
+      sniperMaxLatencyUnit: 'sec',
+      crossThreadDupTitle: 'Bloquer le copié-collé inter-fils',
+      crossThreadDupDesc:
+        'Intercepte les réponses identiques répétées dans plusieurs discussions',
+      feedCleanerDiscoverMoreTitle: 'Supprimer « Discover more » en bas des fils',
+      feedCleanerDiscoverMoreDesc:
+        'Retire les recommandations sans rapport sous les réponses',
+      feedCleanerWhoToFollowTitle: 'Supprimer les modules « Qui suivre » du flux',
+      feedCleanerWhoToFollowDesc: 'Retire les suggestions de comptes insérées dans le fil',
+      feedCleanerCommunitiesTitle: 'Supprimer les cartes « Communautés suggérées »',
+      feedCleanerCommunitiesDesc: 'Retire les suggestions de communautés du fil',
+      feedCleanerUpsellsTitle: 'Supprimer les cartes promo Premium du flux',
+      feedCleanerUpsellsDesc: 'Retire les bannières d’abonnement insérées dans le fil',
+      uiCleanSectionTitle: 'Mode minimaliste barre latérale X',
+      uiCleanSectionDesc: 'Options pour masquer les panneaux latéraux (désactivées par défaut).',
+      hideTrendsTitle: 'Masquer les Tendances dans la colonne droite',
+      hideTrendsDesc: 'Masque le bloc Tendances et actualités à droite',
+      hideWhoToFollowSidebarTitle: 'Masquer « Qui suivre » dans la colonne droite',
+      hideWhoToFollowSidebarDesc: 'Masque les suggestions de comptes à droite',
+      hideFloatingGrokTitle: 'Masquer le bouton flottant Grok',
+      hideFloatingGrokDesc: 'Masque le bouton flottant Grok en bas à droite',
+    },
+    de: {
+      popoverTitle: 'Post-X-Ray-Diagnose',
+      publishedAgo: (t) => `Vor ${t} veröffentlicht`,
+      metricVelocity: 'Tempo',
+      metricReach: 'Reichweite / Follower',
+      metricBookmarkRatio: 'Lesezeichen / Likes',
+      metricEngagementRate: 'Interaktionsrate',
+      unwoundLinksTitle: 'Echte Ziel-URLs',
+      directCleanLink: 'Direktlink (keine Referral-Parameter)',
+      affiliateParamTag: (h) => `Referral: ${h}`,
+      actionMarkGem: '💎 Als Top-Autor merken',
+      actionPinTopSignal: '📌 In Top Signal anpinnen',
+      actionPinnedTopSignal: '📌 Angepinnt',
+      actionMute24h: '🔇 24h stumm',
+      actionBlockDomain: (d) => `🚫 ${d} blockieren`,
+      pinnedSignalToast: 'Post lokal in Top Signal angepinnt',
+      muted24hToast: (h) => `@${h} für 24h stummgeschaltet`,
+      blockedDomainToast: (d) => `Domain ${d} blockiert`,
+      dietLabel: (n, o, rt, r, l) =>
+        `Letzte ${n}: Orig ${o}% · RT ${rt}% · Antw ${r}% ｜ Links ${l}%`,
+      deepCheckBtn: '🔍 Tiefenprüfung',
+      deepCheckingBtn: 'Prüfe…',
+      basedInLabel: (l) => `Standort: ${l}`,
+      createdInLabel: (l) => `Registriert in: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Offizielle Umbenennungen: ${c}${last ? ` (zuletzt ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue seit: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Alt-Account + neues Blue/Umbenennungen (Verdacht auf Account-Kauf)',
+      tabControls: '🛡️ Steuerung',
+      tabTopSignals: (c) => `🚀 Top Signal (${c})`,
+      filterAll: 'Alle',
+      filterBreakout: '🚀 Ausbruch',
+      filterGems: '💎 Mehrwert',
+      filterLowReply: '🎯 Wenig Antw.',
+      filterPinned: '📌 Angepinnt',
+      emptyTopSignalsTitle: 'Noch keine Top-Signal-Posts erfasst',
+      emptyTopSignalsDesc:
+        'Frühe Ausbrüche und Posts mit hoher Speicherquote werden 48h lokal gesichert (kein Cloud-Upload).',
+      pinBtn: 'Anpinnen',
+      unpinBtn: 'Angepinnt',
+      clearUnpinnedBtn: 'Ungepinnte leeren',
+      localPrivacyNote: '100% lokal auf diesem Gerät · 48h Auto-Bereinigung',
+      postXRaySectionTitle: 'Post-X-Ray & Tempo-Leiste unter dem Namen',
+      postXRaySectionDesc:
+        'Zeigt Tempo, Reichweitenfaktor und Lesezeichenquote unter dem Autorennamen in Haupt-Feeds.',
+      telemetryModeLabel: 'Anzeigemodus der Leiste',
+      telemetryModeAlwaysMain: 'Immer bei Haupt-Posts',
+      telemetryModeSignalsOnly: 'Nur bei aktiven Signalen',
+      telemetryModeOff: 'Aus',
+      enablePositiveTitle: 'Frühe Ausbrüche & Mehrwert-Posts hervorheben',
+      enablePositiveDesc:
+        'Hebt <90m Ausbruchs-Posts und stark gespeicherte Beiträge grün hervor',
+      sensitivityLabel: 'Empfindlichkeit',
+      sensitivityStrict: 'Kuratiert (Top ~4%)',
+      sensitivityBalanced: 'Ausgewogen',
+      sensitivityBroad: 'Breit',
+      enableForensicTitle: 'Transparenz- & Manipulationshinweise zeigen',
+      enableForensicDesc:
+        'Kennzeichnet Affiliate-Links, Antwortlimits, alte Zitate, Rage-Bait und auffällige Likes',
+      captureTopSignalsTitle: 'Mehrwert-Posts lokal in Top Signal sichern',
+      captureTopSignalsDesc:
+        'Speichert bis zu 100 Top-Posts für 48h lokal gegen versehentliches Neuladen',
+      sniperReplyTitle: 'Ultraschnelle Bot-Antworten blockieren',
+      sniperReplyDesc:
+        'Klappt Antworten ein, die wenige Sekunden nach dem Originalpost abgesetzt wurden',
+      sniperMaxLatencyLabel: 'Max. Bot-Antwortzeit',
+      sniperMaxLatencyUnit: 'Sek.',
+      crossThreadDupTitle: 'Thread-übergreifendes Copy-Paste blockieren',
+      crossThreadDupDesc:
+        'Blockiert identische Spam-Antworten über mehrere Threads hinweg',
+      feedCleanerDiscoverMoreTitle: '„Discover more“ am Thread-Ende entfernen',
+      feedCleanerDiscoverMoreDesc:
+        'Entfernt themenfremde Empfehlungen unterhalb der Kommentare',
+      feedCleanerWhoToFollowTitle: 'Inline-„Wem folgen?“-Karten entfernen',
+      feedCleanerWhoToFollowDesc: 'Entfernt Account-Vorschläge zwischen Posts',
+      feedCleanerCommunitiesTitle: '„Vorgeschlagene Communities“ entfernen',
+      feedCleanerCommunitiesDesc: 'Entfernt Community-Vorschlagskarten im Feed',
+      feedCleanerUpsellsTitle: 'Premium-Upsell-Banner im Feed entfernen',
+      feedCleanerUpsellsDesc: 'Entfernt Abo-Werbebanner aus dem Stream',
+      uiCleanSectionTitle: 'Minimal-Schalter für X-Seitenleiste',
+      uiCleanSectionDesc: 'Optionale Schalter zum Ausblenden äußerer Elemente (standardmäßig aus).',
+      hideTrendsTitle: 'Trends in der rechten Seitenleiste ausblenden',
+      hideTrendsDesc: 'Blendet Trends und News rechts aus',
+      hideWhoToFollowSidebarTitle: '„Wem folgen?“ rechts ausblenden',
+      hideWhoToFollowSidebarDesc: 'Blendet Account-Vorschläge in der rechten Spalte aus',
+      hideFloatingGrokTitle: 'Schwebenden Grok-Button ausblenden',
+      hideFloatingGrokDesc: 'Blendet den Grok-Button unten rechts aus',
+    },
+    ru: {
+      popoverTitle: 'X-Ray диагностика поста',
+      publishedAgo: (t) => `Опубликовано ${t} назад`,
+      metricVelocity: 'Скорость просмотров',
+      metricReach: 'Охват / Подписчики',
+      metricBookmarkRatio: 'Закладки / Лайки',
+      metricEngagementRate: 'Вовлечённость',
+      unwoundLinksTitle: 'Реальные адреса ссылок',
+      directCleanLink: 'Прямая ссылка (без реферальных меток)',
+      affiliateParamTag: (h) => `Реф-метка: ${h}`,
+      actionMarkGem: '💎 Отметить ценного автора',
+      actionPinTopSignal: '📌 Закрепить в Top Signal',
+      actionPinnedTopSignal: '📌 Закреплено',
+      actionMute24h: '🔇 Заглушить на 24ч',
+      actionBlockDomain: (d) => `🚫 Скрыть ${d}`,
+      pinnedSignalToast: 'Пост закреплён в локальном Top Signal',
+      muted24hToast: (h) => `@${h} заглушен на 24ч`,
+      blockedDomainToast: (d) => `Домен ${d} заблокирован`,
+      dietLabel: (n, o, rt, r, l) =>
+        `Посл. ${n}: Ориг ${o}% · РТ ${rt}% · Отв ${r}% ｜ Ссылки ${l}%`,
+      deepCheckBtn: '🔍 Глубокая проверка',
+      deepCheckingBtn: 'Проверка…',
+      basedInLabel: (l) => `Регион аккаунта: ${l}`,
+      createdInLabel: (l) => `Страна регистрации: ${l}`,
+      officialRenamesLabel: (c, last) =>
+        `Смен @handle: ${c}${last ? ` (посл. ${last})` : ''}`,
+      verifiedSinceLabel: (d) => `Blue с: ${d}`,
+      dormantTakeoverAlert:
+        '⚠️ Старый аккаунт + свежий Blue/смены ника (возможна покупка аккаунта)',
+      tabControls: '🛡️ Управление',
+      tabTopSignals: (c) => `🚀 Топ-сигнал (${c})`,
+      filterAll: 'Все',
+      filterBreakout: '🚀 Взлёт',
+      filterGems: '💎 Польза',
+      filterLowReply: '🎯 Мало отв.',
+      filterPinned: '📌 Закреплённые',
+      emptyTopSignalsTitle: 'Ценных постов пока не найдено',
+      emptyTopSignalsDesc:
+        'Взлетающие посты и материалы с высокой долей закладок сохраняются локально на 48ч (без отправки в облако).',
+      pinBtn: 'Закрепить',
+      unpinBtn: 'Закреплено',
+      clearUnpinnedBtn: 'Очистить незакреплённые',
+      localPrivacyNote: '100% локально на устройстве · автоочистка через 48ч',
+      postXRaySectionTitle: 'X-Ray поста и строка скорости под именем',
+      postXRaySectionDesc:
+        'Показывает скорость просмотров, кратность охвата и долю закладок под именем автора в основных лентах.',
+      telemetryModeLabel: 'Режим строки метрик',
+      telemetryModeAlwaysMain: 'Всегда у основных постов',
+      telemetryModeSignalsOnly: 'Только при сигналах',
+      telemetryModeOff: 'Выкл',
+      enablePositiveTitle: 'Подсвечивать ранний взлёт и ценные закладки',
+      enablePositiveDesc:
+        'Выделяет посты <90м с быстрым ростом и высокой долей сохранений',
+      sensitivityLabel: 'Чувствительность',
+      sensitivityStrict: 'Строгий отбор (~4%)',
+      sensitivityBalanced: 'Баланс',
+      sensitivityBroad: 'Широкий',
+      enableForensicTitle: 'Показывать метки прозрачности',
+      enableForensicDesc:
+        'Раскрывает реф-ссылки, ограничение ответов, старые цитаты, байт на споры и накрутку лайков',
+      captureTopSignalsTitle: 'Автосохранение находок в локальный Топ-сигнал',
+      captureTopSignalsDesc:
+        'Хранит до 100 ценных постов на устройстве 48ч на случай случайного обновления ленты',
+      sniperReplyTitle: 'Блокировать мгновенные автоответы ботов',
+      sniperReplyDesc:
+        'Сворачивает ответы чужих аккаунтов, отправленные за считанные секунды после публикации поста',
+      sniperMaxLatencyLabel: 'Макс. задержка бота',
+      sniperMaxLatencyUnit: 'сек',
+      crossThreadDupTitle: 'Блокировать межтредовую копипасту',
+      crossThreadDupDesc:
+        'Перехватывает одинаковые спам-ответы в разных ветках обсуждений',
+      feedCleanerDiscoverMoreTitle: 'Убирать «Discover more» внизу веток ответов',
+      feedCleanerDiscoverMoreDesc:
+        'Удаляет нерелевантную алгоритмическую ленту после комментариев',
+      feedCleanerWhoToFollowTitle: 'Убирать блоки «Кого читать» в ленте',
+      feedCleanerWhoToFollowDesc: 'Удаляет карточки рекомендаций между постами',
+      feedCleanerCommunitiesTitle: 'Убирать карточки «Рекомендуемые сообщества»',
+      feedCleanerCommunitiesDesc: 'Удаляет блоки сообществ из ленты',
+      feedCleanerUpsellsTitle: 'Убирать промо-баннеры Premium в ленте',
+      feedCleanerUpsellsDesc: 'Удаляет карточки подписки внутри потока',
+      uiCleanSectionTitle: 'Минимализм боковой панели X',
+      uiCleanSectionDesc: 'Опции скрытия внешних блоков интерфейса X (по умолчанию выключены).',
+      hideTrendsTitle: 'Скрыть «Актуальные темы» справа',
+      hideTrendsDesc: 'Скрывает блок трендов и новостей в правой колонке',
+      hideWhoToFollowSidebarTitle: 'Скрыть «Кого читать» справа',
+      hideWhoToFollowSidebarDesc: 'Скрывает блок рекомендаций в правой колонке',
+      hideFloatingGrokTitle: 'Скрыть плавающую кнопку Grok',
+      hideFloatingGrokDesc: 'Скрывает плавающую кнопку чата Grok внизу справа',
+    },
+  };
+
+export function getPostXRayUiMessages(
+  setting?: UILocaleSetting
+): PostXRayUiMessages {
+  const locale = resolveLocale(setting ?? getActiveLocaleSetting());
+  return POST_XRAY_UI_LOCALES[locale] ?? POST_XRAY_UI_LOCALES.en;
+}

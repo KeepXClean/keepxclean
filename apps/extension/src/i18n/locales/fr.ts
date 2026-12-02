@@ -205,6 +205,11 @@ export const fr: ExtensionMessages = {
         desc: 'Retire silencieusement les publicités natives du fil et des réponses',
         note: 'Les publicités sont toujours retirées proprement même en mode Barre repliée, sans encart vide ni bruit dans le journal.',
       },
+      feedCleaner: {
+        title: 'Nettoyeur de modules parasites',
+        desc: 'Supprime « Discover more » sous les fils, « Qui suivre », communautés suggérées et promos Premium',
+        note: 'Retire directement les modules de recommandation dans le flux GraphQL sans toucher aux posts normaux ni encombrer le journal.',
+      },
     },
     fields: {
       minWeightedLength: {

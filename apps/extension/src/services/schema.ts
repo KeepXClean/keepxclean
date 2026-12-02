@@ -1,6 +1,8 @@
 import {
   applyPresetToConfig,
   createDefaultConfig,
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   isCloudKeywordLangGroup,
   isUILocaleSetting,
@@ -29,8 +31,12 @@ import {
   type KeywordRuleItem,
   type LanguageFilterMode,
   type ObjectiveBlockReasonTag,
+  type PostSignalSensitivity,
+  type PostXRayConfig,
   type SceneModeKey,
   type SceneModeOverride,
+  type TelemetryStripMode,
+  type UICleanConfig,
 } from '@keepxclean/shared';
 import type { ErrorMessages } from '../i18n/errors';
 
@@ -959,6 +965,72 @@ export function validateConfigWithErrors(
       stringWithErrors(x.customApiBaseUrl, 'customApiBaseUrl', e, 2048),
       e
     );
+  if (x.postXRay !== undefined) {
+    const rawPx = recordWithErrors(x.postXRay, 'postXRay', e);
+    const mergedPx: PostXRayConfig = createDefaultPostXRayConfig();
+    for (const k of Object.keys(rawPx)) {
+      assert(
+        [
+          'telemetryMode',
+          'enablePositiveSignals',
+          'sensitivity',
+          'enableForensicSignals',
+          'captureTopSignals',
+        ].includes(k),
+        e.expectObject('postXRay')
+      );
+    }
+    if (rawPx.telemetryMode !== undefined) {
+      assert(
+        typeof rawPx.telemetryMode === 'string' &&
+          ['always_main', 'signals_only', 'off'].includes(rawPx.telemetryMode),
+        e.invalidString('postXRay.telemetryMode')
+      );
+      mergedPx.telemetryMode = rawPx.telemetryMode as TelemetryStripMode;
+    }
+    if (rawPx.sensitivity !== undefined) {
+      assert(
+        typeof rawPx.sensitivity === 'string' &&
+          ['strict', 'balanced', 'broad'].includes(rawPx.sensitivity),
+        e.invalidString('postXRay.sensitivity')
+      );
+      mergedPx.sensitivity = rawPx.sensitivity as PostSignalSensitivity;
+    }
+    for (const bk of [
+      'enablePositiveSignals',
+      'enableForensicSignals',
+      'captureTopSignals',
+    ] as const) {
+      if (rawPx[bk] !== undefined) {
+        mergedPx[bk] = boolWithErrors(rawPx[bk], `postXRay.${bk}`, e);
+      }
+    }
+    out.postXRay = mergedPx;
+  }
+  if (x.uiClean !== undefined) {
+    const rawUc = recordWithErrors(x.uiClean, 'uiClean', e);
+    const mergedUc: UICleanConfig = createDefaultUICleanConfig();
+    for (const k of Object.keys(rawUc)) {
+      assert(
+        [
+          'hideSidebarTrends',
+          'hideSidebarWhoToFollow',
+          'hideFloatingGrok',
+        ].includes(k),
+        e.expectObject('uiClean')
+      );
+    }
+    for (const bk of [
+      'hideSidebarTrends',
+      'hideSidebarWhoToFollow',
+      'hideFloatingGrok',
+    ] as const) {
+      if (rawUc[bk] !== undefined) {
+        mergedUc[bk] = boolWithErrors(rawUc[bk], `uiClean.${bk}`, e);
+      }
+    }
+    out.uiClean = mergedUc;
+  }
   const rules = recordWithErrors(x.rules, 'rules', e);
   for (const key of Object.keys(
     defaults.rules
@@ -966,7 +1038,9 @@ export function validateConfigWithErrors(
     if (!hasOwn(rules, key) || rules[key] === undefined) continue;
     const rule = recordWithErrors(rules[key], `rules.${key}`, e);
     const target = out.rules[key] as unknown as Record<string, unknown>;
-    for (const [field, defaultValue] of Object.entries(defaults.rules[key])) {
+    for (const [field, defaultValue] of Object.entries(
+      defaults.rules[key] ?? {}
+    )) {
       if (
         field === 'items' ||
         field === 'mode' ||
@@ -987,7 +1061,8 @@ export function validateConfigWithErrors(
                 ? 0.1
                 : field === 'minWeightedLength' ||
                     field === 'minBlockCount' ||
-                    field === 'maxMentionWeightedLength'
+                    field === 'maxMentionWeightedLength' ||
+                    field === 'sniperMaxLatencySeconds'
                   ? 1
                   : 0,
               ![

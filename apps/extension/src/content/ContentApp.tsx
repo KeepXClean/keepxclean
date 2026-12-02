@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
@@ -10,11 +10,13 @@ import {
 } from 'lucide-react';
 import {
   getBlockReasonLabels,
+  getPostXRayMessages,
   getXRayMessages,
   inferObjectiveBlockTag,
   INLINE_NEWBIE_MAX_AGE_DAYS,
   MAX_KEYWORD_EXCLUDE_WORD_LENGTH,
   OBJECTIVE_BLOCK_REASON_TAGS,
+  type AboutAccountRecord,
   type BlockReasonTag,
   type CrowdAccountEntry,
   type ExtractedAuthor,
@@ -28,11 +30,16 @@ import {
 import {
   formatCount,
   useI18n,
+  usePostXRayUiI18n,
   useXRayUiI18n,
   type ExtensionMessages,
 } from '../i18n';
 import { openOptions } from '../services/client';
 import { mutate, useApp } from '../state/store';
+import {
+  PostXRayPopover,
+  type PostXRayPopoverRequest,
+} from './PostXRayPopover';
 import {
   QuickTagPopover,
   resolveEffectiveAccountNote,
@@ -425,22 +432,34 @@ function Inline({
   item,
   open,
   onOpenQuickTag,
+  onHoverPostXRay,
+  onLeavePostXRay,
+  onClickPostXRay,
+  onQueryAboutAccount,
+  onInlineToast,
   onDisableTarget,
   onAddExcludeTarget,
 }: {
   item: InlineItem;
   open: () => void;
   onOpenQuickTag: (req: QuickTagRequest) => void;
+  onHoverPostXRay: (req: PostXRayPopoverRequest) => void;
+  onLeavePostXRay: () => void;
+  onClickPostXRay: (req: PostXRayPopoverRequest) => void;
+  onQueryAboutAccount?: (author: ExtractedAuthor) => Promise<AboutAccountRecord>;
+  onInlineToast: (kind: 'success' | 'error', text: string) => void;
   onDisableTarget: (target: MatchedTarget) => void;
   onAddExcludeTarget: (target: MatchedTarget, word: string) => Promise<boolean>;
 }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
   const xr = useXRayUiI18n();
+  const px = usePostXRayUiI18n();
   const [addingExclude, setAddingExclude] = useState(false);
   const [excludeDraft, setExcludeDraft] = useState('');
   const [savingExclude, setSavingExclude] = useState(false);
   const [profileXRayOpen, setProfileXRayOpen] = useState(false);
+  const [checkingAbout, setCheckingAbout] = useState(false);
 
   const openTagFor = (
     el: HTMLElement | null,
@@ -528,20 +547,143 @@ function Inline({
     );
     const showPills = data?.config.showInlineXRayPills !== false;
     const xm = getXRayMessages(locale);
+    const pm = getPostXRayMessages(locale);
     const prevHandle = showPills ? item.xray?.previousHandles[0] : undefined;
     const impTarget = showPills ? item.xray?.impersonatedTarget : undefined;
     const isReplyNewbie =
       showPills &&
       item.tweet?.scene === 'reply' &&
+      !item.tweet?.isFocalTweet &&
       item.author.accountAgeDays > 0 &&
       item.author.accountAgeDays < INLINE_NEWBIE_MAX_AGE_DAYS;
 
-    if (!effectiveNote && !prevHandle && !impTarget && !isReplyNewbie) {
+    const postXRay = item.postXRay;
+    const showBase = Boolean(item.showBaseTelemetry && postXRay);
+    const inlineSignals =
+      data?.config.postXRay?.telemetryMode === 'off'
+        ? []
+        : (postXRay?.inlineSignals ?? []);
+
+    type StripSeg = {
+      key: string;
+      text: string;
+      tone: 'positive' | 'warning' | 'danger' | 'muted' | 'domain';
+      xrayAttr?: string;
+      title?: string;
+    };
+    const segments: StripSeg[] = [];
+
+    if (showBase && postXRay) {
+      segments.push({
+        key: 'vel',
+        text: pm.velocityLabel(postXRay.velocityDisplay),
+        tone: 'muted',
+        title: px.metricVelocity,
+      });
+      segments.push({
+        key: 'reach',
+        text: pm.reachLabel(postXRay.reachDisplay),
+        tone: 'muted',
+        title: px.metricReach,
+      });
+      segments.push({
+        key: 'save',
+        text: pm.saveLabel(postXRay.bookmarkRatioDisplay),
+        tone: 'muted',
+        title: px.metricBookmarkRatio,
+      });
+    }
+
+    if (impTarget) {
+      segments.push({
+        key: 'imp',
+        text: `⚠️ ${xm.impersonating(impTarget.screenName)}`,
+        tone: 'danger',
+        xrayAttr: 'impersonation',
+        title: xm.impersonating(impTarget.screenName),
+      });
+    }
+    if (prevHandle) {
+      segments.push({
+        key: 'renamed',
+        text: `🔄 ${xm.renamedFrom(prevHandle)}`,
+        tone: 'warning',
+        xrayAttr: 'renamed',
+        title:
+          item.xray && item.xray.previousHandles.length > 1
+            ? xr.renamedHistory(
+                item.xray.previousHandles.map((h) => `@${h}`).join(', ')
+              )
+            : xm.renamedFrom(prevHandle),
+      });
+    }
+    if (isReplyNewbie && !impTarget) {
+      segments.push({
+        key: 'newbie',
+        text: xm.youngDays(Math.max(1, Math.floor(item.author.accountAgeDays))),
+        tone: 'warning',
+        xrayAttr: 'newbie',
+      });
+    }
+
+    for (const sig of inlineSignals) {
+      segments.push({
+        key: `sig-${sig.id}`,
+        text: sig.label,
+        tone:
+          sig.tone === 'danger'
+            ? 'danger'
+            : sig.tone === 'warning'
+              ? 'warning'
+              : 'positive',
+        xrayAttr: sig.id,
+        title: sig.detail,
+      });
+    }
+
+    if (showBase && postXRay?.primaryDomain) {
+      segments.push({
+        key: 'dom',
+        text: `🔗 ${postXRay.primaryDomain}`,
+        tone: 'domain',
+        title: px.unwoundLinksTitle,
+      });
+    }
+
+    if (!effectiveNote && segments.length === 0) {
       return null;
     }
 
+    const buildPostReq = (
+      el: HTMLElement | null,
+      pinnedOpen: boolean
+    ): PostXRayPopoverRequest | null => {
+      if (!item.tweet || !postXRay || !item.author) return null;
+      const r = el?.getBoundingClientRect?.();
+      return {
+        tweet: item.tweet,
+        author: item.author,
+        report: postXRay,
+        pinnedOpen,
+        ...(r && (r.width > 0 || r.height > 0)
+          ? {
+              anchorRect: {
+                top: r.top,
+                left: r.left,
+                bottom: r.bottom,
+                right: r.right,
+              },
+            }
+          : {}),
+      };
+    };
+
     return (
-      <span className="kxc-inline-badges" data-kxc-inline-badges="true">
+      <div
+        className="kxc-subrow-bar"
+        data-kxc-inline-badges="true"
+        data-kxc-subrow="true"
+      >
         {effectiveNote && (
           <button
             type="button"
@@ -563,39 +705,48 @@ function Inline({
             {effectiveNote.note.label}
           </button>
         )}
-        {impTarget && (
-          <span
-            className="kxc-micro-pill danger"
-            data-kxc-xray-pill="impersonation"
-            title={xm.impersonating(impTarget.screenName)}
+        {segments.length > 0 && (
+          <button
+            type="button"
+            className="kxc-telemetry-strip"
+            data-kxc-telemetry-strip="true"
+            onMouseEnter={(e) => {
+              const req = buildPostReq(e.currentTarget, false);
+              if (req) onHoverPostXRay(req);
+            }}
+            onMouseLeave={() => onLeavePostXRay()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const req = buildPostReq(e.currentTarget, true);
+              if (req) onClickPostXRay(req);
+            }}
           >
-            ⚠️ {xm.impersonating(impTarget.screenName)}
-          </span>
+            {segments.map((seg, idx) => (
+              <span key={seg.key} className="kxc-telemetry-item">
+                {idx > 0 && (
+                  <span className="kxc-telemetry-pipe" aria-hidden="true">
+                    ｜
+                  </span>
+                )}
+                <span
+                  className={
+                    seg.tone === 'positive' ||
+                    seg.tone === 'warning' ||
+                    seg.tone === 'danger'
+                      ? `kxc-micro-pill ${seg.tone}`
+                      : `kxc-telemetry-text ${seg.tone}`
+                  }
+                  data-kxc-xray-pill={seg.xrayAttr}
+                  title={seg.title}
+                >
+                  {seg.text}
+                </span>
+              </span>
+            ))}
+          </button>
         )}
-        {prevHandle && (
-          <span
-            className="kxc-micro-pill warning"
-            data-kxc-xray-pill="renamed"
-            title={
-              item.xray && item.xray.previousHandles.length > 1
-                ? xr.renamedHistory(
-                    item.xray.previousHandles.map((h) => `@${h}`).join(', ')
-                  )
-                : xm.renamedFrom(prevHandle)
-            }
-          >
-            🔄 {xm.renamedFrom(prevHandle)}
-          </span>
-        )}
-        {isReplyNewbie && !impTarget && (
-          <span
-            className="kxc-micro-pill warning"
-            data-kxc-xray-pill="newbie"
-          >
-            {xm.youngDays(Math.max(1, Math.floor(item.author.accountAgeDays)))}
-          </span>
-        )}
-      </span>
+      </div>
     );
   }
   if (item.kind === 'hovercard' && item.author) {
@@ -709,8 +860,84 @@ function Inline({
           </div>
         )}
 
+        {item.diet && (
+          <div className="kxc-hovercard-meta" data-kxc-content-diet="true">
+            📊{' '}
+            {px.dietLabel(
+              item.diet.sampleCount,
+              item.diet.originalPct,
+              item.diet.retweetPct,
+              item.diet.replyPct,
+              item.diet.externalLinkPct
+            )}
+          </div>
+        )}
+
+        {(() => {
+          const aboutRec = hasOwnUid(data?.aboutAccounts, author.restId)
+            ? data?.aboutAccounts?.[author.restId]
+            : undefined;
+          if (!aboutRec) return null;
+          return (
+            <div
+              className="kxc-hovercard-about"
+              data-kxc-about-account="true"
+            >
+              <div className="row wrap" style={{ gap: 6 }}>
+                {aboutRec.basedIn && (
+                  <span>🌍 {px.basedInLabel(aboutRec.basedIn)}</span>
+                )}
+                {aboutRec.usernameChangeCount !== undefined && (
+                  <span>
+                    🔄{' '}
+                    {px.officialRenamesLabel(
+                      aboutRec.usernameChangeCount,
+                      aboutRec.lastUsernameChangedAt
+                    )}
+                  </span>
+                )}
+                {aboutRec.verifiedSince && (
+                  <span>✓ {px.verifiedSinceLabel(aboutRec.verifiedSince)}</span>
+                )}
+              </div>
+              {aboutRec.isDormantTakeoverSuspect && (
+                <div
+                  style={{
+                    color: 'var(--danger)',
+                    fontWeight: 600,
+                    marginTop: 3,
+                  }}
+                >
+                  {px.dormantTakeoverAlert}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {!item.isSelf && UID.test(author.restId) && (
           <div className="kxc-hovercard-actions">
+            {onQueryAboutAccount &&
+              !hasOwnUid(data?.aboutAccounts, author.restId) && (
+                <Button
+                  variant="ghost sm"
+                  data-kxc-action="deep-check"
+                  loading={checkingAbout}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (checkingAbout) return;
+                    setCheckingAbout(true);
+                    void onQueryAboutAccount(author)
+                      .catch((err) =>
+                        onInlineToast('error', (err as Error).message)
+                      )
+                      .finally(() => setCheckingAbout(false));
+                  }}
+                >
+                  {checkingAbout ? px.deepCheckingBtn : px.deepCheckBtn}
+                </Button>
+              )}
             <Button
               variant="ghost sm"
               data-kxc-action="hovercard-tag"
@@ -1290,6 +1517,81 @@ function Inline({
                 📝 {effectiveNote.note.memo}
               </p>
             )}
+            {item.diet && (
+              <p
+                className="small muted"
+                style={{ marginTop: 4 }}
+                data-kxc-profile-diet="true"
+              >
+                📊{' '}
+                {px.dietLabel(
+                  item.diet.sampleCount,
+                  item.diet.originalPct,
+                  item.diet.retweetPct,
+                  item.diet.replyPct,
+                  item.diet.externalLinkPct
+                )}
+              </p>
+            )}
+            {(() => {
+              const aboutRec = hasOwnUid(data?.aboutAccounts, author.restId)
+                ? data?.aboutAccounts?.[author.restId]
+                : undefined;
+              if (aboutRec) {
+                return (
+                  <div
+                    className="small muted"
+                    style={{ marginTop: 4 }}
+                    data-kxc-profile-about="true"
+                  >
+                    {aboutRec.basedIn && (
+                      <span>🌍 {px.basedInLabel(aboutRec.basedIn)} &nbsp;</span>
+                    )}
+                    {aboutRec.usernameChangeCount !== undefined && (
+                      <span>
+                        🔄{' '}
+                        {px.officialRenamesLabel(
+                          aboutRec.usernameChangeCount,
+                          aboutRec.lastUsernameChangedAt
+                        )}{' '}
+                        &nbsp;
+                      </span>
+                    )}
+                    {aboutRec.verifiedSince && (
+                      <span>✓ {px.verifiedSinceLabel(aboutRec.verifiedSince)}</span>
+                    )}
+                    {aboutRec.isDormantTakeoverSuspect && (
+                      <div style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                        {px.dormantTakeoverAlert}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              if (onQueryAboutAccount && UID.test(author.restId)) {
+                return (
+                  <div style={{ marginTop: 6 }}>
+                    <Button
+                      variant="ghost sm"
+                      data-kxc-action="profile-deep-check"
+                      loading={checkingAbout}
+                      onClick={() => {
+                        if (checkingAbout) return;
+                        setCheckingAbout(true);
+                        void onQueryAboutAccount(author)
+                          .catch((err) =>
+                            onInlineToast('error', (err as Error).message)
+                          )
+                          .finally(() => setCheckingAbout(false));
+                      }}
+                    >
+                      {checkingAbout ? px.deepCheckingBtn : px.deepCheckBtn}
+                    </Button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
           </div>
         )}
       </div>
@@ -1297,7 +1599,13 @@ function Inline({
   }
   return null;
 }
-export function ContentApp({ controller }: { controller: DomController }) {
+export function ContentApp({
+  controller,
+  onQueryAboutAccount,
+}: {
+  controller: DomController;
+  onQueryAboutAccount?: (author: ExtractedAuthor) => Promise<AboutAccountRecord>;
+}) {
   const state = useApp();
   const { m } = useI18n();
   const items = useSyncExternalStore(
@@ -1315,11 +1623,68 @@ export function ContentApp({ controller }: { controller: DomController }) {
   const [drawer, setDrawer] = useState(false),
     [importing, setImporting] = useState(false),
     [quickTagReq, setQuickTagReq] = useState<QuickTagRequest | null>(null),
+    [postPopoverReq, setPostPopoverReq] =
+      useState<PostXRayPopoverRequest | null>(null),
     [inlineNotice, setInlineNotice] = useState<{
       id: number;
       kind: 'success' | 'error';
       text: string;
     } | null>(null);
+
+  const hoverEnterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+  const hoverLeaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+
+  const clearHoverTimers = () => {
+    if (hoverEnterTimer.current !== undefined) {
+      clearTimeout(hoverEnterTimer.current);
+      hoverEnterTimer.current = undefined;
+    }
+    if (hoverLeaveTimer.current !== undefined) {
+      clearTimeout(hoverLeaveTimer.current);
+      hoverLeaveTimer.current = undefined;
+    }
+  };
+
+  useEffect(() => clearHoverTimers, []);
+
+  const handleHoverPostXRay = (req: PostXRayPopoverRequest) => {
+    if (hoverLeaveTimer.current !== undefined) {
+      clearTimeout(hoverLeaveTimer.current);
+      hoverLeaveTimer.current = undefined;
+    }
+    if (postPopoverReq?.pinnedOpen) return;
+    if (hoverEnterTimer.current !== undefined) {
+      clearTimeout(hoverEnterTimer.current);
+    }
+    hoverEnterTimer.current = setTimeout(() => {
+      hoverEnterTimer.current = undefined;
+      setPostPopoverReq(req);
+    }, 180);
+  };
+
+  const handleLeavePostXRay = () => {
+    if (hoverEnterTimer.current !== undefined) {
+      clearTimeout(hoverEnterTimer.current);
+      hoverEnterTimer.current = undefined;
+    }
+    if (postPopoverReq?.pinnedOpen) return;
+    if (hoverLeaveTimer.current !== undefined) {
+      clearTimeout(hoverLeaveTimer.current);
+    }
+    hoverLeaveTimer.current = setTimeout(() => {
+      hoverLeaveTimer.current = undefined;
+      setPostPopoverReq((prev) => (prev?.pinnedOpen ? prev : null));
+    }, 220);
+  };
+
+  const handleClickPostXRay = (req: PostXRayPopoverRequest) => {
+    clearHoverTimers();
+    setPostPopoverReq(req);
+  };
 
   useEffect(() => {
     if (!inlineNotice) return;
@@ -1381,12 +1746,48 @@ export function ContentApp({ controller }: { controller: DomController }) {
               item={item}
               open={() => setDrawer(true)}
               onOpenQuickTag={(req) => setQuickTagReq(req)}
+              onHoverPostXRay={handleHoverPostXRay}
+              onLeavePostXRay={handleLeavePostXRay}
+              onClickPostXRay={handleClickPostXRay}
+              onQueryAboutAccount={onQueryAboutAccount}
+              onInlineToast={(kind, text) =>
+                setInlineNotice({ id: Date.now(), kind, text })
+              }
               onDisableTarget={(target) => void handleDisableTarget(target)}
               onAddExcludeTarget={handleAddExcludeTarget}
             />,
             item.container,
             item.id
           )
+        )}
+        {postPopoverReq && (
+          <PostXRayPopover
+            key={postPopoverReq.tweet.tweetId}
+            request={postPopoverReq}
+            isSelf={Boolean(
+              state.data?.config &&
+                postPopoverReq.author.restId &&
+                items.some(
+                  (it) =>
+                    it.author?.restId === postPopoverReq.author.restId &&
+                    it.isSelf
+                )
+            )}
+            onMouseEnter={() => {
+              if (hoverLeaveTimer.current !== undefined) {
+                clearTimeout(hoverLeaveTimer.current);
+                hoverLeaveTimer.current = undefined;
+              }
+            }}
+            onMouseLeave={handleLeavePostXRay}
+            onClose={() => {
+              clearHoverTimers();
+              setPostPopoverReq(null);
+            }}
+            onToast={(kind, text) =>
+              setInlineNotice({ id: Date.now(), kind, text })
+            }
+          />
         )}
         {quickTagReq && (
           <QuickTagPopover

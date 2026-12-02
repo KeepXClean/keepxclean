@@ -17,17 +17,22 @@ import {
 } from '../src/background/cloud-sync';
 import {
   appendLogs,
+  clearTopSignalsInStorage,
   deleteProtectedAnchor,
+  deleteTopSignalInStorage,
   dismissParseHealth,
   enqueue,
   initializeStorage,
   observeAuthorsInStorage,
+  pinTopSignalInStorage,
   readConfig,
   readState,
   recoverConfig,
+  saveAboutAccountInStorage,
   saveProtectedAnchor,
   setOnConfigWrittenHook,
   updateParseHealth,
+  upsertTopSignalsInStorage,
   writeConfig,
 } from '../src/background/repository';
 import {
@@ -194,6 +199,20 @@ export default defineBackground(() => {
         return enqueue(() => deleteProtectedAnchor(action.uid));
       case 'xray.observe':
         return enqueue(() => observeAuthorsInStorage(action.authors));
+      case 'topSignal.upsert':
+        return enqueue(() => upsertTopSignalsInStorage(action.entries));
+      case 'topSignal.pin':
+        return enqueue(() =>
+          pinTopSignalInStorage(action.tweetId, Boolean(action.pinned))
+        );
+      case 'topSignal.delete':
+        return enqueue(() => deleteTopSignalInStorage(action.tweetId));
+      case 'topSignal.clear':
+        return enqueue(() =>
+          clearTopSignalsInStorage(action.keepPinned !== false)
+        );
+      case 'aboutAccount.save':
+        return enqueue(() => saveAboutAccountInStorage(action.record));
       case 'verdict.submit':
         return submitVerdict({
           tabId: action.tabId ?? sender.tab?.id,

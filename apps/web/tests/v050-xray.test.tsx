@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUPPORTED_LOCALES } from '@keepxclean/shared';
 import { BentoGrid } from '../src/components/BentoGrid';
 import { HeroSandbox } from '../src/components/HeroSandbox/HeroSandbox';
+import { CURRENT_VERSION } from '../src/config';
 import { I18nProvider } from '../src/locales';
 
 const webRoot = resolve(__dirname, '..');
@@ -143,17 +144,18 @@ describe('KeepXClean v0.5.0 Website X-Ray HUD, Cyber Notebook & Bento Highlights
     expect(compareBanner!.textContent).toContain('@crypto_drop_918');
   });
 
-  it('aligns index.html JSON-LD softwareVersion and llms discovery docs to v0.5.0', () => {
+  it('aligns index.html JSON-LD softwareVersion and llms discovery docs to CURRENT_VERSION', () => {
+    const bareVer = CURRENT_VERSION.replace(/^v/, '');
     const homeHtml = readFileSync(resolve(webRoot, 'index.html'), 'utf8');
-    expect(homeHtml).toContain('"softwareVersion": "0.5.0"');
+    expect(homeHtml).toContain(`"softwareVersion": "${bareVer}"`);
     const llms = readFileSync(resolve(webRoot, 'public/llms.txt'), 'utf8');
-    expect(llms).toContain('v0.5.0');
+    expect(llms).toContain(CURRENT_VERSION);
     expect(llms).toContain('X-Ray HUD');
     const llmsFull = readFileSync(
       resolve(webRoot, 'public/llms-full.txt'),
       'utf8'
     );
-    expect(llmsFull).toContain('v0.5.0');
+    expect(llmsFull).toContain(CURRENT_VERSION);
     expect(llmsFull).toContain('Cyber Notebook');
   });
 });

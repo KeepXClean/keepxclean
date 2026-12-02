@@ -1270,7 +1270,7 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       expect(ruleDefinitions.map((r) => r.key).sort()).toEqual(
         Object.keys(defaults.rules).sort()
       );
-      expect(ruleDefinitions).toHaveLength(11);
+      expect(ruleDefinitions).toHaveLength(12);
 
       // SummarizeRule across all 10 locales
       for (const locale of SUPPORTED_LOCALES) {
@@ -1306,7 +1306,7 @@ describe('M4 Extension UI v2 Integration & Regression Suite', () => {
       const { container } = await renderMounted(<RulesPage />);
       await flushUi();
 
-      expect(container.querySelectorAll('[data-rule-key]')).toHaveLength(11);
+      expect(container.querySelectorAll('[data-rule-key]')).toHaveLength(12);
       const grokSection = container.querySelector<HTMLElement>(
         '[data-rule-key="grokFilter"]'
       )!;

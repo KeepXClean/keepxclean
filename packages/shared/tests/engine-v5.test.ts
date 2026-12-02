@@ -76,7 +76,7 @@ function makeTweet(
 
 describe('Engine v5 (v0.5.0) — X-Ray Extraction, Anti-Evasion, Global Impersonation Radar & Account Tags', () => {
   it('strips zero-width evasion, folds confusable dots & mixed-script lookalikes while preserving pure Russian Cyrillic rules', () => {
-    expect(CURRENT_PRESET_VERSION).toBe(5);
+    expect(CURRENT_PRESET_VERSION).toBeGreaterThanOrEqual(5);
 
     // Zero-width spaces/joiners stripped
     expect(normalizeAntiEvasionText('诚信互\u200B关\u200C必\uFEFF回')).toBe(

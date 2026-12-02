@@ -205,6 +205,11 @@ export const pt: ExtensionMessages = {
         desc: 'Remove silenciosamente anúncios promovidos na timeline e nas respostas',
         note: 'Anúncios são sempre removidos de forma limpa mesmo no modo Barra recolhida, sem espaços vazios nem ruído no histórico.',
       },
+      feedCleaner: {
+        title: 'Limpador de ruído do feed',
+        desc: 'Remove "Discover more" no fim dos fios, "Quem seguir", comunidades sugeridas e promos do Premium',
+        note: 'Remove módulos de recomendação diretamente na camada GraphQL sem afetar posts normais nem poluir o histórico.',
+      },
     },
     fields: {
       minWeightedLength: {
