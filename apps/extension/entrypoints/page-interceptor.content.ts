@@ -586,6 +586,8 @@ export default defineContentScript({
       url: string;
       method: string;
       cachedText: string | null;
+      hasCachedJson: boolean;
+      cachedJson: unknown;
     }
 
     const xhrStates = new WeakMap<XMLHttpRequest, XhrRequestState>();
@@ -641,6 +643,8 @@ export default defineContentScript({
           url: String(url),
           method,
           cachedText: null,
+          hasCachedJson: false,
+          cachedJson: null,
         });
         Reflect.apply(super.open, this, [method, url, ...rest]);
       }
@@ -721,9 +725,14 @@ export default defineContentScript({
           return getPatchedGraphqlText(this, state, rawResponse) ?? rawResponse;
         }
         if (responseType === 'json') {
+          if (state.hasCachedJson) {
+            return state.cachedJson;
+          }
           if (state.cachedText !== null) {
             try {
-              return JSON.parse(state.cachedText);
+              state.cachedJson = JSON.parse(state.cachedText);
+              state.hasCachedJson = true;
+              return state.cachedJson;
             } catch {
               return super.response;
             }
@@ -734,7 +743,9 @@ export default defineContentScript({
             return rawResponse;
           }
           try {
-            return JSON.parse(patched);
+            state.cachedJson = JSON.parse(patched);
+            state.hasCachedJson = true;
+            return state.cachedJson;
           } catch {
             return rawResponse;
           }
@@ -799,10 +810,10 @@ export default defineContentScript({
           headers,
         });
         Object.defineProperties(modifiedResponse, {
-          ok: { value: response.ok },
-          redirected: { value: response.redirected },
-          type: { value: response.type },
-          url: { value: response.url },
+          ok: { value: response.ok, configurable: true },
+          redirected: { value: response.redirected, configurable: true },
+          type: { value: response.type, configurable: true },
+          url: { value: response.url, configurable: true },
         });
         return modifiedResponse;
       } catch {

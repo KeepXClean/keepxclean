@@ -221,6 +221,7 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
       jsonXhr.open('GET', GRAPHQL_URL);
       jsonXhr.responseType = 'json';
       jsonXhr.send();
+      expect(jsonXhr.response).toBe(jsonXhr.response);
       expect(entryIds(jsonXhr.response)).toEqual(['tweet-1001']);
       expect(() => jsonXhr.responseText).toThrow(/InvalidStateError/);
     });
@@ -249,8 +250,10 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
 
     setNextBody(JSON.stringify(makeTimelinePayload('tweet-2001')));
     reuseXhr.open('GET', GRAPHQL_URL);
+    reuseXhr.responseType = 'json';
     reuseXhr.send();
-    expect(entryIds(JSON.parse(reuseXhr.responseText))).toEqual(['tweet-2001', 'promoted-tweet-1002']);
+    expect(reuseXhr.response).toBe(reuseXhr.response);
+    expect(entryIds(reuseXhr.response)).toEqual(['tweet-2001', 'promoted-tweet-1002']);
   });
 
   it('window.fetch preserves response metadata and drops stale content-encoding/content-length', async () => {
@@ -280,6 +283,11 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
     expect(res.ok).toBe(true);
     expect(res.redirected).toBe(true);
     expect(res.type).toBe('cors');
+    for (const prop of ['ok', 'redirected', 'type', 'url'] as const) {
+      expect(Object.getOwnPropertyDescriptor(res, prop)?.configurable).toBe(
+        true
+      );
+    }
     expect(res.headers.has('content-encoding')).toBe(false);
     expect(res.headers.has('content-length')).toBe(false);
     expect(res.headers.get('content-type')).toBe('application/json');
