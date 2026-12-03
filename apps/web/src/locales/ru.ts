@@ -16,7 +16,7 @@ export const ru: TranslationDictionary = {
     faq: 'Вопросы и ответы',
     privacy: 'Конфиденциальность',
     github: 'GitHub',
-    downloadCta: 'Скачать v0.6.1',
+    downloadCta: 'Скачать v0.7.0',
     addToChrome: 'Добавить в Chrome',
     cwsBadge: 'На проверке в Chrome Web Store',
     cwsReviewBadge: 'На проверке в Chrome Web Store',
@@ -32,8 +32,8 @@ export const ru: TranslationDictionary = {
     headlineHighlight: 'ленту и ветки ответов в X',
     subheadline:
       'Детерминированная локальная фильтрация ответов GraphQL от X за < 1 мс. Защита официального @grok, блокировка повторяющихся ответов, публичные пакеты на 10 языках, офлайн-пакеты правил и необязательная синхронизация без новых разрешений.',
-    ctaDownload: 'Скачать релиз (v0.6.1)',
-    ctaPrimary: 'Скачать релиз (v0.6.1)',
+    ctaDownload: 'Скачать релиз (v0.7.0)',
+    ctaPrimary: 'Скачать релиз (v0.7.0)',
     ctaStore: 'Добавить в Chrome',
     ctaSecondary: 'Исходный код на GitHub',
     ctaGitHub: 'Исходный код на GitHub',
@@ -83,7 +83,7 @@ export const ru: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.6.1 вышел! Локальный движок < 1 мс с защитой официального @grok, фильтрацией дублирующихся ответов и публичными пакетами на 10 языках — без единого нового разрешения.',
+        'KeepXClean v0.7.0 вышел! Локальный движок < 1 мс с защитой официального @grok, фильтрацией дублирующихся ответов и публичными пакетами на 10 языках — без единого нового разрешения.',
       time: '2 ч',
       replies: '142',
       reposts: '389',
@@ -360,10 +360,10 @@ export const ru: TranslationDictionary = {
     sectionDesc:
       'Скачать архив ZIP · Распаковать · Включить режим разработчика в Chrome и загрузить.',
     copyTooltip: 'Копировать chrome://extensions',
-    readyStatus: 'KeepXClean v0.6.1 · Готов к очистке',
+    readyStatus: 'KeepXClean v0.7.0 · Готов к очистке',
     step1Title: 'Шаг 1: Скачать архив (.zip)',
     step1Desc:
-      'Скачайте свежий архив keepxclean (v0.6.1) на странице GitHub Releases и распакуйте в удобную папку.',
+      'Скачайте свежий архив keepxclean (v0.7.0) на странице GitHub Releases и распакуйте в удобную папку.',
     step1Action: 'Скачать архив ZIP',
     step2Title: 'Шаг 2: Включить режим разработчика',
     step2Desc:
@@ -432,7 +432,7 @@ export const ru: TranslationDictionary = {
     install: 'Установка',
     faq: 'Вопросы и ответы',
     githubRepo: 'Репозиторий GitHub',
-    releaseZip: 'Релиз v0.6.1 (.zip)',
+    releaseZip: 'Релиз v0.7.0 (.zip)',
     statsApi: 'API статистики',
     issues: 'Трекер проблем',
     privacyPolicy: 'Политика конфиденциальности (Двуязычная)',

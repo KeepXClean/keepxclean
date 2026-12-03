@@ -64,7 +64,7 @@ export const AUTHOR_30STO_URL = 'https://30s.to/@linmo';
 /**
  * Current release version tag
  */
-export const CURRENT_VERSION = 'v0.6.1';
+export const CURRENT_VERSION = 'v0.7.0';
 
 /**
  * Runtime CTA configuration snapshot

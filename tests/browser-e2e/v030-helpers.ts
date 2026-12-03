@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { chromium, type BrowserContext, type Locator, type Page, type Worker } from 'playwright-core';
+import { CURRENT_PRESET_VERSION } from '@keepxclean/shared';
 import {
   assert,
   getStorageLocal,
@@ -535,9 +536,9 @@ export async function verifyPresetUpgradeMigration(
       const migrated = await waitForStorageLocalInWorker<StoredFilterConfig>(
         bootStd.sw,
         'kxc_filter_config_v1',
-        (cfg) => cfg?.presetVersion === 6,
+        (cfg) => cfg?.presetVersion === CURRENT_PRESET_VERSION,
         10_000,
-        'cold-boot v0.2.0 -> v0.6.0 standard preset migration'
+        'cold-boot v0.2.0 -> current standard preset migration'
       );
       assert(migrated !== undefined, 'Expected migrated standard config');
       assert(migrated.preset === 'standard', `Expected preset="standard", got ${String(migrated.preset)}`);
@@ -603,9 +604,9 @@ export async function verifyPresetUpgradeMigration(
       const migratedCustom = await waitForStorageLocalInWorker<StoredFilterConfig>(
         bootCst.sw,
         'kxc_filter_config_v1',
-        (cfg) => cfg?.presetVersion === 6,
+        (cfg) => cfg?.presetVersion === CURRENT_PRESET_VERSION,
         10_000,
-        'cold-boot v0.2.0 -> v0.6.0 custom preset preservation'
+        'cold-boot v0.2.0 -> current custom preset preservation'
       );
       assert(migratedCustom !== undefined, 'Expected migrated custom config');
       assert(

@@ -4,6 +4,15 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-03
+
+### Added
+- **Right-Click Quick Peek Window (`config.quickPeek`, default ON across 10 locales)**: Right-click any post or folded interception bar on X (`Shift + Right-Click` or text-selection / external-link / media right-click preserves native browser context menus) to inspect full posts in place without losing timeline scroll position—featuring `0ms` live `captureStream()` video continuation (`currentTime` / play-pause / mute handoff & restore), `0ms` cached DOM photo reuse with progressive `name=orig` 4K Lightbox (multi-photo `←`/`→` carousel, wheel/double-click zoom & pan), Cinema View wide toggle, rich `@mention` / `#hashtag` / `$cashtag` / unwound `t.co` link rendering, upstream ancestor chain + author Self-Thread + purified replies (`on_demand` zero-request default or `auto` via `TweetDetail`), in-window quoted/reply post drill-down with `← Back` history, 1-click Copy Thread, and a non-intrusive first-use tip with 1-click disable.
+
+### Changed
+- **Click-to-Toggle Sub-Header Strip & `signals_only` Visual Decluttering (`presetVersion: 7`)**: Removed hover auto-popups on the sub-header strip beneath post author names—`PostXRayPopover` now opens and toggles strictly on explicit left-click (with 1-click cross-post switching, lightweight outside-click dismissal, and seamless Quick Peek right-click handoff)—and switched the default `postXRay.telemetryMode` from `'always_main'` to `'signals_only'` (keeping unremarkable posts at `0px` clutter while smoothly migrating `v0.6.x` configs without `chrome.storage.sync` conflicts).
+- Enriched `PostXRayPopover` with inline Author X-Ray alerts (impersonation target compare link & full `@handle` rename history) and pure-retweet `effectiveAuthor` gem tagging / engagement parity, while maintaining strictly zero new extension permissions (`['storage', 'alarms']` only on both Chrome MV3 and Firefox MV3).
+
 ## [0.6.1] - 2026-12-02
 
 ### Fixed
