@@ -22,6 +22,7 @@ import { resolveLocale } from './i18n';
 import {
   createDefaultFeedCleanerConfig,
   createDefaultPostXRayConfig,
+  createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
 } from './post-xray';
 
@@ -932,6 +933,7 @@ export function createDefaultConfig(
     showInlineXRayPills: true,
     postXRay: createDefaultPostXRayConfig(),
     uiClean: createDefaultUICleanConfig(),
+    quickPeek: createDefaultQuickPeekConfig(),
     syncNativeXBlock: false,
     nativeXSyncMode: 'none',
     enableCrowdReport: false,
@@ -979,6 +981,10 @@ export function applyPresetToConfig(
     uiClean: {
       ...createDefaultUICleanConfig(),
       ...current.uiClean,
+    },
+    quickPeek: {
+      ...createDefaultQuickPeekConfig(),
+      ...current.quickPeek,
     },
     sceneModes: {
       for_you: 'inherit',

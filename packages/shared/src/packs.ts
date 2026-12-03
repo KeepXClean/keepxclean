@@ -44,6 +44,7 @@ const FORBIDDEN_PACK_KEYS = new Set([
   'showInlineXRayPills',
   'postXRay',
   'uiClean',
+  'quickPeek',
   'feedCleaner',
   'topSignals',
   'aboutAccounts',

@@ -71,6 +71,7 @@ function getExpectedStorageKeys(action: Command): readonly string[] | null {
     case 'account.resolve':
     case 'tabs.list':
     case 'tabs.reloadX':
+    case 'tabs.openBackground':
     case 'options.open':
     case 'viewer.set':
     case 'verdict.submit':
@@ -154,6 +155,7 @@ function isActionReflectedInState(
       case 'account.resolve':
       case 'tabs.list':
       case 'tabs.reloadX':
+      case 'tabs.openBackground':
       case 'options.open':
       case 'viewer.set':
       case 'verdict.submit':
@@ -164,7 +166,8 @@ function isActionReflectedInState(
             k === 'rules' ||
             k === 'sceneModes' ||
             k === 'postXRay' ||
-            k === 'uiClean'
+            k === 'uiClean' ||
+            k === 'quickPeek'
           )
             continue;
           if (k === 'enabledCloudLangGroups') {
@@ -230,6 +233,23 @@ function isActionReflectedInState(
                 uk
               ] !== uv
             ) {
+              return false;
+            }
+          }
+        }
+        if (action.patch.quickPeek !== undefined) {
+          const curQp = state.config.quickPeek;
+          const effCur: Record<string, unknown> = {
+            enabled: curQp?.enabled ?? true,
+            replyLoadMode: curQp?.replyLoadMode ?? 'on_demand',
+            closeOnRightClick: curQp?.closeOnRightClick ?? true,
+            closeOnSpace: curQp?.closeOnSpace ?? false,
+            closeOnMidOrDblClick: curQp?.closeOnMidOrDblClick ?? false,
+            closeOnMouseLeave: curQp?.closeOnMouseLeave ?? false,
+            dismissedIntroTip: curQp?.dismissedIntroTip ?? false,
+          };
+          for (const [qk, qv] of Object.entries(action.patch.quickPeek)) {
+            if (qv !== undefined && effCur[qk] !== qv) {
               return false;
             }
           }

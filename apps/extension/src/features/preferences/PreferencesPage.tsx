@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cloud, Download, RefreshCw, Upload } from 'lucide-react';
 import {
+  createDefaultPostXRayConfig,
+  createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
   UI_LOCALE_OPTIONS,
   detectRuntimeLanguage,
@@ -9,6 +11,10 @@ import {
   resolveNativeXSyncMode,
   type FilterConfig,
   type NativeXSyncMode,
+  type PostXRayConfig,
+  type QuickPeekConfig,
+  type QuickPeekReplyLoadMode,
+  type UICleanConfig,
   type UILocaleSetting,
   type UIThemeSetting,
 } from '@keepxclean/shared';
@@ -17,7 +23,10 @@ import {
   formatDateTime,
   useI18n,
   usePostXRayUiI18n,
+  useQuickPeekUiI18n,
   useXRayUiI18n,
+  type PostXRayUiMessages,
+  type QuickPeekUiMessages,
 } from '../../i18n';
 import { authorizeService } from '../../services/client';
 import {
@@ -155,6 +164,91 @@ export function computeRecordDiff(
   return { added, changed, removed };
 }
 
+type NormalizedQuickPeekDiff = Omit<
+  Required<QuickPeekConfig>,
+  'dismissedIntroTip'
+>;
+
+function normalizeQuickPeekForDiff(
+  qp?: QuickPeekConfig
+): NormalizedQuickPeekDiff {
+  const def = createDefaultQuickPeekConfig();
+  const merged = { ...def, ...qp };
+  return {
+    enabled: Boolean(merged.enabled),
+    replyLoadMode: merged.replyLoadMode === 'on_demand' ? 'on_demand' : 'auto',
+    closeOnRightClick: merged.closeOnRightClick ?? true,
+    closeOnSpace: Boolean(merged.closeOnSpace),
+    closeOnMidOrDblClick: Boolean(merged.closeOnMidOrDblClick),
+    closeOnMouseLeave: Boolean(merged.closeOnMouseLeave),
+  };
+}
+
+function formatQuickPeekDiffSummary(
+  qp: NormalizedQuickPeekDiff,
+  qpr: QuickPeekUiMessages,
+  onLabel: string,
+  offLabel: string
+): string {
+  if (!qp.enabled) return offLabel;
+  const modeLabel =
+    qp.replyLoadMode === 'auto'
+      ? qpr.prefReplyModeAuto
+      : qpr.prefReplyModeOnDemand;
+  const activeCloseLabels = [
+    qp.closeOnRightClick ? qpr.closeSchemeRightClick : '',
+    qp.closeOnSpace ? qpr.closeSchemeSpace : '',
+    qp.closeOnMidOrDblClick ? qpr.closeSchemeMidOrDbl : '',
+    qp.closeOnMouseLeave ? qpr.closeSchemeMouseLeave : '',
+  ].filter(Boolean);
+  return activeCloseLabels.length
+    ? `${onLabel} · ${modeLabel} (${activeCloseLabels.join(' / ')})`
+    : `${onLabel} · ${modeLabel}`;
+}
+
+function normalizeUiCleanForDiff(ui?: UICleanConfig): UICleanConfig {
+  const merged = { ...createDefaultUICleanConfig(), ...ui };
+  return {
+    hideSidebarTrends: Boolean(merged.hideSidebarTrends),
+    hideSidebarWhoToFollow: Boolean(merged.hideSidebarWhoToFollow),
+    hideFloatingGrok: Boolean(merged.hideFloatingGrok),
+  };
+}
+
+function formatUiCleanDiffSummary(
+  ui: UICleanConfig,
+  offLabel: string
+): string {
+  const count = [
+    ui.hideSidebarTrends,
+    ui.hideSidebarWhoToFollow,
+    ui.hideFloatingGrok,
+  ].filter(Boolean).length;
+  return count === 0 ? offLabel : `${count} / 3`;
+}
+
+function normalizePostXRayForDiff(px?: PostXRayConfig): PostXRayConfig {
+  return { ...createDefaultPostXRayConfig(), ...px };
+}
+
+function formatPostXRayDiffSummary(
+  px: PostXRayConfig,
+  pxr: PostXRayUiMessages
+): string {
+  const modeLabel =
+    px.telemetryMode === 'off'
+      ? pxr.telemetryModeOff
+      : px.telemetryMode === 'signals_only'
+        ? pxr.telemetryModeSignalsOnly
+        : pxr.telemetryModeAlwaysMain;
+  const enabledExtras = [
+    px.enablePositiveSignals,
+    px.enableForensicSignals,
+    px.captureTopSignals,
+  ].filter(Boolean).length;
+  return `${modeLabel} (${enabledExtras}/3)`;
+}
+
 function ImportConfigDialog({
   config: candidate,
   onClose,
@@ -165,6 +259,8 @@ function ImportConfigDialog({
   const { data } = useApp();
   const { m } = useI18n();
   const xr = useXRayUiI18n();
+  const qpr = useQuickPeekUiI18n();
+  const pxr = usePostXRayUiI18n();
   const [base, setBase] = useState(data!.config),
     [pending, setPending] = useState(false),
     [error, setError] = useState('');
@@ -297,6 +393,59 @@ function ImportConfigDialog({
       ? String(base[key] ?? '') !== String(candidate[key] ?? '')
       : base[key] !== candidate[key]
   );
+  const baseQp = normalizeQuickPeekForDiff(base.quickPeek);
+  const nextQp = normalizeQuickPeekForDiff(candidate.quickPeek);
+  const baseUi = normalizeUiCleanForDiff(base.uiClean);
+  const nextUi = normalizeUiCleanForDiff(candidate.uiClean);
+  const basePx = normalizePostXRayForDiff(base.postXRay);
+  const nextPx = normalizePostXRayForDiff(candidate.postXRay);
+  const extraPrefRows: {
+    key: string;
+    label: string;
+    before: string;
+    after: string;
+  }[] = [
+    ...(digest(baseQp) !== digest(nextQp)
+      ? [
+          {
+            key: 'quickPeek',
+            label: qpr.prefSectionTitle,
+            before: formatQuickPeekDiffSummary(
+              baseQp,
+              qpr,
+              m.common.on,
+              m.common.off
+            ),
+            after: formatQuickPeekDiffSummary(
+              nextQp,
+              qpr,
+              m.common.on,
+              m.common.off
+            ),
+          },
+        ]
+      : []),
+    ...(digest(baseUi) !== digest(nextUi)
+      ? [
+          {
+            key: 'uiClean',
+            label: pxr.uiCleanSectionTitle,
+            before: formatUiCleanDiffSummary(baseUi, m.common.off),
+            after: formatUiCleanDiffSummary(nextUi, m.common.off),
+          },
+        ]
+      : []),
+    ...(digest(basePx) !== digest(nextPx)
+      ? [
+          {
+            key: 'postXRay',
+            label: pxr.postXRaySectionTitle,
+            before: formatPostXRayDiffSummary(basePx, pxr),
+            after: formatPostXRayDiffSummary(nextPx, pxr),
+          },
+        ]
+      : []),
+  ];
   const ruleChanges = Object.keys(base.rules).filter(
     (key) =>
       digest(base.rules[key as keyof typeof base.rules]) !==
@@ -371,7 +520,19 @@ function ImportConfigDialog({
               </span>
             </div>
           ))}
-          {!changedPreferences.length && (
+          {extraPrefRows.map((item) => (
+            <div
+              className="setting"
+              key={item.key}
+              data-kxc-import-pref={item.key}
+            >
+              <span>{item.label}</span>
+              <span className="small break">
+                {item.before} → <strong>{item.after}</strong>
+              </span>
+            </div>
+          ))}
+          {!changedPreferences.length && !extraPrefRows.length && (
             <p className="small muted">
               {m.preferences.importDialog.noPrefChanges}
             </p>
@@ -416,11 +577,14 @@ function CloudSyncConflictModal({
 }) {
   const { m, locale } = useI18n();
   const xr = useXRayUiI18n();
+  const qpr = useQuickPeekUiI18n();
   const [busyStrategy, setBusyStrategy] = useState<CloudSyncStrategy | null>(
     null
   );
   const [error, setError] = useState('');
   const cm = m.preferences.cloudSync.conflictModal;
+  const localQp = normalizeQuickPeekForDiff(localConfig.quickPeek);
+  const remoteQp = normalizeQuickPeekForDiff(remote.quickPeek);
 
   const presetName = (preset: FilterConfig['preset']) =>
     preset === 'light'
@@ -530,6 +694,29 @@ function CloudSyncConflictModal({
               <td>{Object.keys(localConfig.accountNotes ?? {}).length}</td>
               <td>{Object.keys(remote.accountNotes ?? {}).length}</td>
             </tr>
+            {(localQp.enabled ||
+              remoteQp.enabled ||
+              digest(localQp) !== digest(remoteQp)) && (
+              <tr>
+                <td>{qpr.quickToggleTitle}</td>
+                <td>
+                  {formatQuickPeekDiffSummary(
+                    localQp,
+                    qpr,
+                    m.common.on,
+                    m.common.off
+                  )}
+                </td>
+                <td>
+                  {formatQuickPeekDiffSummary(
+                    remoteQp,
+                    qpr,
+                    m.common.on,
+                    m.common.off
+                  )}
+                </td>
+              </tr>
+            )}
             <tr>
               <td>{cm.rowRuleDiffs}</td>
               <td colSpan={2}>{diffRuleGroups}</td>
@@ -810,10 +997,15 @@ export function PreferencesPage() {
   const { m } = useI18n();
   const xr = useXRayUiI18n();
   const pxr = usePostXRayUiI18n();
+  const qpr = useQuickPeekUiI18n();
   const { config, cloudSync = defaultCloudSyncMeta() } = data!;
   const uiClean = {
     ...createDefaultUICleanConfig(),
     ...(config.uiClean ?? {}),
+  };
+  const quickPeek = {
+    ...createDefaultQuickPeekConfig(),
+    ...(config.quickPeek ?? {}),
   };
   const input = useRef<HTMLInputElement>(null);
   const [service, setService] = useState(config.customApiBaseUrl || ''),
@@ -909,6 +1101,100 @@ export function PreferencesPage() {
             }
           />
         </Setting>
+      </Panel>
+      <Panel
+        data-kxc-quick-peek-panel="true"
+        title={qpr.prefSectionTitle}
+        description={qpr.prefSectionDesc}
+      >
+        <Setting
+          title={qpr.prefEnableTitle}
+          description={qpr.prefEnableDesc}
+        >
+          <Switch
+            label={qpr.prefEnableTitle}
+            checked={quickPeek.enabled}
+            onChange={(enabled) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, enabled } },
+              })
+            }
+          />
+        </Setting>
+        <Setting title={qpr.prefReplyModeLabel}>
+          <Segmented<QuickPeekReplyLoadMode>
+            label={qpr.prefReplyModeLabel}
+            value={quickPeek.replyLoadMode}
+            options={[
+              { value: 'on_demand', label: qpr.prefReplyModeOnDemand },
+              { value: 'auto', label: qpr.prefReplyModeAuto },
+            ]}
+            onChange={(replyLoadMode) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, replyLoadMode } },
+              })
+            }
+          />
+        </Setting>
+        <div className="stack-sm" style={{ paddingTop: 4 }}>
+          <div>
+            <h4>{qpr.prefCloseSchemesTitle}</h4>
+            <p className="small muted">{qpr.prefCloseSchemesDesc}</p>
+          </div>
+          <div
+            className="row wrap"
+            style={{ gap: 8 }}
+            data-kxc-qp-close-schemes="true"
+          >
+            {(
+              [
+                {
+                  key: 'closeOnRightClick' as const,
+                  label: qpr.closeSchemeRightClick,
+                  active: quickPeek.closeOnRightClick ?? true,
+                },
+                {
+                  key: 'closeOnSpace' as const,
+                  label: qpr.closeSchemeSpace,
+                  active: Boolean(quickPeek.closeOnSpace),
+                },
+                {
+                  key: 'closeOnMidOrDblClick' as const,
+                  label: qpr.closeSchemeMidOrDbl,
+                  active: Boolean(quickPeek.closeOnMidOrDblClick),
+                },
+                {
+                  key: 'closeOnMouseLeave' as const,
+                  label: qpr.closeSchemeMouseLeave,
+                  active: Boolean(quickPeek.closeOnMouseLeave),
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className="lang-chip"
+                data-kxc-qp-close-chip={opt.key}
+                aria-pressed={opt.active}
+                onClick={() =>
+                  perform({
+                    type: 'config.patch',
+                    patch: {
+                      quickPeek: {
+                        ...quickPeek,
+                        [opt.key]: !opt.active,
+                      },
+                    },
+                  })
+                }
+              >
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </Panel>
       <Panel
         data-kxc-ui-clean-panel="true"

@@ -293,4 +293,204 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
     expect(res.headers.get('content-type')).toBe('application/json');
     expect(entryIds(await res.json())).toEqual(['tweet-1001', 'promoted-tweet-1002']);
   });
+
+  it('FETCH_TWEET_DETAIL resolves via X router preload context while ignoring intermediate TweetResultByRestId', async () => {
+    document.cookie = 'twid=u%3D777001';
+    document.cookie = 'ct0=test_csrf_token_123';
+    const focalId = '2128136924430991456';
+    const replyId = '2128139999999999999';
+
+    const detailBody = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              type: 'TimelineAddEntries',
+              entries: [
+                makeTweetEntry(`tweet-${focalId}`, focalId, '439862', 'Root post'),
+                makeTweetEntry(`tweet-${replyId}`, replyId, '888111', 'Thoughtful reply in Quick Peek'),
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    window.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/TweetResultByRestId')) {
+        return new Response(
+          JSON.stringify({ data: { tweet_result_by_rest_id: { rest_id: focalId } } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/TweetDetail')) {
+        return new Response(JSON.stringify(detailBody), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof window.fetch;
+
+    main();
+
+    const preloadedPaths: string[] = [];
+    const appRoot = document.createElement('div');
+    appRoot.id = 'root';
+    Object.defineProperty(appRoot, '__reactFiber$kxc_test', {
+      configurable: true,
+      enumerable: true,
+      value: {
+        memoizedProps: {
+          value: {
+            preloadOnPress: (p: string) => {
+              preloadedPaths.push(`press:${p}`);
+              void window.fetch(
+                `https://api.x.com/graphql/BK_LnVmpsT-KpZf-qBqjAA/TweetResultByRestId?variables=${encodeURIComponent(JSON.stringify({ restId: focalId }))}`
+              );
+            },
+            preload: (p: string) => {
+              preloadedPaths.push(`preload:${p}`);
+              setTimeout(() => {
+                void window.fetch(
+                  `https://api.x.com/graphql/rA-8SZt4BD-nkmdTlfaFZQ/TweetDetail?variables=${encodeURIComponent(JSON.stringify({ focalTweetId: focalId }))}`
+                );
+              }, 10);
+            },
+          },
+        },
+      },
+    });
+    document.body.appendChild(appRoot);
+
+    const resultPromise = new Promise<Record<string, any>>((resolve) => {
+      const handler = (ev: Event) => {
+        const detail = (ev as CustomEvent).detail;
+        if (detail?.requestId === 'req-preload-1') {
+          window.removeEventListener('KXC_MAIN_RESULT', handler);
+          resolve(detail);
+        }
+      };
+      window.addEventListener('KXC_MAIN_RESULT', handler);
+    });
+
+    window.dispatchEvent(
+      new CustomEvent('KXC_MAIN_COMMAND', {
+        detail: {
+          command: 'FETCH_TWEET_DETAIL',
+          requestId: 'req-preload-1',
+          focalTweetId: focalId,
+          loadMode: 'manual',
+          screenName: 'OpenAI',
+        },
+      })
+    );
+
+    const res = await resultPromise;
+    expect(res.ok).toBe(true);
+    expect(preloadedPaths).toEqual([
+      `press:/OpenAI/status/${focalId}`,
+      `preload:/OpenAI/status/${focalId}`,
+    ]);
+    expect(res.quickPeekThread.focalTweetId).toBe(focalId);
+    expect(
+      res.quickPeekThread.cleanReplies.map((r: { tweetId: string }) => r.tweetId)
+    ).toEqual([replyId]);
+
+    appRoot.remove();
+  });
+
+  it('FETCH_TWEET_DETAIL resolves lazy x-web Vite TweetDetail chunk via __vite__mapDeps when router fiber is absent', async () => {
+    document.cookie = 'twid=u%3D777002';
+    document.cookie = 'ct0=test_csrf_token_456';
+    const focalId = '2129000000000000001';
+    const replyId = '2129000000000000099';
+
+    const scriptEl = document.createElement('script');
+    scriptEl.setAttribute(
+      'src',
+      'https://abs.twimg.com/x-web/x-web/assets/BrzBXrLi.js'
+    );
+    document.head.appendChild(scriptEl);
+
+    const routerJs = `
+      const m = () => {}; m.f=["assets/other.js","assets/D_bpDTvZ.js"];
+      function preloadConversation(){ return E(()=>import("./D_bpDTvZ.js"),__vite__mapDeps([1])); }
+    `;
+    const convChunkJs =
+      'var op={params:{id:`rA-8SZt4BD-nkmdTlfaFZQ`,metadata:{},name:`TweetDetail`,operationKind:`query`,text:null,providedVariables:{__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider:ge}}};';
+
+    const detailBody = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              type: 'TimelineAddEntries',
+              entries: [
+                makeTweetEntry(`tweet-${focalId}`, focalId, '439862', 'Lazy root'),
+                makeTweetEntry(`tweet-${replyId}`, replyId, '888222', 'Reply via x-web fallback'),
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const fetchedUrls: string[] = [];
+    window.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      if (url.endsWith('/assets/BrzBXrLi.js')) {
+        return new Response(routerJs, { status: 200 });
+      }
+      if (url.endsWith('/assets/D_bpDTvZ.js')) {
+        return new Response(convChunkJs, { status: 200 });
+      }
+      if (url.startsWith('https://api.x.com/graphql/rA-8SZt4BD-nkmdTlfaFZQ/TweetDetail')) {
+        return new Response(JSON.stringify(detailBody), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof window.fetch;
+
+    main();
+
+    const resultPromise = new Promise<Record<string, any>>((resolve) => {
+      const handler = (ev: Event) => {
+        const detail = (ev as CustomEvent).detail;
+        if (detail?.requestId === 'req-xweb-lazy-1') {
+          window.removeEventListener('KXC_MAIN_RESULT', handler);
+          resolve(detail);
+        }
+      };
+      window.addEventListener('KXC_MAIN_RESULT', handler);
+    });
+
+    window.dispatchEvent(
+      new CustomEvent('KXC_MAIN_COMMAND', {
+        detail: {
+          command: 'FETCH_TWEET_DETAIL',
+          requestId: 'req-xweb-lazy-1',
+          focalTweetId: focalId,
+          loadMode: 'manual',
+        },
+      })
+    );
+
+    const res = await resultPromise;
+    expect(res.ok).toBe(true);
+    expect(
+      fetchedUrls.some((u) =>
+        u.startsWith('https://api.x.com/graphql/rA-8SZt4BD-nkmdTlfaFZQ/TweetDetail')
+      )
+    ).toBe(true);
+    expect(
+      res.quickPeekThread.cleanReplies.map((r: { tweetId: string }) => r.tweetId)
+    ).toEqual([replyId]);
+
+    scriptEl.remove();
+  });
 });

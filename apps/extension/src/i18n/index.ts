@@ -5,9 +5,11 @@ import {
   getActiveLocaleSetting,
   getI18n,
   getPostXRayUiMessages,
+  getQuickPeekUiMessages,
   getXRayUiMessages,
   type I18nContext,
   type PostXRayUiMessages,
+  type QuickPeekUiMessages,
   type XRayUiMessages,
 } from './core';
 
@@ -30,6 +32,12 @@ export function usePostXRayUiI18n(): PostXRayUiMessages {
   const app = useApp();
   const setting = app.data?.config.locale ?? getActiveLocaleSetting();
   return useMemo(() => getPostXRayUiMessages(setting), [setting]);
+}
+
+export function useQuickPeekUiI18n(): QuickPeekUiMessages {
+  const app = useApp();
+  const setting = app.data?.config.locale ?? getActiveLocaleSetting();
+  return useMemo(() => getQuickPeekUiMessages(setting), [setting]);
 }
 
 export function useDocumentLocale(title: string, locale: SupportedLocale) {

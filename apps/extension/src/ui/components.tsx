@@ -537,12 +537,20 @@ export function Modal({
         ? ((dialog.getRootNode() as ShadowRoot)
             .activeElement as HTMLElement | null)
         : (document.activeElement as HTMLElement | null);
-    dialog.showModal();
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
     const close = () => closeRef.current();
     dialog.addEventListener('close', close);
     return () => {
       dialog.removeEventListener('close', close);
-      dialog.close();
+      if (typeof dialog.close === 'function') {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
       focused?.focus();
     };
   }, []);

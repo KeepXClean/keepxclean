@@ -249,6 +249,9 @@ export function OperationToasts() {
       role="region"
       aria-label={m.operations.toastRegionAria}
       aria-live="polite"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
     >
       {candidates.slice(0, 3).map((op) => (
         <OperationCard

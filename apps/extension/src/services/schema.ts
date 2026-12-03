@@ -2,6 +2,7 @@ import {
   applyPresetToConfig,
   createDefaultConfig,
   createDefaultPostXRayConfig,
+  createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   isCloudKeywordLangGroup,
@@ -33,6 +34,8 @@ import {
   type ObjectiveBlockReasonTag,
   type PostSignalSensitivity,
   type PostXRayConfig,
+  type QuickPeekConfig,
+  type QuickPeekReplyLoadMode,
   type SceneModeKey,
   type SceneModeOverride,
   type TelemetryStripMode,
@@ -1030,6 +1033,76 @@ export function validateConfigWithErrors(
       }
     }
     out.uiClean = mergedUc;
+  }
+  if (x.quickPeek !== undefined) {
+    const rawQp = recordWithErrors(x.quickPeek, 'quickPeek', e);
+    const mergedQp: QuickPeekConfig = createDefaultQuickPeekConfig();
+    for (const k of Object.keys(rawQp)) {
+      assert(
+        [
+          'enabled',
+          'replyLoadMode',
+          'closeOnRightClick',
+          'closeOnSpace',
+          'closeOnMidOrDblClick',
+          'closeOnMouseLeave',
+          'dismissedIntroTip',
+        ].includes(k),
+        e.expectObject('quickPeek')
+      );
+    }
+    if (rawQp.enabled !== undefined) {
+      mergedQp.enabled = boolWithErrors(rawQp.enabled, 'quickPeek.enabled', e);
+    }
+    if (rawQp.replyLoadMode !== undefined) {
+      assert(
+        typeof rawQp.replyLoadMode === 'string' &&
+          ['on_demand', 'auto'].includes(rawQp.replyLoadMode),
+        e.invalidString('quickPeek.replyLoadMode')
+      );
+      mergedQp.replyLoadMode = rawQp.replyLoadMode as QuickPeekReplyLoadMode;
+    }
+    if (rawQp.closeOnRightClick !== undefined) {
+      const val = boolWithErrors(
+        rawQp.closeOnRightClick,
+        'quickPeek.closeOnRightClick',
+        e
+      );
+      if (val === false) mergedQp.closeOnRightClick = false;
+    }
+    if (rawQp.closeOnSpace !== undefined) {
+      const val = boolWithErrors(
+        rawQp.closeOnSpace,
+        'quickPeek.closeOnSpace',
+        e
+      );
+      if (val === true) mergedQp.closeOnSpace = true;
+    }
+    if (rawQp.closeOnMidOrDblClick !== undefined) {
+      const val = boolWithErrors(
+        rawQp.closeOnMidOrDblClick,
+        'quickPeek.closeOnMidOrDblClick',
+        e
+      );
+      if (val === true) mergedQp.closeOnMidOrDblClick = true;
+    }
+    if (rawQp.closeOnMouseLeave !== undefined) {
+      const val = boolWithErrors(
+        rawQp.closeOnMouseLeave,
+        'quickPeek.closeOnMouseLeave',
+        e
+      );
+      if (val === true) mergedQp.closeOnMouseLeave = true;
+    }
+    if (rawQp.dismissedIntroTip !== undefined) {
+      const val = boolWithErrors(
+        rawQp.dismissedIntroTip,
+        'quickPeek.dismissedIntroTip',
+        e
+      );
+      if (val === true) mergedQp.dismissedIntroTip = true;
+    }
+    out.quickPeek = mergedQp;
   }
   const rules = recordWithErrors(x.rules, 'rules', e);
   for (const key of Object.keys(

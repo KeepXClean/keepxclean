@@ -9,6 +9,7 @@ import {
   createDefaultCrowdSnapshot,
   deriveAccountAgeDaysFromRestId,
   extractAboutAccountFromGraphql,
+  extractQuickPeekThreadFromGraphql,
   getBridgeMessages,
   MAX_PROTECTED_ANCHORS,
   maybeUpsertProtectedAnchor,
@@ -42,7 +43,31 @@ export default defineContentScript({
     const healthTracker = new ParseHealthTracker({ emitOnFirstHealthy: true });
     let capturedBearerToken = DEFAULT_X_BEARER;
     let capturedAboutAccountQueryId = '';
+    let capturedTweetDetailQueryId = '';
+    let capturedIsRelayXWeb = false;
+    let capturedTweetDetailFeatures: Record<string, boolean> | null = null;
+    let capturedTweetDetailFieldToggles: Record<string, boolean> | null = null;
+    const capturedLiveFeatures: Record<string, boolean> = {};
+    const capturedRelayProvidedVars: Record<string, boolean> = {};
+    const extraNullSafeFeatures: Record<string, boolean> = {};
+    let bundleTweetDetailSwitches: string[] = [];
+    let bundleRelayProvidedVarNames: string[] = [];
     let lastBundleScanAt = 0;
+    let lastTweetDetailBundleScanAt = 0;
+    const TWEET_DETAIL_CACHE_TTL_MS = 10 * 60_000;
+    const MAX_TWEET_DETAIL_CACHE = 50;
+    const MAX_AUTO_DETAIL_PER_MIN = 10;
+    const MAX_TOTAL_DETAIL_PER_MIN = 24;
+    const tweetDetailCache = new Map<
+      string,
+      { rawBody: unknown; fetchedAt: number }
+    >();
+    const pendingPreloadWaiters = new Map<
+      string,
+      Array<(res: { body: unknown | null; httpStatus?: number }) => void>
+    >();
+    const autoDetailTimestamps: number[] = [];
+    const totalDetailTimestamps: number[] = [];
     const knownAuthorsByHandle = new Map<
       string,
       { uid: string; screenName: string; name?: string; avatarUrl?: string }
@@ -445,17 +470,191 @@ export default defineContentScript({
       scanSsrRelayScripts();
     }
 
+    function captureGraphqlRequestHints(url: string): void {
+      try {
+        if (!url.includes('/graphql/')) return;
+        const fullUrl = url.startsWith('http')
+          ? new URL(url)
+          : new URL(url, window.location.origin);
+        if (/^api\.(?:x|twitter)\.com$/i.test(fullUrl.hostname)) {
+          capturedIsRelayXWeb = true;
+        }
+        const rawVars = fullUrl.searchParams.get('variables');
+        if (rawVars && rawVars.length <= 16_384) {
+          const parsedVars = JSON.parse(rawVars);
+          if (
+            parsedVars &&
+            typeof parsedVars === 'object' &&
+            !Array.isArray(parsedVars)
+          ) {
+            for (const [vk, vv] of Object.entries(parsedVars)) {
+              if (
+                vk.startsWith('__relay_internal__pv__') &&
+                typeof vv === 'boolean'
+              ) {
+                capturedRelayProvidedVars[vk] = vv;
+                capturedIsRelayXWeb = true;
+              }
+            }
+          }
+        }
+        const rawFeatures = fullUrl.searchParams.get('features');
+        if (rawFeatures && rawFeatures.length <= 16_384) {
+          const parsedFeat = JSON.parse(rawFeatures);
+          if (
+            parsedFeat &&
+            typeof parsedFeat === 'object' &&
+            !Array.isArray(parsedFeat)
+          ) {
+            for (const [fk, fv] of Object.entries(parsedFeat)) {
+              if (
+                typeof fv === 'boolean' &&
+                fk !== '__proto__' &&
+                fk !== 'constructor' &&
+                fk !== 'prototype'
+              ) {
+                capturedLiveFeatures[fk] = fv;
+              }
+            }
+          }
+        }
+        const tdMatch = fullUrl.pathname.match(
+          /\/graphql\/([a-zA-Z0-9_-]{10,64})\/TweetDetail\b/i
+        );
+        if (tdMatch?.[1]) {
+          capturedTweetDetailQueryId = tdMatch[1];
+          if (rawFeatures && rawFeatures.length <= 16_384) {
+            const parsedTdFeat = JSON.parse(rawFeatures);
+            if (
+              parsedTdFeat &&
+              typeof parsedTdFeat === 'object' &&
+              !Array.isArray(parsedTdFeat)
+            ) {
+              const cleanFeat: Record<string, boolean> = {};
+              for (const [fk, fv] of Object.entries(parsedTdFeat)) {
+                if (typeof fv === 'boolean') cleanFeat[fk] = fv;
+              }
+              capturedTweetDetailFeatures = cleanFeat;
+            }
+          }
+          const rawToggles = fullUrl.searchParams.get('fieldToggles');
+          if (rawToggles && rawToggles.length <= 4096) {
+            const parsedTog = JSON.parse(rawToggles);
+            if (
+              parsedTog &&
+              typeof parsedTog === 'object' &&
+              !Array.isArray(parsedTog)
+            ) {
+              const cleanTog: Record<string, boolean> = {};
+              for (const [tk, tv] of Object.entries(parsedTog)) {
+                if (typeof tv === 'boolean') cleanTog[tk] = tv;
+              }
+              capturedTweetDetailFieldToggles = cleanTog;
+            }
+          }
+        }
+      } catch {
+        // Ignore URL hint parse errors
+      }
+    }
+
+    function cacheTweetDetailPayload(focalId: string, body: unknown): void {
+      if (!/^\d{1,30}$/.test(focalId) || !body || typeof body !== 'object') {
+        return;
+      }
+      let safeCopy: unknown = body;
+      try {
+        safeCopy = structuredClone(body);
+      } catch {
+        // Fallback to raw reference if non-cloneable
+      }
+      if (tweetDetailCache.has(focalId)) {
+        tweetDetailCache.delete(focalId);
+      }
+      tweetDetailCache.set(focalId, {
+        rawBody: safeCopy,
+        fetchedAt: Date.now(),
+      });
+      while (tweetDetailCache.size > MAX_TWEET_DETAIL_CACHE) {
+        const oldest = tweetDetailCache.keys().next().value;
+        if (oldest === undefined) break;
+        tweetDetailCache.delete(oldest);
+      }
+      const waiters = pendingPreloadWaiters.get(focalId);
+      if (waiters?.length) {
+        pendingPreloadWaiters.delete(focalId);
+        for (const fn of waiters) {
+          try {
+            fn({ body: safeCopy, httpStatus: 200 });
+          } catch {
+            // Ignore waiter callback errors
+          }
+        }
+      }
+    }
+
+    function notifyPreloadWaitersFailure(
+      focalId: string,
+      httpStatus?: number
+    ): void {
+      const waiters = pendingPreloadWaiters.get(focalId);
+      if (!waiters?.length) return;
+      pendingPreloadWaiters.delete(focalId);
+      for (const fn of waiters) {
+        try {
+          fn({ body: null, httpStatus });
+        } catch {
+          // Ignore waiter callback errors
+        }
+      }
+    }
+
+    function extractFocalIdFromTweetDetailUrl(url: string): string | undefined {
+      if (!/\/graphql\/[a-zA-Z0-9_-]{10,64}\/TweetDetail\b/i.test(url)) {
+        return undefined;
+      }
+      const decodedUrl = url
+        .replace(/%22/gi, '"')
+        .replace(/%3a/gi, ':')
+        .replace(/%20/g, ' ');
+      return (
+        decodedUrl.match(
+          /(?:focalTweetId|focal_tweet_id)"[\s+]*:[\s+]*"(\d+)/i
+        )?.[1] ?? undefined
+      );
+    }
+
     function transformGraphqlJsonText(
       rawText: string,
       url: string,
       httpStatus?: number
     ): string {
+      const passiveTdFocal = extractFocalIdFromTweetDetailUrl(url);
+      if (
+        passiveTdFocal &&
+        httpStatus !== undefined &&
+        (httpStatus < 200 || httpStatus >= 300)
+      ) {
+        notifyPreloadWaitersFailure(passiveTdFocal, httpStatus);
+      }
       if (!rawText) return rawText;
       try {
         syncViewerFromCookie();
+        captureGraphqlRequestHints(url);
         const parsed = JSON.parse(rawText);
         if (url.includes('/Viewer') || parsed?.data?.viewer) {
           inspectViewerPayload(parsed);
+        }
+
+        if (
+          passiveTdFocal &&
+          (httpStatus === undefined || (httpStatus >= 200 && httpStatus < 300))
+        ) {
+          const hadPreloadWaiter = pendingPreloadWaiters.has(passiveTdFocal);
+          cacheTweetDetailPayload(passiveTdFocal, parsed);
+          if (hadPreloadWaiter) {
+            return rawText;
+          }
         }
 
         const aboutMatch = url.match(
@@ -785,6 +984,24 @@ export default defineContentScript({
             ? input.toString()
             : input.url;
 
+      try {
+        const rawHdrs =
+          init?.headers ??
+          (typeof Request !== 'undefined' && input instanceof Request
+            ? input.headers
+            : undefined);
+        if (rawHdrs) {
+          const h = new Headers(rawHdrs);
+          const auth = h.get('authorization');
+          if (auth && auth.startsWith('Bearer ')) {
+            capturedBearerToken = auth;
+          }
+        }
+        captureGraphqlRequestHints(url);
+      } catch {
+        // Ignore header inspection errors
+      }
+
       const response = await origFetch.call(window, input, init);
       if (!isTargetGraphqlUrl(url)) {
         return response;
@@ -821,6 +1038,43 @@ export default defineContentScript({
       }
     };
 
+    function collectAllTwimgScriptUrls(): string[] {
+      const urls = new Set<string>();
+      const accept = (raw: string) => {
+        if (!raw) return;
+        try {
+          const full = raw.startsWith('http')
+            ? raw
+            : new URL(raw, window.location.origin).toString();
+          if (
+            /^https:\/\/abs\.twimg\.com\/(?:responsive-web|x-web)\/.*\.js(?:\?|$)/i.test(
+              full
+            )
+          ) {
+            urls.add(full);
+          }
+        } catch {
+          // Ignore malformed script URLs
+        }
+      };
+      for (const s of Array.from(document.querySelectorAll('script[src]'))) {
+        accept(s.getAttribute('src') ?? '');
+      }
+      for (const l of Array.from(
+        document.querySelectorAll('link[rel="modulepreload"], link[as="script"]')
+      )) {
+        accept(l.getAttribute('href') ?? '');
+      }
+      try {
+        for (const pe of performance.getEntriesByType('resource')) {
+          if (typeof pe?.name === 'string') accept(pe.name);
+        }
+      } catch {
+        // Ignore performance API errors
+      }
+      return [...urls];
+    }
+
     async function resolveAboutAccountQueryId(
       signal: AbortSignal
     ): Promise<string> {
@@ -829,16 +1083,17 @@ export default defineContentScript({
       if (now - lastBundleScanAt < 15_000) return '';
       lastBundleScanAt = now;
       try {
-        const scriptSrcs = Array.from(document.querySelectorAll('script[src]'))
-          .map((s) => s.getAttribute('src') ?? '')
-          .filter(
-            (src) =>
-              /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web/i.test(
-                src
-              ) &&
-              /(?:api\.|main\.|AboutAccount|endpoints|shared)/i.test(src)
-          )
-          .slice(0, 8);
+        const scriptSrcs = collectAllTwimgScriptUrls()
+          .sort((a, b) => {
+            const score = (u: string) =>
+              /AboutAccount|api\.|endpoints/i.test(u)
+                ? 0
+                : /main\.|BrzBXrLi|entry-client/i.test(u)
+                  ? 1
+                  : 2;
+            return score(a) - score(b);
+          })
+          .slice(0, 18);
         for (const src of scriptSrcs) {
           const resp = await origFetch.call(window, src, {
             method: 'GET',
@@ -850,10 +1105,13 @@ export default defineContentScript({
           const jsText = await resp.text();
           const m =
             jsText.match(
-              /queryId\s*:\s*"([a-zA-Z0-9_-]{10,64})"\s*,\s*operationName\s*:\s*"AboutAccountQuery"/
+              /queryId\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*operationName\s*:\s*["'`]AboutAccountQuery["'`]/
             ) ??
             jsText.match(
-              /operationName\s*:\s*"AboutAccountQuery"[^}]{0,120}?queryId\s*:\s*"([a-zA-Z0-9_-]{10,64})"/
+              /operationName\s*:\s*["'`]AboutAccountQuery["'`][^}]{0,120}?queryId\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]/
+            ) ??
+            jsText.match(
+              /params\s*:\s*\{id\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*metadata\s*:\s*\{[^}]*\}\s*,\s*name\s*:\s*["'`]AboutAccountQuery["'`]/
             );
           if (m?.[1]) {
             capturedAboutAccountQueryId = m[1];
@@ -866,8 +1124,495 @@ export default defineContentScript({
       return '';
     }
 
+    const DEFAULT_TWEET_DETAIL_FEATURES: Record<string, boolean> = {
+      rweb_tipjar_consumption_enabled: false,
+      responsive_web_graphql_exclude_directive_enabled: true,
+      verified_phone_label_enabled: false,
+      creator_subscriptions_tweet_preview_api_enabled: true,
+      responsive_web_graphql_timeline_navigation_enabled: true,
+      responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
+      communities_web_enable_tweet_community_results_fetch: true,
+      c9s_tweet_anatomy_moderator_badge_enabled: true,
+      articles_preview_enabled: true,
+      responsive_web_edit_tweet_api_enabled: true,
+      graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+      view_counts_everywhere_api_enabled: true,
+      longform_notetweets_consumption_enabled: true,
+      responsive_web_twitter_article_tweet_consumption_enabled: true,
+      tweet_awards_web_tipping_enabled: false,
+      creator_subscriptions_quote_tweet_preview_enabled: false,
+      freedom_of_speech_not_reach_fetch_enabled: true,
+      standardized_nudges_misinfo: true,
+      tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled:
+        true,
+      rweb_video_timestamps_enabled: true,
+      longform_notetweets_rich_text_read_enabled: true,
+      longform_notetweets_inline_media_enabled: true,
+      responsive_web_enhance_cards_enabled: false,
+      profile_label_improvements_pcf_label_in_post_enabled: true,
+      rweb_lists_timeline_redesign_enabled: true,
+      premium_content_api_read_enabled: false,
+    };
+
+    const DEFAULT_RELAY_PROVIDED_VARS: Record<string, boolean> = {
+      __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider:
+        true,
+      __relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider:
+        false,
+      __relay_internal__pv__replydownvoteenabledrelayprovider: false,
+      __relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider:
+        true,
+      __relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider:
+        false,
+      __relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider:
+        false,
+      __relay_internal__pv__liveeventpostcontextenabledrelayprovider: false,
+      __relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider:
+        false,
+      __relay_internal__pv__timelineuserbioautotranslationrelayprovider: false,
+    };
+
+    function parseTweetDetailFromJsSource(jsText: string): string {
+      const wpMatch =
+        jsText.match(
+          /queryId\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*operationName\s*:\s*["'`]TweetDetail["'`]([\s\S]{0,1800}?)\}/
+        ) ??
+        jsText.match(
+          /operationName\s*:\s*["'`]TweetDetail["'`][^}]{0,120}?queryId\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]([\s\S]{0,1800}?)\}/
+        );
+      if (wpMatch?.[1]) {
+        capturedTweetDetailQueryId = wpMatch[1];
+        const switchBlock = wpMatch[2]?.match(
+          /featureSwitches\s*:\s*\[([^\]]{0,5000})\]/
+        )?.[1];
+        if (switchBlock) {
+          const switches: string[] = [];
+          const re = /["'`]([a-zA-Z0-9_]{3,120})["'`]/g;
+          let sm: RegExpExecArray | null;
+          while ((sm = re.exec(switchBlock)) !== null) {
+            if (sm[1]) switches.push(sm[1]);
+          }
+          if (switches.length > 0) bundleTweetDetailSwitches = switches;
+        }
+        return wpMatch[1];
+      }
+
+      const relayMatch = jsText.match(
+        /params\s*:\s*\{id\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*metadata\s*:\s*\{[^}]*\}\s*,\s*name\s*:\s*["'`]TweetDetail["'`][\s\S]{0,1600}?\}/
+      );
+      if (relayMatch?.[1]) {
+        capturedTweetDetailQueryId = relayMatch[1];
+        capturedIsRelayXWeb = true;
+        const pvNames: string[] = [];
+        const pvRe = /(__relay_internal__pv__[a-zA-Z0-9_]+)/g;
+        let pm: RegExpExecArray | null;
+        while ((pm = pvRe.exec(relayMatch[0])) !== null) {
+          if (pm[1] && !pvNames.includes(pm[1])) pvNames.push(pm[1]);
+        }
+        if (pvNames.length > 0) bundleRelayProvidedVarNames = pvNames;
+        return relayMatch[1];
+      }
+
+      return '';
+    }
+
+    interface WebpackRuntimeLike {
+      p?: string;
+      u?: (chunkId: string | number) => string;
+      c?: Record<string, { exports?: unknown }>;
+    }
+
+    let cachedWebpackReq: WebpackRuntimeLike | null = null;
+
+    function getResponsiveWebRuntime(): WebpackRuntimeLike | null {
+      if (cachedWebpackReq) return cachedWebpackReq;
+      try {
+        const wpArr = (
+          window as unknown as {
+            webpackChunk_twitter_responsive_web?: unknown[];
+          }
+        ).webpackChunk_twitter_responsive_web;
+        if (!Array.isArray(wpArr)) return null;
+        wpArr.push([
+          [`kxc_probe_${Date.now()}`],
+          {},
+          (req: WebpackRuntimeLike) => {
+            cachedWebpackReq = req;
+          },
+        ]);
+        return cachedWebpackReq;
+      } catch {
+        return null;
+      }
+    }
+
+    function tryPreloadViaXRouter(
+      focalId: string,
+      handleHint?: string
+    ): Promise<{ body: unknown | null; httpStatus?: number }> {
+      return new Promise((resolve) => {
+        try {
+          const rootCandidates = [
+            document.getElementById('root'),
+            document.getElementById('react-root'),
+            ...Array.from(document.body?.children ?? []),
+          ].filter((el): el is HTMLElement => Boolean(el));
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          let startNode: any = null;
+          for (const el of rootCandidates) {
+            const fk = Object.keys(el).find(
+              (k) =>
+                k.startsWith('__reactContainer') || k.startsWith('__reactFiber')
+            );
+            if (fk) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const cand = (el as any)[fk];
+              if (cand && typeof cand === 'object') {
+                startNode = cand;
+                break;
+              }
+            }
+          }
+          if (!startNode) {
+            resolve({ body: null });
+            return;
+          }
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const queue: any[] = [startNode];
+          const visited = new Set<object>();
+          let navCtx: {
+            preload?: (url: string) => unknown;
+            preloadOnPress?: (url: string) => unknown;
+          } | null = null;
+
+          while (queue.length > 0 && visited.size < 900) {
+            const node = queue.shift();
+            if (!node || typeof node !== 'object' || visited.has(node)) {
+              continue;
+            }
+            visited.add(node);
+            const val = node.memoizedProps?.value;
+            if (
+              val &&
+              typeof val === 'object' &&
+              typeof val.preloadOnPress === 'function' &&
+              typeof val.preload === 'function'
+            ) {
+              navCtx = val;
+              break;
+            }
+            if (node.child) queue.push(node.child);
+            if (node.sibling) queue.push(node.sibling);
+          }
+
+          if (!navCtx) {
+            resolve({ body: null });
+            return;
+          }
+
+          let settled = false;
+          const finish = (res: { body: unknown | null; httpStatus?: number }) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(waitTimer);
+            const list = pendingPreloadWaiters.get(focalId);
+            if (list) {
+              const filtered = list.filter((fn) => fn !== onData);
+              if (filtered.length > 0) {
+                pendingPreloadWaiters.set(focalId, filtered);
+              } else {
+                pendingPreloadWaiters.delete(focalId);
+              }
+            }
+            resolve(res);
+          };
+          const onData = (res: { body: unknown | null; httpStatus?: number }) =>
+            finish(res);
+          const waitTimer = setTimeout(() => finish({ body: null }), 2800);
+          const existing = pendingPreloadWaiters.get(focalId) ?? [];
+          existing.push(onData);
+          pendingPreloadWaiters.set(focalId, existing);
+
+          const safeHandle =
+            typeof handleHint === 'string' &&
+            /^[a-zA-Z0-9_]{1,15}$/.test(handleHint)
+              ? handleHint
+              : 'i';
+          const statusPath = `/${safeHandle}/status/${focalId}`;
+          try {
+            navCtx.preloadOnPress?.(statusPath);
+          } catch {
+            // Ignore preloadOnPress error
+          }
+          try {
+            navCtx.preload?.(statusPath);
+          } catch {
+            // Ignore preload error
+          }
+        } catch {
+          resolve({ body: null });
+        }
+      });
+    }
+
+    async function resolveTweetDetailQueryId(
+      signal: AbortSignal
+    ): Promise<string> {
+      if (capturedTweetDetailQueryId) return capturedTweetDetailQueryId;
+      const now = Date.now();
+      if (now - lastTweetDetailBundleScanAt < 4_000) return '';
+      lastTweetDetailBundleScanAt = now;
+      try {
+        // 1. Check responsive-web Webpack in-memory module cache first (0 network cost)
+        const wpReq = getResponsiveWebRuntime();
+        if (wpReq?.c && typeof wpReq.c === 'object') {
+          for (const mod of Object.values(wpReq.c)) {
+            const exp = mod?.exports as Record<string, unknown> | undefined;
+            if (!exp || typeof exp !== 'object') continue;
+            const candidates = [exp, ...Object.values(exp)];
+            for (const c of candidates) {
+              if (!c || typeof c !== 'object') continue;
+              const rec = c as {
+                queryId?: unknown;
+                operationName?: unknown;
+                metadata?: { featureSwitches?: unknown };
+              };
+              if (
+                rec.operationName === 'TweetDetail' &&
+                typeof rec.queryId === 'string' &&
+                /^[a-zA-Z0-9_-]{10,64}$/.test(rec.queryId)
+              ) {
+                capturedTweetDetailQueryId = rec.queryId;
+                if (Array.isArray(rec.metadata?.featureSwitches)) {
+                  bundleTweetDetailSwitches =
+                    rec.metadata.featureSwitches.filter(
+                      (s): s is string => typeof s === 'string'
+                    );
+                }
+                return rec.queryId;
+              }
+            }
+          }
+        }
+
+        const scriptCandidates = new Set<string>(collectAllTwimgScriptUrls());
+        if (
+          [...scriptCandidates].some((u) =>
+            /^https:\/\/abs\.twimg\.com\/x-web\//i.test(u)
+          )
+        ) {
+          capturedIsRelayXWeb = true;
+        }
+
+        // 2. Discover lazy responsive-web TweetDetail chunk URL from webpack runtime or inline scripts
+        if (typeof wpReq?.u === 'function' && typeof wpReq.p === 'string') {
+          const uSrc = String(wpReq.u);
+          const idMatches = [
+            ...uSrc.matchAll(
+              /["'`]?([a-zA-Z0-9_~.-]*TweetDetail[a-zA-Z0-9_~.-]*)["'`]?\s*:/g
+            ),
+          ];
+          for (const m of idMatches.slice(0, 4)) {
+            if (!m[1]) continue;
+            try {
+              const rel = wpReq.u(m[1]);
+              if (typeof rel === 'string' && rel.endsWith('.js')) {
+                scriptCandidates.add(new URL(rel, wpReq.p).toString());
+              }
+            } catch {
+              // Ignore invalid chunk key
+            }
+          }
+        }
+        const rwebBase =
+          [...scriptCandidates]
+            .find((u) =>
+              /^https:\/\/abs\.twimg\.com\/responsive-web\/client-web/i.test(u)
+            )
+            ?.replace(/\/[^/]+$/, '/') ??
+          'https://abs.twimg.com/responsive-web/client-web/';
+        for (const inlineScript of Array.from(
+          document.querySelectorAll('script:not([src])')
+        )) {
+          const txt = inlineScript.textContent ?? '';
+          if (!txt.includes('TweetDetail')) continue;
+          for (const hm of txt.matchAll(
+            /["']((?:bundle|endpoints|loader)\.[a-zA-Z0-9_~.-]*TweetDetail[a-zA-Z0-9_~.-]*)["']\s*:\s*["']([a-f0-9]{6,16})["']/g
+          )) {
+            if (hm[1] && hm[2]) {
+              scriptCandidates.add(`${rwebBase}${hm[1]}.${hm[2]}a.js`);
+            }
+          }
+        }
+
+        const orderedSrcs = [...scriptCandidates]
+          .sort((a, b) => {
+            const score = (u: string) =>
+              /TweetDetail|endpoints/i.test(u)
+                ? 0
+                : /api\./i.test(u)
+                  ? 1
+                  : /main\.|entry-client/i.test(u)
+                    ? 2
+                    : 3;
+            return score(a) - score(b);
+          })
+          .slice(0, 28);
+
+        const lazyViteChunks = new Set<string>();
+
+        for (const src of orderedSrcs) {
+          const resp = await origFetch.call(window, src, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'force-cache',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const jsText = await resp.text();
+          const found = parseTweetDetailFromJsSource(jsText);
+          if (found) return found;
+
+          // Extract lazy responsive-web chunk hashes from main.js if present
+          if (
+            jsText.includes('TweetDetail') &&
+            src.includes('/responsive-web/')
+          ) {
+            for (const hm of jsText.matchAll(
+              /["']((?:bundle|endpoints)\.[a-zA-Z0-9_~.-]*TweetDetail[a-zA-Z0-9_~.-]*)["']\s*:\s*["']([a-f0-9]{6,16})["']/g
+            )) {
+              if (hm[1] && hm[2]) {
+                lazyViteChunks.add(`${rwebBase}${hm[1]}.${hm[2]}a.js`);
+              }
+            }
+          }
+
+          // Extract lazy x-web conversation chunks via __vite__mapDeps([idx,...]) + m.f=[...]
+          if (
+            jsText.includes('preloadConversation') &&
+            jsText.includes('__vite__mapDeps')
+          ) {
+            const mfMatch = jsText.match(/m\.f=\[([^\]]+)\]/);
+            const convCall = jsText.match(
+              /preloadConversation[\s\S]{0,260}?__vite__mapDeps\(\[([0-9,\s]+)\]\)/
+            );
+            if (mfMatch?.[1] && convCall?.[1]) {
+              const depArr = [...mfMatch[1].matchAll(/["']([^"']+\.js)["']/g)].map(
+                (x) => x[1]!
+              );
+              const baseRoot = src.includes('/assets/')
+                ? src.slice(0, src.indexOf('/assets/') + 1)
+                : src.slice(0, src.lastIndexOf('/') + 1);
+              for (const rawIdx of convCall[1].split(',')) {
+                const idx = Number.parseInt(rawIdx.trim(), 10);
+                if (Number.isInteger(idx) && depArr[idx]) {
+                  lazyViteChunks.add(new URL(depArr[idx]!, baseRoot).toString());
+                }
+              }
+            }
+          }
+        }
+
+        for (const lazyUrl of [...lazyViteChunks].slice(0, 16)) {
+          if (scriptCandidates.has(lazyUrl)) continue;
+          const resp = await origFetch.call(window, lazyUrl, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'force-cache',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const found = parseTweetDetailFromJsSource(await resp.text());
+          if (found) return found;
+        }
+      } catch {
+        // Ignore bundle lookup errors
+      }
+      return '';
+    }
+
+    function buildRelayTweetDetailVariables(
+      focalTweetId: string
+    ): Record<string, unknown> {
+      const pv: Record<string, boolean> = {
+        ...DEFAULT_RELAY_PROVIDED_VARS,
+        ...capturedRelayProvidedVars,
+        __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider:
+          true,
+      };
+      for (const k of bundleRelayProvidedVarNames) {
+        if (pv[k] === undefined) {
+          pv[k] = k.includes('isloggedin');
+        }
+      }
+      return {
+        cursor: null,
+        focalTweetId,
+        rankingMode: 'Relevance',
+        referrer: 'home',
+        withFocalTweet: true,
+        ...pv,
+      };
+    }
+
+    function buildTweetDetailFeatures(): Record<string, boolean> {
+      if (capturedTweetDetailFeatures) {
+        return {
+          ...capturedTweetDetailFeatures,
+          ...extraNullSafeFeatures,
+        };
+      }
+      const initialConfig = (
+        window as unknown as {
+          __INITIAL_STATE__?: {
+            featureSwitch?: {
+              defaultConfig?: Record<string, { value?: unknown }>;
+              user?: { config?: Record<string, { value?: unknown }> };
+            };
+          };
+        }
+      ).__INITIAL_STATE__?.featureSwitch;
+
+      const lookupInitialFlag = (key: string): boolean | undefined => {
+        const uVal = initialConfig?.user?.config?.[key]?.value;
+        if (typeof uVal === 'boolean') return uVal;
+        const dVal = initialConfig?.defaultConfig?.[key]?.value;
+        if (typeof dVal === 'boolean') return dVal;
+        return undefined;
+      };
+
+      const features: Record<string, boolean> = {
+        ...DEFAULT_TWEET_DETAIL_FEATURES,
+        ...capturedLiveFeatures,
+      };
+      for (const sw of bundleTweetDetailSwitches) {
+        if (features[sw] === undefined) {
+          features[sw] = lookupInitialFlag(sw) ?? false;
+        }
+      }
+      return {
+        ...features,
+        ...extraNullSafeFeatures,
+      };
+    }
+
+    function pruneTimestamps(arr: number[], now: number, windowMs = 60_000) {
+      while (arr.length > 0 && now - arr[0]! > windowMs) {
+        arr.shift();
+      }
+    }
+
     // Only this bridge accesses X authentication; no credentials leave MAIN world.
-    window.addEventListener('KXC_MAIN_COMMAND', (async (event: CustomEvent) => {
+    const cmdListenerSym = Symbol.for('kxc.mainCmdListener');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const prevCmdListener = (window as any)[cmdListenerSym] as
+      | EventListener
+      | undefined;
+    if (typeof prevCmdListener === 'function') {
+      window.removeEventListener('KXC_MAIN_COMMAND', prevCmdListener);
+    }
+    const onMainCommand = (async (event: CustomEvent) => {
       const {
         command,
         targetUid,
@@ -876,6 +1621,8 @@ export default defineContentScript({
         expectedViewer,
         screenName,
         accountAgeDays,
+        focalTweetId,
+        loadMode,
       } = event.detail ?? {};
       if (
         typeof requestId !== 'string' ||
@@ -888,6 +1635,7 @@ export default defineContentScript({
           'FETCH_EXISTING_MUTES',
           'RESOLVE_USER_HANDLE',
           'FETCH_ABOUT_ACCOUNT',
+          'FETCH_TWEET_DETAIL',
         ].includes(command)
       )
         return;
@@ -1063,6 +1811,232 @@ export default defineContentScript({
           reply({ ok: true, viewerUid, aboutAccount: extracted });
           return;
         }
+        if (command === 'FETCH_TWEET_DETAIL') {
+          if (
+            typeof focalTweetId !== 'string' ||
+            !/^\d{1,30}$/.test(focalTweetId)
+          ) {
+            reply({ ok: false, error: bm.requestFailed, code: 'INVALID_ID' });
+            return;
+          }
+          const evalOpts = {
+            ...(viewerUid ? { viewerUid } : {}),
+            protectedAnchors: Object.values(currentProtectedAnchors),
+            copypastaTracker,
+          };
+          const now = Date.now();
+          const cached = tweetDetailCache.get(focalTweetId);
+          if (cached && now - cached.fetchedAt <= TWEET_DETAIL_CACHE_TTL_MS) {
+            const quickPeekThread = extractQuickPeekThreadFromGraphql(
+              cached.rawBody,
+              focalTweetId,
+              currentConfig,
+              currentSnapshot,
+              { ...evalOpts, nowMs: now }
+            );
+            reply({ ok: true, viewerUid, quickPeekThread });
+            return;
+          }
+
+          pruneTimestamps(autoDetailTimestamps, now);
+          pruneTimestamps(totalDetailTimestamps, now);
+          const isAuto = loadMode === 'auto';
+          if (
+            (isAuto && autoDetailTimestamps.length >= MAX_AUTO_DETAIL_PER_MIN) ||
+            totalDetailTimestamps.length >= MAX_TOTAL_DETAIL_PER_MIN
+          ) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+
+          if (isAuto) autoDetailTimestamps.push(now);
+          totalDetailTimestamps.push(now);
+
+          // Tier 2: Trigger X's native router preload (signs x-client-transaction-id & loads lazy chunk automatically)
+          const resolvedHandle =
+            typeof screenName === 'string' &&
+            /^[a-zA-Z0-9_]{1,15}$/.test(screenName)
+              ? screenName
+              : undefined;
+          const preloadRes = await tryPreloadViaXRouter(
+            focalTweetId,
+            resolvedHandle
+          );
+          const preloadedBody =
+            preloadRes.body ??
+            tweetDetailCache.get(focalTweetId)?.rawBody ??
+            null;
+          if (preloadedBody) {
+            const quickPeekThread = extractQuickPeekThreadFromGraphql(
+              preloadedBody,
+              focalTweetId,
+              currentConfig,
+              currentSnapshot,
+              { ...evalOpts, nowMs: Date.now() }
+            );
+            reply({ ok: true, viewerUid, quickPeekThread });
+            return;
+          }
+          if (preloadRes.httpStatus === 429) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+
+          // Tier 3 & 4: Resolve TweetDetail queryId across x-web / responsive-web & fetch directly
+          const qid = await resolveTweetDetailQueryId(controller.signal);
+          if (!qid) {
+            reply({
+              ok: false,
+              error: bm.requestFailed,
+              code: 'UNAVAILABLE',
+            });
+            return;
+          }
+
+          const gqlHeaders = {
+            authorization: capturedBearerToken,
+            'x-csrf-token': csrf,
+            'x-twitter-active-user': 'yes',
+            'x-twitter-auth-type': 'OAuth2Session',
+          };
+
+          const rwebVars = JSON.stringify({
+            focalTweetId,
+            with_rux_injections: false,
+            rankingMode: 'Relevance',
+            includePromotedContent: false,
+            withCommunity: true,
+            withQuickPromoteEligibilityTweetFields: true,
+            withBirdwatchNotes: true,
+            withVoice: true,
+          });
+          const toggles = JSON.stringify(
+            capturedTweetDetailFieldToggles ?? {
+              withArticleRichContentState: true,
+              withArticlePlainText: false,
+              withGrokAnalyze: false,
+              withDisallowedReplyControls: false,
+            }
+          );
+
+          const doFetchResponsiveWeb = async (): Promise<Response> => {
+            const buildRwebCall = () => {
+              const featJson = JSON.stringify(buildTweetDetailFeatures());
+              return origFetch.call(
+                window,
+                `${location.origin}/i/api/graphql/${encodeURIComponent(qid)}/TweetDetail?variables=${encodeURIComponent(rwebVars)}&features=${encodeURIComponent(featJson)}&fieldToggles=${encodeURIComponent(toggles)}`,
+                {
+                  method: 'GET',
+                  headers: gqlHeaders,
+                  credentials: 'include',
+                  signal: controller.signal,
+                }
+              );
+            };
+            let r = await buildRwebCall();
+            if (r.status === 400) {
+              try {
+                const errBody = await r.clone().json();
+                const msg = String(errBody?.errors?.[0]?.message ?? '');
+                const missingMatch = msg.match(
+                  /features cannot be null:\s*([a-zA-Z0-9_,\s]+)/i
+                );
+                if (missingMatch?.[1]) {
+                  for (const rawKey of missingMatch[1].split(',')) {
+                    const k = rawKey.trim();
+                    if (
+                      /^[a-zA-Z0-9_]{2,120}$/.test(k) &&
+                      k !== '__proto__' &&
+                      k !== 'constructor' &&
+                      k !== 'prototype'
+                    ) {
+                      extraNullSafeFeatures[k] = false;
+                    }
+                  }
+                  r = await buildRwebCall();
+                }
+              } catch {
+                // Fall through to status check
+              }
+            }
+            return r;
+          };
+
+          const doFetchRelayXWeb = async (
+            baseEndpoint: string
+          ): Promise<Response> => {
+            const relayVars = JSON.stringify(
+              buildRelayTweetDetailVariables(focalTweetId)
+            );
+            return origFetch.call(
+              window,
+              `${baseEndpoint}/graphql/${encodeURIComponent(qid)}/TweetDetail?variables=${encodeURIComponent(relayVars)}`,
+              {
+                method: 'GET',
+                headers: gqlHeaders,
+                credentials: 'include',
+                signal: controller.signal,
+              }
+            );
+          };
+
+          let resp: Response;
+          if (capturedIsRelayXWeb) {
+            resp = await doFetchRelayXWeb('https://api.x.com');
+            if (!resp.ok && resp.status !== 429) {
+              resp = await doFetchRelayXWeb(`${location.origin}/i/api`);
+            }
+            if (resp.status === 400 || resp.status === 404) {
+              resp = await doFetchResponsiveWeb();
+            }
+          } else {
+            resp = await doFetchResponsiveWeb();
+            if (resp.status === 404) {
+              resp = await doFetchRelayXWeb('https://api.x.com');
+            }
+          }
+
+          if (resp.status === 429) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+          if (!resp.ok) {
+            let detailMsg = '';
+            try {
+              const errJson = await resp.json();
+              const rawMsg = errJson?.errors?.[0]?.message;
+              if (typeof rawMsg === 'string' && rawMsg.trim()) {
+                detailMsg = ` (${rawMsg.trim().slice(0, 140)})`;
+              }
+            } catch {
+              // Ignore non-JSON error body
+            }
+            throw new Error(`${bm.httpStatus(resp.status)}${detailMsg}`);
+          }
+          const body = await resp.json();
+          cacheTweetDetailPayload(focalTweetId, body);
+          const quickPeekThread = extractQuickPeekThreadFromGraphql(
+            body,
+            focalTweetId,
+            currentConfig,
+            currentSnapshot,
+            { ...evalOpts, nowMs: Date.now() }
+          );
+          reply({ ok: true, viewerUid, quickPeekThread });
+          return;
+        }
         const isBlock = command === 'NATIVE_BLOCK_USER';
         const isMute = command === 'NATIVE_MUTE_USER';
         const isWriteUserAction = isBlock || isMute;
@@ -1144,7 +2118,14 @@ export default defineContentScript({
       } finally {
         clearTimeout(timer);
       }
-    }) as unknown as EventListener);
+    }) as unknown as EventListener;
+    Object.defineProperty(window, cmdListenerSym, {
+      value: onMainCommand,
+      configurable: true,
+      enumerable: false,
+      writable: true,
+    });
+    window.addEventListener('KXC_MAIN_COMMAND', onMainCommand);
     const checkViewer = () => {
       syncViewerFromCookie();
     };

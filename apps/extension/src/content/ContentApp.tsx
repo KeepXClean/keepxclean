@@ -24,6 +24,7 @@ import {
   type ImpersonatedTargetInfo,
   type InterceptionDecision,
   type MatchedTarget,
+  type QuickPeekThreadResult,
   type SupportedLocale,
   type TriggeredRuleId,
 } from '@keepxclean/shared';
@@ -45,6 +46,10 @@ import {
   resolveEffectiveAccountNote,
   type QuickTagRequest,
 } from './QuickTagPopover';
+import {
+  QuickPeekPopover,
+  type QuickPeekRequest,
+} from './QuickPeekPopover';
 import {
   Banner,
   BrandIcon,
@@ -1602,9 +1607,15 @@ function Inline({
 export function ContentApp({
   controller,
   onQueryAboutAccount,
+  onQueryTweetDetail,
 }: {
   controller: DomController;
   onQueryAboutAccount?: (author: ExtractedAuthor) => Promise<AboutAccountRecord>;
+  onQueryTweetDetail?: (
+    focalTweetId: string,
+    loadMode: 'auto' | 'manual',
+    screenName?: string
+  ) => Promise<QuickPeekThreadResult>;
 }) {
   const state = useApp();
   const { m } = useI18n();
@@ -1625,11 +1636,17 @@ export function ContentApp({
     [quickTagReq, setQuickTagReq] = useState<QuickTagRequest | null>(null),
     [postPopoverReq, setPostPopoverReq] =
       useState<PostXRayPopoverRequest | null>(null),
+    [quickPeekNav, setQuickPeekNav] = useState<{
+      current: QuickPeekRequest | null;
+      history: QuickPeekRequest[];
+    }>({ current: null, history: [] }),
     [inlineNotice, setInlineNotice] = useState<{
       id: number;
       kind: 'success' | 'error';
       text: string;
     } | null>(null);
+  const quickPeekReq = quickPeekNav.current;
+  const quickPeekHistory = quickPeekNav.history;
 
   const hoverEnterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -1650,6 +1667,71 @@ export function ContentApp({
   };
 
   useEffect(() => clearHoverTimers, []);
+
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      const target = controller.resolveQuickPeekTarget(e);
+      if (!target || !target.postXRay) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearHoverTimers();
+      setPostPopoverReq(null);
+      setQuickTagReq(null);
+      setQuickPeekNav((prevNav) => {
+        const prev = prevNav.current;
+        const nextHistory =
+          prev && prev.tweet.tweetId !== target.tweet.tweetId
+            ? [...prevNav.history.slice(-11), prev]
+            : prevNav.history;
+        return {
+          history: nextHistory,
+          current: {
+            openSeq: (prev?.openSeq ?? 0) + 1,
+            cursorX: e.clientX,
+            cursorY: e.clientY,
+            tweet: target.tweet,
+            author: target.author,
+            decision: target.decision,
+            xray: target.xray,
+            postXRay: target.postXRay!,
+            isSelf: target.isSelf,
+            isCollapsedBar: target.isCollapsedBar,
+            ...(target.cachedAvatarUrl
+              ? { cachedAvatarUrl: target.cachedAvatarUrl }
+              : {}),
+            ...(target.photoCache ? { photoCache: target.photoCache } : {}),
+            ...(target.quotedPhotoCache
+              ? { quotedPhotoCache: target.quotedPhotoCache }
+              : {}),
+            ...(target.videoHandoff ? { videoHandoff: target.videoHandoff } : {}),
+            ...(target.videoHandoffs ? { videoHandoffs: target.videoHandoffs } : {}),
+            ...(target.quotedVideoHandoff
+              ? { quotedVideoHandoff: target.quotedVideoHandoff }
+              : {}),
+            ...(target.quotedVideoHandoffs
+              ? { quotedVideoHandoffs: target.quotedVideoHandoffs }
+              : {}),
+          },
+        };
+      });
+    };
+    window.addEventListener('contextmenu', onContextMenu, true);
+    return () => window.removeEventListener('contextmenu', onContextMenu, true);
+  }, [controller]);
+
+  useEffect(() => {
+    if (
+      quickPeekReq &&
+      (!state.data?.config.enabled ||
+        state.data?.config.quickPeek?.enabled === false)
+    ) {
+      setQuickPeekNav({ current: null, history: [] });
+    }
+  }, [
+    quickPeekReq,
+    state.data?.config.enabled,
+    state.data?.config.quickPeek?.enabled,
+  ]);
 
   const handleHoverPostXRay = (req: PostXRayPopoverRequest) => {
     if (hoverLeaveTimer.current !== undefined) {
@@ -1760,7 +1842,7 @@ export function ContentApp({
             item.id
           )
         )}
-        {postPopoverReq && (
+        {postPopoverReq && !quickPeekReq && (
           <PostXRayPopover
             key={postPopoverReq.tweet.tweetId}
             request={postPopoverReq}
@@ -1789,6 +1871,88 @@ export function ContentApp({
             }
           />
         )}
+        {quickPeekReq && (
+          <QuickPeekPopover
+            request={quickPeekReq}
+            canGoBack={quickPeekHistory.length > 0}
+            hasSubPopover={Boolean(quickTagReq)}
+            onDismissSubPopover={() => setQuickTagReq(null)}
+            onGoBack={() => {
+              setQuickTagReq(null);
+              setQuickPeekNav((prevNav) => {
+                if (prevNav.history.length === 0) return prevNav;
+                const prevReq = prevNav.history[prevNav.history.length - 1]!;
+                return {
+                  history: prevNav.history.slice(0, -1),
+                  current: {
+                    ...prevReq,
+                    openSeq: (prevNav.current?.openSeq ?? 0) + 1,
+                  },
+                };
+              });
+            }}
+            onNavigateTweet={(nextTweet, savedScrollTop) => {
+              const target = controller.buildQuickPeekTargetFromTweet(nextTweet);
+              if (!target.postXRay) return;
+              setQuickTagReq(null);
+              setQuickPeekNav((prevNav) => {
+                const prev = prevNav.current;
+                const nextHistory =
+                  prev && prev.tweet.tweetId !== target.tweet.tweetId
+                    ? [...prevNav.history.slice(-11), { ...prev, savedScrollTop }]
+                    : prevNav.history;
+                return {
+                  history: nextHistory,
+                  current: {
+                    openSeq: (prev?.openSeq ?? 0) + 1,
+                    cursorX: prev?.cursorX ?? 0,
+                    cursorY: prev?.cursorY ?? 0,
+                    tweet: target.tweet,
+                    author: target.author,
+                    decision: target.decision,
+                    xray: target.xray,
+                    postXRay: target.postXRay!,
+                    isSelf: target.isSelf,
+                    isCollapsedBar: target.isCollapsedBar,
+                  },
+                };
+              });
+            }}
+            onQueryTweetDetail={onQueryTweetDetail}
+            onOpenQuickTag={(req) => setQuickTagReq(req)}
+            onDisableTarget={
+              isDisableableMatchedTarget(quickPeekReq.decision?.matchedTarget)
+                ? (target) => void handleDisableTarget(target)
+                : undefined
+            }
+            onReplaySandbox={(tweet) => {
+              void openSandboxReplay({
+                tweetId: tweet.tweetId,
+                authorUid: tweet.author.restId,
+                authorScreenName: tweet.author.screenName,
+                authorName: tweet.author.name,
+                text: tweet.text,
+                cardText: tweet.cardText,
+                mediaAltText: tweet.mediaAltText,
+                urls: tweet.urls,
+                lang: tweet.lang,
+                scene: tweet.scene,
+                followersCount: tweet.author.followersCount,
+                favoriteCount: tweet.favoriteCount,
+                dailyTweetRate: tweet.author.dailyTweetRate,
+                authorBio: tweet.author.bio,
+                isBlueVerified: tweet.author.isBlueVerified,
+                isReply: tweet.isReply,
+              }).catch(() => undefined);
+            }}
+            onClose={() => {
+              setQuickPeekNav({ current: null, history: [] });
+            }}
+            onToast={(kind, text) =>
+              setInlineNotice({ id: Date.now(), kind, text })
+            }
+          />
+        )}
         {quickTagReq && (
           <QuickTagPopover
             key={`${quickTagReq.author.restId}:${quickTagReq.tweet?.tweetId ?? ''}`}
@@ -1807,6 +1971,9 @@ export function ContentApp({
             style={{
               bottom: state.data?.operations.length ? 120 : 20,
             }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.stopPropagation()}
           >
             <Banner
               kind={inlineNotice.kind}

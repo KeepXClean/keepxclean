@@ -16,6 +16,8 @@ import type {
   ObjectiveBlockReasonTag,
   PostXRayConfig,
   ProtectedAnchor,
+  QuickPeekConfig,
+  QuickPeekThreadResult,
   TimedMutePreset,
   TopSignalEntry,
   UICleanConfig,
@@ -88,6 +90,7 @@ export type SyncedConfigFields = Pick<
   | 'showInlineXRayPills'
   | 'postXRay'
   | 'uiClean'
+  | 'quickPeek'
   | 'locale'
   | 'theme'
   | 'enableCloudKeywords'
@@ -229,6 +232,7 @@ export type ConfigPatch = Partial<
 > & {
   postXRay?: Partial<PostXRayConfig>;
   uiClean?: Partial<UICleanConfig>;
+  quickPeek?: Partial<QuickPeekConfig>;
   rules?: {
     [K in keyof FilterRulesConfig]?: Partial<
       Omit<NonNullable<FilterRulesConfig[K]>, 'items'>
@@ -305,6 +309,7 @@ export type Command =
   | { type: 'viewer.set'; viewer: ViewerProfile }
   | { type: 'tabs.list' }
   | { type: 'tabs.reloadX' }
+  | { type: 'tabs.openBackground'; url: string }
   | { type: 'options.open'; page?: string; query?: Record<string, string> }
   | {
       type: 'block.start';
@@ -335,6 +340,7 @@ export interface NativeResult {
   viewerUid?: string;
   user?: ResolvedAccount;
   aboutAccount?: AboutAccountRecord;
+  quickPeekThread?: QuickPeekThreadResult;
 }
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function localDate(now = new Date()) {

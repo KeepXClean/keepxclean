@@ -1,6 +1,7 @@
 import {
   createDefaultConfig,
   createDefaultPostXRayConfig,
+  createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   MAX_ACCOUNT_NOTES,
@@ -277,6 +278,8 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       delete candidate.accountNotes;
     } else if (key === 'presetVersion') {
       delete candidate.presetVersion;
+    } else if (key === 'quickPeek') {
+      candidate.quickPeek = createDefaultQuickPeekConfig();
     }
   }
   const validated = validateConfig(candidate);
@@ -305,6 +308,12 @@ export function applySyncedPayloadToLocal(
   candidate.uiClean = structuredClone(
     validatedRemote.uiClean ?? createDefaultUICleanConfig()
   );
+  candidate.quickPeek = {
+    ...structuredClone(
+      validatedRemote.quickPeek ?? createDefaultQuickPeekConfig()
+    ),
+    ...(local.quickPeek?.dismissedIntroTip ? { dismissedIntroTip: true } : {}),
+  };
   candidate.locale = validatedRemote.locale;
   candidate.theme = validatedRemote.theme;
   candidate.enableCloudKeywords = validatedRemote.enableCloudKeywords;

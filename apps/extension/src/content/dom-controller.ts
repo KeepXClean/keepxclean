@@ -6,6 +6,7 @@ import {
   evaluateTweet,
   evaluateTweetXRay,
   INLINE_NEWBIE_MAX_AGE_DAYS,
+  isSafeTwimgMediaUrl,
   mergeAuthors,
   RESERVED_X_PATHS,
   resolveLocale,
@@ -18,6 +19,7 @@ import {
   type CopypastaSourceInfo,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
+  type ExtractedMediaItem,
   type ExtractedTweet,
   type FilterConfig,
   type FocalTweetAuthor,
@@ -47,6 +49,173 @@ export interface InlineItem {
   isSelf?: boolean;
   hasGrokGap?: boolean;
   toggle?: () => void;
+}
+
+export interface QuickPeekVideoHandoff {
+  element: HTMLVideoElement;
+  initialTime: number;
+  initialMuted: boolean;
+  initialVolume: number;
+  initialPlaybackRate: number;
+  wasPlaying: boolean;
+  snapshotPosterUrl?: string;
+}
+
+export interface QuickPeekPhotoCacheEntry {
+  cachedUrl: string;
+  mediaId: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+}
+
+export function extractTwimgMediaId(rawUrl: string | undefined): string {
+  if (!rawUrl) return '';
+  const m = rawUrl.match(/pbs\.twimg\.com\/media\/([A-Za-z0-9_-]{3,64})/i);
+  return m?.[1] ?? '';
+}
+
+export interface QuickPeekTargetInfo {
+  tweet: ExtractedTweet;
+  author: ExtractedAuthor;
+  decision?: InterceptionDecision;
+  xray?: AuthorXRayReport;
+  postXRay?: PostXRayReport;
+  isSelf: boolean;
+  isCollapsedBar: boolean;
+  toggleCollapse?: () => void;
+  cachedAvatarUrl?: string;
+  photoCache?: QuickPeekPhotoCacheEntry[];
+  quotedPhotoCache?: QuickPeekPhotoCacheEntry[];
+  videoHandoff?: QuickPeekVideoHandoff;
+  videoHandoffs?: QuickPeekVideoHandoff[];
+  quotedVideoHandoff?: QuickPeekVideoHandoff;
+  quotedVideoHandoffs?: QuickPeekVideoHandoff[];
+}
+
+function captureDomVideoHandoff(
+  videoEl: HTMLVideoElement | undefined
+): QuickPeekVideoHandoff | undefined {
+  if (!videoEl) return undefined;
+  const initialTime =
+    Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0
+      ? videoEl.currentTime
+      : 0;
+  const initialMuted = Boolean(videoEl.muted);
+  const initialVolume = Number.isFinite(videoEl.volume)
+    ? Math.min(1, Math.max(0, videoEl.volume))
+    : 1;
+  const initialPlaybackRate =
+    Number.isFinite(videoEl.playbackRate) && videoEl.playbackRate > 0
+      ? videoEl.playbackRate
+      : 1;
+  const wasPlaying = !videoEl.paused && !videoEl.ended;
+
+  let snapshotPosterUrl: string | undefined;
+  const hasDirectCaptureStream =
+    typeof (videoEl as HTMLVideoElement & { captureStream?: unknown })
+      .captureStream === 'function' &&
+    (videoEl.currentSrc || videoEl.src || '').startsWith('blob:');
+  if (
+    !hasDirectCaptureStream &&
+    videoEl.readyState >= 2 &&
+    videoEl.videoWidth > 0 &&
+    videoEl.videoHeight > 0 &&
+    initialTime > 0.05 &&
+    typeof document !== 'undefined' &&
+    !(typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
+  ) {
+    try {
+      const scale = Math.min(1, 640 / videoEl.videoWidth);
+      const w = Math.max(1, Math.round(videoEl.videoWidth * scale));
+      const h = Math.max(1, Math.round(videoEl.videoHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(videoEl, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        if (dataUrl.startsWith('data:image/')) {
+          snapshotPosterUrl = dataUrl;
+        }
+      }
+    } catch {
+      // Ignore cross-origin tainted canvas errors
+    }
+  }
+
+  return {
+    element: videoEl,
+    initialTime,
+    initialMuted,
+    initialVolume,
+    initialPlaybackRate,
+    wasPlaying,
+    ...(snapshotPosterUrl ? { snapshotPosterUrl } : {}),
+  };
+}
+
+function isExternalTimelineAnchor(anchor: HTMLAnchorElement): boolean {
+  if (
+    anchor.closest(
+      '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"]'
+    )
+  ) {
+    return false;
+  }
+  const rawHref = anchor.getAttribute('href')?.trim() ?? '';
+  if (!rawHref || rawHref.startsWith('/') || rawHref.startsWith('#')) {
+    return false;
+  }
+  if (/^mailto:/i.test(rawHref)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(rawHref, 'https://x.com');
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^(?:www|mobile)\./, '');
+    return host !== 'x.com' && host !== 'twitter.com';
+  } catch {
+    return false;
+  }
+}
+
+function captureDomPhotoEntries(
+  imgs: HTMLImageElement[]
+): QuickPeekPhotoCacheEntry[] {
+  const out: QuickPeekPhotoCacheEntry[] = [];
+  const seenUrls = new Set<string>();
+  for (const img of imgs) {
+    const rawSrc = (img.currentSrc || img.src || '').trim();
+    if (!rawSrc || !isSafeTwimgMediaUrl(rawSrc) || seenUrls.has(rawSrc)) {
+      continue;
+    }
+    if (
+      rawSrc.includes('/profile_images/') ||
+      rawSrc.includes('/emoji/') ||
+      img.closest('[data-testid="Tweet-User-Avatar"]')
+    ) {
+      continue;
+    }
+    seenUrls.add(rawSrc);
+    const nw =
+      Number.isFinite(img.naturalWidth) && img.naturalWidth > 0
+        ? Math.round(img.naturalWidth)
+        : undefined;
+    const nh =
+      Number.isFinite(img.naturalHeight) && img.naturalHeight > 0
+        ? Math.round(img.naturalHeight)
+        : undefined;
+    out.push({
+      cachedUrl: rawSrc,
+      mediaId: extractTwimgMediaId(rawSrc),
+      ...(nw ? { naturalWidth: nw } : {}),
+      ...(nh ? { naturalHeight: nh } : {}),
+    });
+  }
+  return out;
 }
 
 const NUMERIC_UID_RE = /^\d{1,25}$/;
@@ -200,6 +369,58 @@ function isValidAuthor(value: unknown): value is ExtractedAuthor {
   );
 }
 
+function isValidMediaArray(value: unknown): value is ExtractedMediaItem[] {
+  if (
+    !Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Array.prototype ||
+    !hasOnlyOwnDataProps(value) ||
+    value.length > 16
+  ) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(value, i);
+    if (!desc || !('value' in desc)) return false;
+    const item = desc.value;
+    if (!isPlainObject(item) || !hasOnlyOwnDataProps(item)) return false;
+    if (
+      (item.type !== 'photo' &&
+        item.type !== 'video' &&
+        item.type !== 'animated_gif') ||
+      !isSafeTwimgMediaUrl(item.url) ||
+      (item.origUrl !== undefined && !isSafeTwimgMediaUrl(item.origUrl)) ||
+      (item.videoUrl !== undefined && !isSafeTwimgMediaUrl(item.videoUrl)) ||
+      !isOptionalNumber(item.durationMs) ||
+      !isOptionalNumber(item.width) ||
+      !isOptionalNumber(item.height) ||
+      !isOptionalString(item.alt)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidUrlMap(value: unknown): value is Record<string, string> {
+  if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
+    return false;
+  }
+  const keys = safeObjectKeys(value);
+  if (keys.length > 40) return false;
+  for (const k of keys) {
+    const v = value[k];
+    if (
+      typeof v !== 'string' ||
+      v.length > 2048 ||
+      !/^https?:\/\//i.test(k) ||
+      !/^https?:\/\//i.test(v)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isValidTweet(value: unknown): value is ExtractedTweet {
   if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
     return false;
@@ -209,6 +430,7 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     isOptionalNumber(value.createdAtMs) &&
     typeof value.text === 'string' &&
     isOptionalString(value.cardText) &&
+    isOptionalString(value.retweetedTweetId) &&
     isOptionalString(value.retweetedText) &&
     isOptionalString(value.retweetedCardText) &&
     isOptionalNumber(value.retweetedCreatedAtMs) &&
@@ -218,9 +440,13 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     isOptionalNumber(value.retweetedQuoteCount) &&
     isOptionalNumber(value.retweetedReplyCount) &&
     isOptionalNumber(value.retweetedRetweetCount) &&
+    isOptionalString(value.quotedTweetId) &&
     isOptionalString(value.quotedText) &&
     isOptionalString(value.quotedCardText) &&
     isOptionalNumber(value.quotedCreatedAtMs) &&
+    (value.mediaItems === undefined || isValidMediaArray(value.mediaItems)) &&
+    (value.quotedMediaItems === undefined ||
+      isValidMediaArray(value.quotedMediaItems)) &&
     isOptionalString(value.lang) &&
     isOptionalBoolean(value.hasMedia) &&
     isOptionalBoolean(value.isPromoted) &&
@@ -249,6 +475,7 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
       (typeof value.timelineFeed === 'string' &&
         VALID_TIMELINE_FEEDS.has(value.timelineFeed))) &&
     isStringArray(value.urls) &&
+    (value.urlMap === undefined || isValidUrlMap(value.urlMap)) &&
     (value.quotedUrls === undefined || isStringArray(value.quotedUrls)) &&
     (value.retweetedUrls === undefined || isStringArray(value.retweetedUrls)) &&
     isOptionalNumber(value.hashtagCount) &&
@@ -1469,6 +1696,435 @@ export class DomController {
       attributes: true,
       attributeFilter: ['href'],
     });
+  }
+  upsertTweet(tweet: ExtractedTweet) {
+    if (!isValidTweet(tweet) || !tweet.tweetId) return;
+    const prior = this.tweets.get(tweet.tweetId);
+    if (prior) this.tweets.delete(tweet.tweetId);
+    this.tweets.set(tweet.tweetId, tweet);
+    if (tweet.author?.screenName) {
+      const handleKey = tweet.author.screenName.toLowerCase();
+      const prevAuthor = this.authors.get(handleKey);
+      this.authors.set(
+        handleKey,
+        prevAuthor ? mergeAuthors(prevAuthor, tweet.author) : tweet.author
+      );
+    }
+    while (this.tweets.size > MAX_CACHED_TWEETS) {
+      this.tweets.delete(this.tweets.keys().next().value!);
+    }
+  }
+  resolveQuickPeekTarget(event: MouseEvent): QuickPeekTargetInfo | null {
+    if (!this.config?.enabled || this.config.quickPeek?.enabled === false) {
+      return null;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      /\/status\/\d+(?:\/|$)/i.test(window.location.pathname)
+    ) {
+      return null;
+    }
+    if (event.shiftKey) {
+      return null;
+    }
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (sel && sel.toString().trim().length > 0) {
+      return null;
+    }
+
+    const rawPath =
+      typeof event.composedPath === 'function'
+        ? event.composedPath()
+        : event.target
+          ? [event.target]
+          : [];
+
+    let collapseHost: HTMLElement | undefined;
+    let articleEl: HTMLElement | undefined;
+
+    for (const node of rawPath) {
+      if (!node || typeof node !== 'object' || !('tagName' in node)) continue;
+      const el = node as HTMLElement;
+      const tag = el.tagName?.toLowerCase?.() ?? '';
+      if (
+        tag === 'kxc-main-ui' ||
+        el.dataset?.kxcQuickPeek === 'true' ||
+        el.dataset?.kxcQpBackdrop === 'true'
+      ) {
+        return null;
+      }
+      if (
+        tag === 'a' &&
+        isExternalTimelineAnchor(el as HTMLAnchorElement)
+      ) {
+        return null;
+      }
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        el.isContentEditable ||
+        el.getAttribute?.('contenteditable') === 'true' ||
+        el.getAttribute?.('role') === 'textbox'
+      ) {
+        return null;
+      }
+      if (
+        !collapseHost &&
+        tag === 'kxc-inline' &&
+        el.dataset?.kxcKind === 'collapse'
+      ) {
+        collapseHost = el;
+      }
+      if (
+        !articleEl &&
+        tag === 'article' &&
+        (el.getAttribute?.('data-testid') === 'tweet' ||
+          el.getAttribute?.('data-testid') === 'notification')
+      ) {
+        articleEl = el;
+      }
+    }
+
+    if (!collapseHost && !articleEl && event.target instanceof Element) {
+      const closestArticle = event.target.closest<HTMLElement>(
+        'article[data-testid="tweet"], article[data-testid="notification"]'
+      );
+      if (closestArticle) articleEl = closestArticle;
+    }
+
+    let record: ArticleRecord | undefined;
+    let isCollapsedBar = false;
+
+    if (collapseHost) {
+      for (const cand of this.articles.values()) {
+        const host = cand.collapse
+          ? ((cand.collapse.container.getRootNode() as ShadowRoot)
+              .host as HTMLElement)
+          : undefined;
+        if (host === collapseHost) {
+          record = cand;
+          isCollapsedBar = true;
+          break;
+        }
+      }
+    }
+
+    if (
+      !record &&
+      articleEl &&
+      articleEl.getAttribute('data-testid') === 'tweet'
+    ) {
+      if (!this.articles.has(articleEl)) {
+        this.process(articleEl);
+      }
+      record = this.articles.get(articleEl);
+    }
+
+    const targetArticle = record?.article ?? articleEl;
+    if (!targetArticle) return null;
+
+    const statusLink =
+      [
+        ...targetArticle.querySelectorAll<HTMLAnchorElement>(
+          'a[href*="/status/"]'
+        ),
+      ].find((a) => Boolean(a.querySelector('time'))) ||
+      targetArticle.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
+    const match = statusLink
+      ?.getAttribute('href')
+      ?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
+    const tweetId = record?.tweetId ?? match?.[2];
+    const rawHandle = match?.[1] ?? '';
+    const domHandle = rawHandle.toLowerCase() === 'i' ? '' : rawHandle;
+    if (!tweetId || !/^\d{1,30}$/.test(tweetId)) return null;
+
+    let tweet = this.tweets.get(tweetId);
+    let author =
+      tweet?.author ??
+      (domHandle ? this.authors.get(domHandle.toLowerCase()) : undefined);
+
+    if (!author) {
+      const nameBlock = targetArticle.querySelector('[data-testid="User-Name"]');
+      const rawDisplayName =
+        nameBlock?.querySelector('span')?.textContent?.trim() ||
+        domHandle ||
+        'X';
+      const avatarImg = targetArticle.querySelector<HTMLImageElement>(
+        '[data-testid="Tweet-User-Avatar"] img'
+      );
+      const safeAvatar =
+        avatarImg?.src && isSafeTwimgMediaUrl(avatarImg.src)
+          ? avatarImg.src
+          : undefined;
+      author = {
+        restId: '',
+        screenName: domHandle,
+        name: rawDisplayName,
+        bio: '',
+        bioUrls: [],
+        createdAt: '',
+        accountAgeDays: 365,
+        statusesCount: 0,
+        dailyTweetRate: 0,
+        followersCount: 0,
+        friendsCount: 0,
+        followRatio: 0,
+        mediaCount: 0,
+        favouritesCount: 0,
+        isBlueVerified: false,
+        following: false,
+        defaultProfileImage: false,
+        ...(safeAvatar ? { avatarUrl: safeAvatar } : {}),
+      };
+    }
+
+    if (!tweet) {
+      const textEl = targetArticle.querySelector('[data-testid="tweetText"]');
+      const domText = textEl?.textContent ?? '';
+      const timeEl = targetArticle.querySelector('time[datetime]');
+      const parsedTime = timeEl?.getAttribute('datetime')
+        ? Date.parse(timeEl.getAttribute('datetime')!)
+        : NaN;
+      const domPhotos: ExtractedMediaItem[] = [];
+      for (const v of Array.from(
+        targetArticle.querySelectorAll<HTMLVideoElement>(
+          '[data-testid="videoPlayer"] video, [data-testid="videoComponent"] video, video'
+        )
+      )) {
+        if (domPhotos.length >= 8 || v.closest('div[role="link"]')) continue;
+        const rawSrc = v.currentSrc || v.src || '';
+        const directMp4 = isSafeTwimgMediaUrl(rawSrc)
+          ? rawSrc.trim()
+          : undefined;
+        const safePoster = isSafeTwimgMediaUrl(v.poster)
+          ? v.poster.trim()
+          : undefined;
+        domPhotos.push({
+          type: directMp4?.includes('/tweet_video/') ? 'animated_gif' : 'video',
+          url: safePoster || directMp4 || '',
+          ...(directMp4 ? { videoUrl: directMp4 } : {}),
+        });
+      }
+      for (const img of Array.from(
+        targetArticle.querySelectorAll<HTMLImageElement>(
+          '[data-testid="tweetPhoto"] img'
+        )
+      )) {
+        if (
+          domPhotos.length >= 8 ||
+          img.closest('div[role="link"]') ||
+          !isSafeTwimgMediaUrl(img.currentSrc || img.src)
+        ) {
+          continue;
+        }
+        const liveImgSrc = (img.currentSrc || img.src).trim();
+        try {
+          const orig = new URL(liveImgSrc);
+          if (orig.hostname.toLowerCase() === 'pbs.twimg.com') {
+            orig.searchParams.set('name', 'orig');
+          }
+          domPhotos.push({
+            type: 'photo',
+            url: liveImgSrc,
+            origUrl: orig.toString(),
+            ...(img.alt?.trim() ? { alt: img.alt.trim().slice(0, 500) } : {}),
+          });
+        } catch {
+          // Ignore malformed img src
+        }
+      }
+      tweet = {
+        tweetId,
+        ...(Number.isFinite(parsedTime) ? { createdAtMs: parsedTime } : {}),
+        text: domText,
+        ...(domPhotos.length > 0
+          ? { hasMedia: true, mediaItems: domPhotos }
+          : {}),
+        urls: [],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 0,
+        favoriteCount: 0,
+        viewCount: 0,
+        scene:
+          typeof window !== 'undefined' &&
+          /^\/(?:i\/)?notifications(?:\/|$)/i.test(window.location.pathname)
+            ? 'notifications'
+            : 'timeline',
+        author,
+      };
+    } else if (!tweet.mediaItems || tweet.mediaItems.length === 0) {
+      const domVideo = Array.from(
+        targetArticle.querySelectorAll<HTMLVideoElement>(
+          '[data-testid="videoPlayer"] video, [data-testid="videoComponent"] video, video'
+        )
+      ).find((v) => !v.closest('div[role="link"]'));
+      if (domVideo) {
+        const rawSrc = domVideo.currentSrc || domVideo.src || '';
+        const directMp4 = isSafeTwimgMediaUrl(rawSrc)
+          ? rawSrc.trim()
+          : undefined;
+        const safePoster = isSafeTwimgMediaUrl(domVideo.poster)
+          ? domVideo.poster.trim()
+          : undefined;
+        tweet = {
+          ...tweet,
+          hasMedia: true,
+          mediaItems: [
+            {
+              type: directMp4?.includes('/tweet_video/')
+                ? 'animated_gif'
+                : 'video',
+              url: safePoster || directMp4 || '',
+              ...(directMp4 ? { videoUrl: directMp4 } : {}),
+            },
+          ],
+        };
+      }
+    }
+
+    const domAvatarEl = targetArticle.querySelector<HTMLImageElement>(
+      '[data-testid="Tweet-User-Avatar"] img'
+    );
+    const rawAvatarSrc = (domAvatarEl?.currentSrc || domAvatarEl?.src || '').trim();
+    const cachedAvatarUrl = isSafeTwimgMediaUrl(rawAvatarSrc)
+      ? rawAvatarSrc
+      : undefined;
+
+    const allArticlePhotoImgs = Array.from(
+      targetArticle.querySelectorAll<HTMLImageElement>(
+        '[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media/"]'
+      )
+    );
+    const photoCache = captureDomPhotoEntries(
+      allArticlePhotoImgs.filter((img) => !img.closest('div[role="link"]'))
+    );
+    const quotedPhotoCache = captureDomPhotoEntries(
+      allArticlePhotoImgs.filter((img) =>
+        Boolean(img.closest('div[role="link"]'))
+      )
+    );
+
+    const allArticleVideos = Array.from(
+      targetArticle.querySelectorAll<HTMLVideoElement>(
+        '[data-testid="videoPlayer"] video, [data-testid="videoComponent"] video, video'
+      )
+    );
+    const primaryDomVideos = allArticleVideos.filter(
+      (v) => !v.closest('div[role="link"]')
+    );
+    const quotedDomVideos = allArticleVideos.filter((v) =>
+      Boolean(v.closest('div[role="link"]'))
+    );
+    const videoHandoffs = primaryDomVideos
+      .map((v) => captureDomVideoHandoff(v))
+      .filter((h): h is QuickPeekVideoHandoff => Boolean(h));
+    const quotedVideoHandoffs = quotedDomVideos
+      .map((v) => captureDomVideoHandoff(v))
+      .filter((h): h is QuickPeekVideoHandoff => Boolean(h));
+    const videoHandoff = videoHandoffs[0];
+    const quotedVideoHandoff = quotedVideoHandoffs[0];
+
+    const decision =
+      record?.collapse?.decision ??
+      (this.tweets.has(tweetId)
+        ? evaluateTweet(
+            tweet,
+            this.config,
+            this.snapshot,
+            this.tracker,
+            false,
+            this.duplicateTracker,
+            this.evalOptions()
+          )
+        : undefined);
+    const hasValidUid =
+      typeof author.restId === 'string' && NUMERIC_UID_RE.test(author.restId);
+    const xray = hasValidUid ? this.computeXRay(author) : undefined;
+    const postXRay = this.computePostXRay(tweet);
+    const isSelf = Boolean(
+      this.viewerUid && hasValidUid && author.restId === this.viewerUid
+    );
+
+    return {
+      tweet,
+      author,
+      decision,
+      xray,
+      postXRay,
+      isSelf,
+      isCollapsedBar: isCollapsedBar || Boolean(decision?.blocked),
+      ...(record?.collapse?.toggle
+        ? { toggleCollapse: record.collapse.toggle }
+        : {}),
+      ...(cachedAvatarUrl ? { cachedAvatarUrl } : {}),
+      ...(photoCache.length > 0 ? { photoCache } : {}),
+      ...(quotedPhotoCache.length > 0 ? { quotedPhotoCache } : {}),
+      ...(videoHandoff ? { videoHandoff } : {}),
+      ...(videoHandoffs.length > 0 ? { videoHandoffs } : {}),
+      ...(quotedVideoHandoff ? { quotedVideoHandoff } : {}),
+      ...(quotedVideoHandoffs.length > 0 ? { quotedVideoHandoffs } : {}),
+    };
+  }
+  buildQuickPeekTargetFromTweet(rawTweet: ExtractedTweet): QuickPeekTargetInfo {
+    const cached = rawTweet.tweetId
+      ? this.tweets.get(rawTweet.tweetId)
+      : undefined;
+    const tweet: ExtractedTweet = cached
+      ? {
+          ...rawTweet,
+          ...cached,
+          mediaItems: cached.mediaItems?.length
+            ? cached.mediaItems
+            : rawTweet.mediaItems,
+          urlMap: cached.urlMap ?? rawTweet.urlMap,
+        }
+      : rawTweet;
+    if (tweet.tweetId && isValidTweet(tweet)) {
+      this.upsertTweet(tweet);
+    }
+    const author =
+      tweet.author?.screenName &&
+      this.authors.get(tweet.author.screenName.toLowerCase())
+        ? {
+            ...this.authors.get(tweet.author.screenName.toLowerCase())!,
+            ...tweet.author,
+          }
+        : tweet.author;
+    const decision =
+      this.config && tweet.tweetId
+        ? evaluateTweet(
+            tweet,
+            this.config,
+            this.snapshot,
+            this.tracker,
+            false,
+            this.duplicateTracker,
+            this.evalOptions()
+          )
+        : undefined;
+    const hasValidUid =
+      typeof author.restId === 'string' && NUMERIC_UID_RE.test(author.restId);
+    const xray = hasValidUid ? this.computeXRay(author) : undefined;
+    const postXRay = this.computePostXRay(tweet);
+    const isSelf = Boolean(
+      this.viewerUid && hasValidUid && author.restId === this.viewerUid
+    );
+    return {
+      tweet,
+      author,
+      decision,
+      xray,
+      postXRay,
+      isSelf,
+      isCollapsedBar: Boolean(decision?.blocked),
+    };
   }
   stop() {
     this.dispose();

@@ -330,6 +330,31 @@ export interface UICleanConfig {
   hideFloatingGrok: boolean;
 }
 
+export type QuickPeekReplyLoadMode = 'on_demand' | 'auto';
+
+export interface QuickPeekConfig {
+  enabled: boolean;
+  replyLoadMode: QuickPeekReplyLoadMode;
+  closeOnRightClick?: boolean;
+  closeOnSpace?: boolean;
+  closeOnMidOrDblClick?: boolean;
+  closeOnMouseLeave?: boolean;
+  dismissedIntroTip?: boolean;
+}
+
+export type ExtractedMediaType = 'photo' | 'video' | 'animated_gif';
+
+export interface ExtractedMediaItem {
+  type: ExtractedMediaType;
+  url: string;
+  origUrl?: string;
+  videoUrl?: string;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  alt?: string;
+}
+
 export interface FeedCleanerRuleConfig {
   enabled: boolean;
   stripDiscoverMore: boolean;
@@ -595,6 +620,7 @@ export interface FilterConfig {
   showInlineXRayPills?: boolean;
   postXRay?: PostXRayConfig;
   uiClean?: UICleanConfig;
+  quickPeek?: QuickPeekConfig;
   /**
    * Action & Cloud Privacy Settings
    */
@@ -666,7 +692,11 @@ export interface ExtractedTweet {
   createdAtMs?: number;
   text: string;
   cardText?: string;
+  articleTitle?: string;
+  articlePreview?: string;
   mediaAltText?: string;
+  mediaItems?: ExtractedMediaItem[];
+  retweetedTweetId?: string;
   retweetedText?: string;
   retweetedCardText?: string;
   retweetedCreatedAtMs?: number;
@@ -676,12 +706,15 @@ export interface ExtractedTweet {
   retweetedQuoteCount?: number;
   retweetedReplyCount?: number;
   retweetedRetweetCount?: number;
+  quotedTweetId?: string;
   quotedText?: string;
   quotedCardText?: string;
   quotedCreatedAtMs?: number;
+  quotedMediaItems?: ExtractedMediaItem[];
   lang?: string;
   hasMedia?: boolean;
   urls: string[];
+  urlMap?: Record<string, string>;
   retweetedUrls?: string[];
   quotedUrls?: string[];
   hashtagCount: number;
@@ -753,6 +786,24 @@ export interface InterceptionDecision {
   impersonatedTarget?: ImpersonatedTargetInfo;
   suspectedFalsePositive?: boolean;
   suspectedSignals?: SuspectedFalsePositiveSignal[];
+}
+
+export interface QuickPeekHiddenReplyItem {
+  tweet: ExtractedTweet;
+  reasonText: string;
+  ruleId?: TriggeredRuleId;
+}
+
+export interface QuickPeekThreadResult {
+  focalTweetId: string;
+  focalTweet?: ExtractedTweet;
+  parentTweet?: ExtractedTweet;
+  ancestorChain?: ExtractedTweet[];
+  selfThread: ExtractedTweet[];
+  cleanReplies: ExtractedTweet[];
+  hiddenReplies: QuickPeekHiddenReplyItem[];
+  totalHiddenCount: number;
+  fetchedAt: number;
 }
 
 /** Values captured at decision time, never reconstructed from today's settings. */

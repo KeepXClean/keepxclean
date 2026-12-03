@@ -311,6 +311,37 @@ export default defineBackground(() => {
         await Promise.all(xTabs.map((t) => chrome.tabs.reload(t.id!)));
         return { reloaded: xTabs.length };
       }
+      case 'tabs.openBackground': {
+        assert(
+          typeof action.url === 'string' &&
+            action.url.length > 0 &&
+            action.url.length <= 2048,
+          e.invalidString('url')
+        );
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(action.url.trim());
+        } catch {
+          throw new Error(e.invalidString('url'));
+        }
+        assert(
+          (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') &&
+            !parsedUrl.username &&
+            !parsedUrl.password,
+          e.invalidString('url')
+        );
+        const created = await chrome.tabs.create({
+          url: parsedUrl.toString(),
+          active: false,
+          ...(sender.tab?.index !== undefined
+            ? { index: sender.tab.index + 1 }
+            : {}),
+          ...(sender.tab?.id !== undefined
+            ? { openerTabId: sender.tab.id }
+            : {}),
+        });
+        return { tabId: created.id };
+      }
       case 'options.open':
         return openOptionsPage(action.page, action.query);
       case 'block.start':

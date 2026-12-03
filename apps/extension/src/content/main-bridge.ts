@@ -19,6 +19,7 @@ const ALLOWED_NATIVE_RESULT_KEYS = new Set([
   'viewerUid',
   'user',
   'aboutAccount',
+  'quickPeekThread',
 ]);
 
 const ALLOWED_ABOUT_ACCOUNT_KEYS = new Set([
@@ -387,6 +388,28 @@ function isValidNativeResultPayload(
       return false;
     }
   }
+  if (cleanData.quickPeekThread !== undefined) {
+    if (
+      !cleanData.quickPeekThread ||
+      typeof cleanData.quickPeekThread !== 'object' ||
+      Array.isArray(cleanData.quickPeekThread)
+    ) {
+      return false;
+    }
+    const qt = cleanData.quickPeekThread as Record<string, unknown>;
+    if (
+      typeof qt.focalTweetId !== 'string' ||
+      !/^\d{1,30}$/.test(qt.focalTweetId) ||
+      (qt.ancestorChain !== undefined && !Array.isArray(qt.ancestorChain)) ||
+      !Array.isArray(qt.selfThread) ||
+      !Array.isArray(qt.cleanReplies) ||
+      !Array.isArray(qt.hiddenReplies) ||
+      typeof qt.totalHiddenCount !== 'number' ||
+      typeof qt.fetchedAt !== 'number'
+    ) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -409,7 +432,10 @@ export function createMainBridge() {
     try {
       const detail = readSafeEventDetail(event);
       if (!detail.ok) return;
-      const cloned = cloneSafeMainPayload(detail.value, 6);
+      const cloned = cloneSafeMainPayload(detail.value, 10, undefined, {
+        remaining: 120_000,
+        containers: 2_500,
+      });
       if (
         !cloned.ok ||
         !cloned.value ||

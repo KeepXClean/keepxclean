@@ -2,6 +2,7 @@ import {
   applyPresetToConfig,
   createDefaultConfig,
   createDefaultPostXRayConfig,
+  createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
   isCloudKeywordLangGroup,
   MAX_ACCOUNT_NOTES,
@@ -181,7 +182,8 @@ export function applyConfigCommand(
   switch (command.type) {
     case 'config.patch': {
       const rawPatch = record(command.patch, 'patch');
-      const { rules, sceneModes, postXRay, uiClean, ...fields } = rawPatch;
+      const { rules, sceneModes, postXRay, uiClean, quickPeek, ...fields } =
+        rawPatch;
       const allowed = new Set([
         'locale',
         'theme',
@@ -266,6 +268,14 @@ export function applyConfigCommand(
           ...createDefaultUICleanConfig(),
           ...next.uiClean,
           ...(rawUc as Partial<NonNullable<FilterConfig['uiClean']>>),
+        };
+      }
+      if (quickPeek !== undefined) {
+        const rawQp = record(quickPeek, 'quickPeek');
+        next.quickPeek = {
+          ...createDefaultQuickPeekConfig(),
+          ...next.quickPeek,
+          ...(rawQp as Partial<NonNullable<FilterConfig['quickPeek']>>),
         };
       }
       if (rules !== undefined) {

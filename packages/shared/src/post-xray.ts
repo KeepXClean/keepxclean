@@ -27,6 +27,7 @@ import type {
   PostXRayConfig,
   PostXRayReport,
   PostXRaySignalItem,
+  QuickPeekConfig,
   SupportedLocale,
   TopSignalEntry,
   UICleanConfig,
@@ -49,6 +50,27 @@ export function createDefaultUICleanConfig(): UICleanConfig {
     hideSidebarWhoToFollow: false,
     hideFloatingGrok: false,
   };
+}
+
+export function createDefaultQuickPeekConfig(): QuickPeekConfig {
+  return {
+    enabled: true,
+    replyLoadMode: 'on_demand',
+  };
+}
+
+export function isDefaultQuickPeekConfig(
+  qp?: QuickPeekConfig | null
+): boolean {
+  if (!qp) return true;
+  return (
+    qp.enabled === true &&
+    qp.replyLoadMode === 'on_demand' &&
+    qp.closeOnRightClick !== false &&
+    !qp.closeOnSpace &&
+    !qp.closeOnMidOrDblClick &&
+    !qp.closeOnMouseLeave
+  );
 }
 
 export function createDefaultFeedCleanerConfig(

@@ -2,6 +2,7 @@ import {
   createDefaultPostXRayConfig,
   createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
+  isDefaultQuickPeekConfig,
   MAX_ACCOUNT_NOTES,
   type AccountNoteEntry,
   type FilterConfig,
@@ -25,6 +26,7 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'showInlineXRayPills',
   'postXRay',
   'uiClean',
+  'quickPeek',
   'locale',
   'theme',
   'enableCloudKeywords',
@@ -549,6 +551,14 @@ export function extractSyncedPayload(
       config.postXRay ?? createDefaultPostXRayConfig()
     ),
     uiClean: structuredClone(config.uiClean ?? createDefaultUICleanConfig()),
+    ...(config.quickPeek && !isDefaultQuickPeekConfig(config.quickPeek)
+      ? (() => {
+          const { dismissedIntroTip: _localOnly, ...syncedQp } =
+            structuredClone(config.quickPeek);
+          void _localOnly;
+          return { quickPeek: syncedQp };
+        })()
+      : {}),
     locale: config.locale,
     theme: config.theme,
     enableCloudKeywords: config.enableCloudKeywords,
@@ -667,6 +677,9 @@ export async function computePreMigrationSyncedHashes(
       }
       if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'uiClean')) {
         delete payloadObj.uiClean;
+      }
+      if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'quickPeek')) {
+        delete payloadObj.quickPeek;
       }
       const pRules = payloadObj.rules as Record<string, unknown> | undefined;
       if (pRules) {

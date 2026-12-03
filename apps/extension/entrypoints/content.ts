@@ -11,6 +11,7 @@ import {
   type HandleHistoryRecord,
   type InterceptionLogEntry,
   type ProtectedAnchor,
+  type QuickPeekThreadResult,
   type TopSignalEntry,
   type ViewerProfile,
 } from '@keepxclean/shared';
@@ -678,6 +679,29 @@ export default defineContentScript({
       return res.aboutAccount;
     };
 
+    const queryTweetDetail = async (
+      focalTweetId: string,
+      loadMode: 'auto' | 'manual',
+      screenName?: string
+    ): Promise<QuickPeekThreadResult> => {
+      const res = await bridge.request('FETCH_TWEET_DETAIL', {
+        focalTweetId,
+        loadMode,
+        ...(screenName ? { screenName } : {}),
+      });
+      if (!res.ok || !res.quickPeekThread) {
+        const err = new Error(res.error || 'Unable to load thread') as Error & {
+          code?: string;
+        };
+        if (res.code) err.code = res.code;
+        throw err;
+      }
+      if (res.quickPeekThread.focalTweet) {
+        controller?.upsertTweet(res.quickPeekThread.focalTweet);
+      }
+      return res.quickPeekThread;
+    };
+
     window.addEventListener('KXC_VIEWER_DETECTED', viewer);
     window.addEventListener('KXC_GRAPHQL_PROCESSED', graphql);
     window.addEventListener('KXC_NATIVE_BLOCK_DETECTED', nativeBlock);
@@ -713,6 +737,7 @@ export default defineContentScript({
           React.createElement(ContentApp, {
             controller: controller!,
             onQueryAboutAccount: queryAboutAccount,
+            onQueryTweetDetail: queryTweetDetail,
           })
         );
         return root;

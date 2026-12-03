@@ -33,6 +33,11 @@ export {
   POST_XRAY_UI_LOCALES,
   type PostXRayUiMessages,
 } from './post-xray-locales';
+export {
+  getQuickPeekUiMessages,
+  QUICK_PEEK_UI_LOCALES,
+  type QuickPeekUiMessages,
+} from './quick-peek-locales';
 
 export const LOCALES: Record<SupportedLocale, ExtensionMessages> = {
   en,

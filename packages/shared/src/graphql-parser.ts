@@ -11,12 +11,16 @@ import type {
   CrowdBlockSnapshot,
   EvaluateTweetOptions,
   ExtractedAuthor,
+  ExtractedMediaItem,
+  ExtractedMediaType,
   ExtractedTweet,
   FilterConfig,
   FocalTweetAuthor,
   InterceptionDecision,
   InterceptionLogEntry,
   ParodyDeclarationLabel,
+  QuickPeekHiddenReplyItem,
+  QuickPeekThreadResult,
   ReplyRestrictionKind,
   TimelineFeed,
   TweetScene,
@@ -296,16 +300,16 @@ export function mergeAuthors(
 export function unwrapTweetResult(rawResult: any): any {
   if (!rawResult || typeof rawResult !== 'object') return null;
   if (
-    rawResult.__typename === 'TweetWithVisibilityResults' &&
-    rawResult.tweet
-  ) {
-    return rawResult.tweet;
-  }
-  if (
     rawResult.__typename === 'TweetTombstone' ||
     rawResult.__typename === 'TweetUnavailable'
   ) {
     return null;
+  }
+  if (rawResult.tweet && typeof rawResult.tweet === 'object') {
+    return rawResult.tweet;
+  }
+  if (rawResult.visibilityResults?.tweet) {
+    return rawResult.visibilityResults.tweet;
   }
   return rawResult;
 }
@@ -317,17 +321,25 @@ function toNonNegativeFiniteCount(raw: unknown): number {
 
 /**
  * Extracts normalized ExtractedAuthor from an X GraphQL user result object
- * (supports both X 2026 schema `tweet_counts`/`relationship_counts`/`verification` and `legacy` schema).
+ * (supports X 2026 Relay `user_results` / `author` wrappers, `tweet_counts`/`relationship_counts`/`verification`, and `legacy` schema).
  */
 export function extractAuthorFromUserResult(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   rawUserResult: any
 ): ExtractedAuthor | null {
   if (!rawUserResult || typeof rawUserResult !== 'object') return null;
-  const userResult =
-    rawUserResult.__typename === 'UserResults' && rawUserResult.result
+  const outerRestId = rawUserResult.rest_id;
+  const unwrappedResult =
+    rawUserResult.result && typeof rawUserResult.result === 'object'
       ? rawUserResult.result
       : rawUserResult;
+  const userResult =
+    unwrappedResult.author &&
+    typeof unwrappedResult.author === 'object' &&
+    !unwrappedResult.core &&
+    !unwrappedResult.legacy
+      ? unwrappedResult.author
+      : unwrappedResult;
 
   const legacy = userResult.legacy ?? {};
   const core = userResult.core ?? {};
@@ -335,7 +347,12 @@ export function extractAuthorFromUserResult(
   const relCounts = userResult.relationship_counts ?? {};
 
   const restId = String(
-    userResult.rest_id ?? userResult.id_str ?? legacy.id_str ?? ''
+    userResult.rest_id ??
+      unwrappedResult.author?.rest_id ??
+      outerRestId ??
+      userResult.id_str ??
+      legacy.id_str ??
+      ''
   );
   const screenName = String(core.screen_name ?? legacy.screen_name ?? '');
   if (!restId && !screenName) return null;
@@ -432,7 +449,12 @@ export function extractAuthorFromUserResult(
       : undefined;
 
   const avatarUrl =
-    userResult.avatar?.image_url ?? legacy.profile_image_url_https ?? undefined;
+    userResult.avatar?.image_url ??
+    unwrappedResult.avatar?.image_url ??
+    rawUserResult.avatar?.image_url ??
+    userResult.profile_image_url_https ??
+    legacy.profile_image_url_https ??
+    undefined;
   const defaultProfileImage = Boolean(
     legacy.default_profile_image ??
       (typeof avatarUrl === 'string' && avatarUrl.includes('default_profile'))
@@ -706,6 +728,57 @@ function mergeUniqueStrings(primary: string[], extra: string[]): string[] {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractTcoUrlMap(...rawTweets: any[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const rawUrlLists = [
+      rt.url_entities,
+      rt.details?.url_entities,
+      rt.legacy?.entities?.urls,
+      rt.note_tweet?.note_tweet_results?.result?.entity_set?.urls,
+    ];
+    for (const list of rawUrlLists) {
+      if (!Array.isArray(list)) continue;
+      for (const u of list) {
+        if (count >= 32) break;
+        const shortUrl = typeof u?.url === 'string' ? u.url.trim() : '';
+        const expanded =
+          typeof u?.unwound_url === 'string' && u.unwound_url.trim()
+            ? u.unwound_url.trim()
+            : typeof u?.expanded_url === 'string'
+              ? u.expanded_url.trim()
+              : '';
+        if (
+          shortUrl &&
+          expanded &&
+          /^https?:\/\/t\.co\/[a-zA-Z0-9]+$/i.test(shortUrl) &&
+          /^https?:\/\//i.test(expanded) &&
+          expanded.length <= 2048 &&
+          !Object.prototype.hasOwnProperty.call(out, shortUrl)
+        ) {
+          try {
+            const parsed = new URL(expanded);
+            if (
+              (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+              !parsed.username &&
+              !parsed.password
+            ) {
+              out[shortUrl] = parsed.toString();
+              count++;
+            }
+          } catch {
+            // Ignore malformed URL entity
+          }
+        }
+      }
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractExpandedUrls(...rawTweets: any[]): string[] {
   const urls: string[] = [];
   const seen = new Set<string>();
@@ -800,6 +873,248 @@ function extractReplyRestriction(rawTweet: any): ReplyRestrictionKind | undefine
   return 'following';
 }
 
+const SAFE_TWIMG_HOST_RE = /^(?:pbs|video|abs)\.twimg\.com$/i;
+
+export function isSafeTwimgMediaUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      parsed.protocol === 'https:' &&
+      SAFE_TWIMG_HOST_RE.test(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function buildTwimgPhotoUrls(rawUrl: string): {
+  previewUrl: string;
+  origUrl: string;
+} {
+  try {
+    const preview = new URL(rawUrl.trim());
+    const orig = new URL(rawUrl.trim());
+    if (preview.hostname.toLowerCase() === 'pbs.twimg.com') {
+      if (!preview.searchParams.has('name')) {
+        preview.searchParams.set('name', 'large');
+      }
+      orig.searchParams.set('name', 'orig');
+    }
+    return { previewUrl: preview.toString(), origUrl: orig.toString() };
+  } catch {
+    return { previewUrl: rawUrl.trim(), origUrl: rawUrl.trim() };
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractArticleFields(...rawTweets: any[]): {
+  articleTitle?: string;
+  articlePreview?: string;
+} {
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const articleRes =
+      rt.article?.article_results?.result ?? rt.article?.result;
+    if (!articleRes || typeof articleRes !== 'object') continue;
+    const title =
+      typeof articleRes.title === 'string' && articleRes.title.trim()
+        ? articleRes.title.trim().slice(0, 300)
+        : undefined;
+    const rawPreview = articleRes.preview_text ?? articleRes.summary;
+    const preview =
+      typeof rawPreview === 'string' && rawPreview.trim()
+        ? rawPreview.trim().slice(0, 800)
+        : undefined;
+    if (title || preview) {
+      return {
+        ...(title ? { articleTitle: title } : {}),
+        ...(preview ? { articlePreview: preview } : {}),
+      };
+    }
+  }
+  return {};
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractUnifiedCardMediaEntities(rt: any): unknown[] {
+  const card = rt?.card;
+  if (!card || typeof card !== 'object') return [];
+  const bindings = card.legacy?.binding_values ?? card.binding_values;
+  let rawUc: unknown;
+  if (Array.isArray(bindings)) {
+    const found = bindings.find(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (b: any) => b && typeof b === 'object' && b.key === 'unified_card'
+    );
+    rawUc =
+      found?.value?.string_value ??
+      found?.string_value ??
+      (typeof found?.value === 'string' ? found.value : undefined);
+  } else if (bindings && typeof bindings === 'object') {
+    const entry = bindings.unified_card;
+    rawUc =
+      typeof entry === 'string'
+        ? entry
+        : (entry?.string_value ?? entry?.value?.string_value);
+  }
+  if (typeof rawUc !== 'string' || rawUc.length < 4 || rawUc.length > 32768) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(rawUc);
+    if (parsed?.media_entities && typeof parsed.media_entities === 'object') {
+      return Object.values(parsed.media_entities);
+    }
+  } catch {
+    // Ignore malformed unified_card JSON
+  }
+  return [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function extractMediaItems(...rawTweets: any[]): ExtractedMediaItem[] {
+  const out: ExtractedMediaItem[] = [];
+  const seenIndexByKey = new Map<string, number>();
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const lists = [
+      rt.media_entities2,
+      rt.details?.media_entities2,
+      rt.content?.media_entities2,
+      rt.media_entities,
+      rt.details?.media_entities,
+      rt.content?.media_entities,
+      rt.legacy?.extended_entities?.media,
+      rt.legacy?.entities?.media,
+      rt.note_tweet?.note_tweet_results?.result?.media?.inline_media?.map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (im: any) => im?.media ?? im
+      ),
+      extractUnifiedCardMediaEntities(rt),
+    ];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const rawType = String(item.type ?? 'photo').toLowerCase();
+        const type: ExtractedMediaType =
+          rawType === 'video'
+            ? 'video'
+            : rawType === 'animated_gif'
+              ? 'animated_gif'
+              : 'photo';
+        const rawPoster = item.media_url_https ?? item.url;
+        const posterUrl = isSafeTwimgMediaUrl(rawPoster)
+          ? rawPoster.trim()
+          : undefined;
+
+        let bestVideoUrl: string | undefined;
+        let bestBitrate = -1;
+        if (type === 'video' || type === 'animated_gif') {
+          const variants = item.video_info?.variants;
+          if (Array.isArray(variants)) {
+            for (const v of variants) {
+              if (!v || typeof v !== 'object' || !isSafeTwimgMediaUrl(v.url)) {
+                continue;
+              }
+              const ct = String(v.content_type ?? '').toLowerCase();
+              if (ct !== 'video/mp4' && !/\.mp4(?:[?#]|$)/i.test(v.url)) {
+                continue;
+              }
+              const br =
+                typeof v.bitrate === 'number' && Number.isFinite(v.bitrate)
+                  ? v.bitrate
+                  : 0;
+              if (br >= bestBitrate) {
+                bestBitrate = br;
+                bestVideoUrl = v.url.trim();
+              }
+            }
+          }
+        }
+
+        if (!posterUrl && !bestVideoUrl) continue;
+        const rawDuration = item.video_info?.duration_millis;
+        const durationMs =
+          typeof rawDuration === 'number' &&
+          Number.isFinite(rawDuration) &&
+          rawDuration > 0
+            ? Math.round(rawDuration)
+            : undefined;
+
+        const dedupKey = String(
+          item.id_str ?? item.media_key ?? bestVideoUrl ?? posterUrl
+        );
+        const existingIdx = seenIndexByKey.get(dedupKey);
+        if (existingIdx !== undefined) {
+          const prev = out[existingIdx];
+          if (prev && bestVideoUrl && !prev.videoUrl) {
+            out[existingIdx] = {
+              ...prev,
+              type,
+              videoUrl: bestVideoUrl,
+              ...(durationMs ? { durationMs } : {}),
+            };
+          }
+          continue;
+        }
+        if (out.length >= 8) continue;
+        seenIndexByKey.set(dedupKey, out.length);
+
+        const rawWidth =
+          item.original_info?.width ?? item.sizes?.large?.w ?? undefined;
+        const rawHeight =
+          item.original_info?.height ?? item.sizes?.large?.h ?? undefined;
+        const width =
+          typeof rawWidth === 'number' &&
+          Number.isFinite(rawWidth) &&
+          rawWidth > 0
+            ? Math.round(rawWidth)
+            : undefined;
+        const height =
+          typeof rawHeight === 'number' &&
+          Number.isFinite(rawHeight) &&
+          rawHeight > 0
+            ? Math.round(rawHeight)
+            : undefined;
+        const rawAlt = item.ext_alt_text ?? item.alt_text;
+        const alt =
+          typeof rawAlt === 'string' && rawAlt.trim()
+            ? rawAlt.trim().slice(0, 500)
+            : undefined;
+
+        if (type === 'photo' && posterUrl) {
+          const { previewUrl, origUrl } = buildTwimgPhotoUrls(posterUrl);
+          out.push({
+            type: 'photo',
+            url: previewUrl,
+            origUrl,
+            ...(width ? { width } : {}),
+            ...(height ? { height } : {}),
+            ...(alt ? { alt } : {}),
+          });
+        } else {
+          out.push({
+            type,
+            url: posterUrl ?? bestVideoUrl!,
+            ...(bestVideoUrl ? { videoUrl: bestVideoUrl } : {}),
+            ...(durationMs ? { durationMs } : {}),
+            ...(width ? { width } : {}),
+            ...(height ? { height } : {}),
+            ...(alt ? { alt } : {}),
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Extracts normalized ExtractedTweet from an X GraphQL timeline itemContent object
  * (supports both 2026 `details`/`counts`/`content` schema and `legacy` schema).
@@ -815,14 +1130,18 @@ export function extractTweetFromItemContent(
 ): ExtractedTweet | null {
   if (!itemContent || typeof itemContent !== 'object') return null;
 
-  const rawTweet = unwrapTweetResult(itemContent.tweet_results?.result);
+  const tweetResultsWrapper =
+    itemContent.tweet_results ?? itemContent.tweetResult;
+  const rawTweet = unwrapTweetResult(tweetResultsWrapper?.result);
   if (!rawTweet) return null;
 
   const legacy = rawTweet.legacy ?? {};
   const details = rawTweet.details ?? {};
   const counts = rawTweet.counts ?? {};
 
-  const tweetId = String(rawTweet.rest_id ?? legacy.id_str ?? '');
+  const tweetId = String(
+    rawTweet.rest_id ?? tweetResultsWrapper?.rest_id ?? legacy.id_str ?? ''
+  );
   if (!tweetId) return null;
 
   const isFocal = Boolean(focalTweetId && tweetId === focalTweetId);
@@ -832,7 +1151,7 @@ export function extractTweetFromItemContent(
   }
 
   const userResult =
-    rawTweet.core?.user_results?.result ?? rawTweet.core?.user_result?.result;
+    rawTweet.core?.user_results ?? rawTweet.core?.user_result;
   const author = extractAuthorFromUserResult(userResult);
   if (!author) return null;
 
@@ -859,10 +1178,15 @@ export function extractTweetFromItemContent(
     rawTweetCreatedAtMs
   );
 
-  // Full text (handles NoteTweet, 2026 details.full_text, and legacy.full_text)
+  // Full text (handles NoteTweet, 2026 details.full_text / content.text, and legacy.full_text)
   const noteTweetText = rawTweet.note_tweet?.note_tweet_results?.result?.text;
   const text = String(
-    noteTweetText ?? details.full_text ?? legacy.full_text ?? legacy.text ?? ''
+    noteTweetText ??
+      details.full_text ??
+      rawTweet.content?.text ??
+      legacy.full_text ??
+      legacy.text ??
+      ''
   );
 
   // Unwrap Retweet before Quote so Retweet-of-Quote also captures quotedRaw
@@ -878,14 +1202,12 @@ export function extractTweetFromItemContent(
   );
   const quotedAuthor = quotedRaw
     ? (extractAuthorFromUserResult(
-        quotedRaw.core?.user_results?.result ??
-          quotedRaw.core?.user_result?.result
+        quotedRaw.core?.user_results ?? quotedRaw.core?.user_result
       ) ?? undefined)
     : undefined;
   const retweetedAuthor = retweetedRaw
     ? (extractAuthorFromUserResult(
-        retweetedRaw.core?.user_results?.result ??
-          retweetedRaw.core?.user_result?.result
+        retweetedRaw.core?.user_results ?? retweetedRaw.core?.user_result
       ) ?? undefined)
     : undefined;
 
@@ -924,6 +1246,7 @@ export function extractTweetFromItemContent(
     ? extractCardMetadata(quotedRaw)
     : { urls: [] as string[] };
 
+  const urlMap = extractTcoUrlMap(rawTweet, retweetedRaw, quotedRaw);
   const rtUrls = retweetedRaw
     ? mergeUniqueStrings(extractExpandedUrls(retweetedRaw, rawTweet), rtCard.urls)
     : [];
@@ -942,12 +1265,17 @@ export function extractTweetFromItemContent(
   const cashtagCount = Math.max(outerTags.cashtags, rtTags.cashtags);
 
   const mediaLists = [
+    rawTweet.media_entities2,
+    details.media_entities2,
+    rawTweet.content?.media_entities2,
     rawTweet.media_entities,
     details.media_entities,
     legacy.extended_entities?.media,
     legacy.entities?.media,
   ];
-  const hasMedia = mediaLists.some((m) => Array.isArray(m) && m.length > 0);
+  const hasMedia =
+    mediaLists.some((m) => Array.isArray(m) && m.length > 0) ||
+    extractUnifiedCardMediaEntities(rawTweet).length > 0;
   const altParts: string[] = [];
   const seenAlts = new Set<string>();
   let altTotalLen = 0;
@@ -968,6 +1296,19 @@ export function extractTweetFromItemContent(
     }
   }
   const mediaAltText = altParts.length > 0 ? altParts.join(' · ') : undefined;
+  const mediaItems = retweetedRaw
+    ? extractMediaItems(retweetedRaw, rawTweet)
+    : extractMediaItems(rawTweet);
+  const quotedMediaItems = quotedRaw ? extractMediaItems(quotedRaw) : [];
+  const articleFields = retweetedRaw
+    ? extractArticleFields(retweetedRaw, rawTweet)
+    : extractArticleFields(rawTweet);
+  const rawRetweetedId = retweetedRaw
+    ? String(retweetedRaw.rest_id ?? retweetedRaw.legacy?.id_str ?? '')
+    : '';
+  const rawQuotedId = quotedRaw
+    ? String(quotedRaw.rest_id ?? quotedRaw.legacy?.id_str ?? '')
+    : '';
 
   const lang = normalizeTweetLang(
     details.lang ??
@@ -986,10 +1327,16 @@ export function extractTweetFromItemContent(
   const inReplyToTweetId =
     details.in_reply_to_status_id_str ??
     rawTweet.in_reply_to_status_id_str ??
+    rawTweet.reply_to_results?.rest_id ??
+    rawTweet.reply_to_results?.result?.rest_id ??
     legacy.in_reply_to_status_id_str;
   const inReplyToUserId =
     details.in_reply_to_user_id_str ??
     rawTweet.in_reply_to_user_id_str ??
+    rawTweet.reply_to_user_results?.rest_id ??
+    rawTweet.reply_to_user_results?.result?.rest_id ??
+    rawTweet.reply_to_results?.result?.core?.user_results?.rest_id ??
+    rawTweet.reply_to_results?.result?.core?.user_results?.result?.rest_id ??
     legacy.in_reply_to_user_id_str;
   const isReply = Boolean(
     !isFocal && (inReplyToTweetId || scene === 'reply')
@@ -1073,7 +1420,15 @@ export function extractTweetFromItemContent(
     ...(createdAtMs !== undefined ? { createdAtMs } : {}),
     text,
     ...(primaryCard.cardText ? { cardText: primaryCard.cardText } : {}),
+    ...(articleFields.articleTitle
+      ? { articleTitle: articleFields.articleTitle }
+      : {}),
+    ...(articleFields.articlePreview
+      ? { articlePreview: articleFields.articlePreview }
+      : {}),
     ...(mediaAltText ? { mediaAltText } : {}),
+    ...(mediaItems.length > 0 ? { mediaItems } : {}),
+    ...(rawRetweetedId ? { retweetedTweetId: rawRetweetedId } : {}),
     ...(retweetedText !== undefined ? { retweetedText } : {}),
     ...(rtCard.cardText ? { retweetedCardText: rtCard.cardText } : {}),
     ...(retweetedCreatedAtMs !== undefined ? { retweetedCreatedAtMs } : {}),
@@ -1083,12 +1438,15 @@ export function extractTweetFromItemContent(
     ...(retweetedQuoteCount > 0 ? { retweetedQuoteCount } : {}),
     ...(retweetedReplyCount > 0 ? { retweetedReplyCount } : {}),
     ...(retweetedRetweetCount > 0 ? { retweetedRetweetCount } : {}),
+    ...(rawQuotedId ? { quotedTweetId: rawQuotedId } : {}),
     quotedText,
     ...(quotedCard.cardText ? { quotedCardText: quotedCard.cardText } : {}),
     ...(quotedCreatedAtMs !== undefined ? { quotedCreatedAtMs } : {}),
+    ...(quotedMediaItems.length > 0 ? { quotedMediaItems } : {}),
     lang,
     hasMedia,
     urls,
+    ...(urlMap ? { urlMap } : {}),
     ...(rtUrls.length > 0 ? { retweetedUrls: rtUrls } : {}),
     ...(quotedUrls.length > 0 ? { quotedUrls } : {}),
     hashtagCount,
@@ -1141,13 +1499,18 @@ export interface GraphqlProcessResult {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function locateFocalAuthor(node: any, focalTweetId: string, depth = 0): ExtractedAuthor | undefined {
   if (!node || typeof node !== 'object' || depth > 14) return undefined;
-  const rawTweet = unwrapTweetResult(node.tweet_results?.result);
-  if (rawTweet) {
-    const id = String(rawTweet.rest_id ?? rawTweet.legacy?.id_str ?? '');
+  const rawTweet = unwrapTweetResult(node.tweet_results?.result ?? node.result);
+  if (rawTweet && (node.tweet_results || node.rest_id === focalTweetId)) {
+    const id = String(
+      rawTweet.rest_id ??
+        node.tweet_results?.rest_id ??
+        node.rest_id ??
+        rawTweet.legacy?.id_str ??
+        ''
+    );
     if (id === focalTweetId) {
       const userRes =
-        rawTweet.core?.user_results?.result ??
-        rawTweet.core?.user_result?.result;
+        rawTweet.core?.user_results ?? rawTweet.core?.user_result;
       return extractAuthorFromUserResult(userRes) ?? undefined;
     }
   }
@@ -1308,7 +1671,12 @@ export function processGraphqlResponsePayload(
     if (isPromoted) return false;
     const rawTweet = unwrapTweetResult(itemContent.tweet_results?.result);
     if (!rawTweet) return false;
-    const rawId = String(rawTweet.rest_id ?? rawTweet.legacy?.id_str ?? '');
+    const rawId = String(
+      rawTweet.rest_id ??
+        itemContent.tweet_results?.rest_id ??
+        rawTweet.legacy?.id_str ??
+        ''
+    );
     if (!rawId || (focalTweetId && rawId === focalTweetId)) return false;
     if (
       rawTweet.legacy?.retweeted_status_result?.result ||
@@ -1317,6 +1685,7 @@ export function processGraphqlResponsePayload(
         String(
           rawTweet.note_tweet?.note_tweet_results?.result?.text ??
             rawTweet.details?.full_text ??
+            rawTweet.content?.text ??
             rawTweet.legacy?.full_text ??
             rawTweet.legacy?.text ??
             ''
@@ -1326,7 +1695,7 @@ export function processGraphqlResponsePayload(
       return false;
     }
     const author = extractAuthorFromUserResult(
-      rawTweet.core?.user_results?.result ?? rawTweet.core?.user_result?.result
+      rawTweet.core?.user_results ?? rawTweet.core?.user_result
     );
     if (!author?.restId) return false;
     if (viewerUid && author.restId === viewerUid) return true;
@@ -1641,8 +2010,12 @@ export function processGraphqlResponsePayload(
             }
             const content = entry.content;
 
-            // Single tweet item (supports both `itemContent` and 2026 `content`)
-            const singleItemContent = content.itemContent ?? content.content;
+            // Single tweet item (supports `itemContent`, 2026 `content`, and x-web Relay `item.content.post`)
+            const singleItemContent =
+              content.itemContent ??
+              content.content ??
+              content.item?.content?.post ??
+              content.post;
             if (singleItemContent?.tweet_results) {
               const shouldStrip = handleItemContent(singleItemContent);
               return !shouldStrip;
@@ -1663,7 +2036,9 @@ export function processGraphqlResponsePayload(
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   content.items.some((sub: any) =>
                     isTrustedConversationItem(
-                      sub?.item?.itemContent ?? sub?.item?.content
+                      sub?.item?.itemContent ??
+                        sub?.item?.content?.post ??
+                        sub?.item?.content
                     )
                   );
                 if (moduleTrusted) {
@@ -1675,7 +2050,10 @@ export function processGraphqlResponsePayload(
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               content.items = content.items.filter((sub: any) => {
                 const subItemContent =
-                  sub?.item?.itemContent ?? sub?.item?.content;
+                  sub?.item?.itemContent ??
+                  sub?.item?.content?.post ??
+                  sub?.item?.content ??
+                  sub?.content?.post;
                 if (!subItemContent) return true;
                 const shouldStrip = handleItemContent(
                   subItemContent,
@@ -1714,7 +2092,9 @@ export function processGraphqlResponsePayload(
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               instruction.moduleItems.some((modItem: any) =>
                 isTrustedConversationItem(
-                  modItem?.item?.itemContent ?? modItem?.item?.content
+                  modItem?.item?.itemContent ??
+                    modItem?.item?.content?.post ??
+                    modItem?.item?.content
                 )
               );
             if (moduleTrusted) {
@@ -1727,7 +2107,9 @@ export function processGraphqlResponsePayload(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (modItem: any) => {
               const subItemContent =
-                modItem?.item?.itemContent ?? modItem?.item?.content;
+                modItem?.item?.itemContent ??
+                modItem?.item?.content?.post ??
+                modItem?.item?.content;
               if (!subItemContent) return true;
               const shouldStrip = handleItemContent(
                 subItemContent,
@@ -1770,4 +2152,369 @@ export function processGraphqlResponsePayload(
   }
   result.extractedTweetCount = seenExtractedTweetIds.size;
   return result;
+}
+
+function compareSnowflakeIds(a: string, b: string): number {
+  if (a === b) return 0;
+  if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
+    if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+    return a < b ? -1 : 1;
+  }
+  return a < b ? -1 : 1;
+}
+
+/**
+ * Pure read-only extractor for Quick Peek's `TweetDetail` thread & purified reply view:
+ * - Never mutates `payload` or writes interception logs
+ * - Separates the author's chronological Self-Thread from reader replies
+ * - Filters reader replies with `evaluateTweet` (`recordInWindow = false`) and groups
+ *   blocked replies into `hiddenReplies` + `totalHiddenCount`
+ */
+export function extractQuickPeekThreadFromGraphql(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any,
+  focalTweetId: string,
+  config: FilterConfig,
+  crowdSnapshot?: CrowdBlockSnapshot | null,
+  options?: EvaluateTweetOptions
+): QuickPeekThreadResult {
+  const fetchedAt = options?.nowMs ?? Date.now();
+  const emptyResult: QuickPeekThreadResult = {
+    focalTweetId,
+    selfThread: [],
+    cleanReplies: [],
+    hiddenReplies: [],
+    totalHiddenCount: 0,
+    fetchedAt,
+  };
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    typeof focalTweetId !== 'string' ||
+    !/^\d{1,30}$/.test(focalTweetId)
+  ) {
+    return emptyResult;
+  }
+
+  const locatedAuthor = locateFocalAuthor(payload, focalTweetId);
+  const focalAuthor: FocalTweetAuthor | undefined = locatedAuthor
+    ? {
+        restId: locatedAuthor.restId,
+        screenName: locatedAuthor.screenName,
+        name: locatedAuthor.name,
+        followersCount: locatedAuthor.followersCount,
+      }
+    : undefined;
+
+  const duplicateTracker = new ThreadDuplicateTracker();
+  if (focalAuthor) {
+    duplicateTracker.recordFocalAuthor(focalTweetId, focalAuthor);
+  }
+  const viewerUid =
+    typeof options?.viewerUid === 'string' && options.viewerUid.length > 0
+      ? options.viewerUid
+      : undefined;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isTrustedModuleItem = (itemContent: any): boolean => {
+    if (!itemContent || typeof itemContent !== 'object') return false;
+    if (
+      itemContent.promotedMetadata ||
+      itemContent.promoted_metadata ||
+      itemContent.TweetPromotedMetadata
+    ) {
+      return false;
+    }
+    const rawTweet = unwrapTweetResult(itemContent.tweet_results?.result);
+    if (!rawTweet) return false;
+    const rawId = String(
+      rawTweet.rest_id ??
+        itemContent.tweet_results?.rest_id ??
+        rawTweet.legacy?.id_str ??
+        ''
+    );
+    if (!rawId || rawId === focalTweetId) return false;
+    const author = extractAuthorFromUserResult(
+      rawTweet.core?.user_results ?? rawTweet.core?.user_result
+    );
+    if (!author?.restId) return false;
+    if (viewerUid && author.restId === viewerUid) return true;
+    if (
+      config.whitelistUids &&
+      Object.prototype.hasOwnProperty.call(config.whitelistUids, author.restId)
+    ) {
+      return true;
+    }
+    if (
+      config.localBlocklistUids &&
+      Object.prototype.hasOwnProperty.call(
+        config.localBlocklistUids,
+        author.restId
+      )
+    ) {
+      return false;
+    }
+    if (focalAuthor?.restId && author.restId === focalAuthor.restId) {
+      return true;
+    }
+    if (config.exemptFollowing && author.following) return true;
+    return false;
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isDiscoverEntry = (entry: any, state: { active: boolean }): boolean => {
+    if (!entry || typeof entry !== 'object') return false;
+    if (state.active) return true;
+    const entryId = String(entry.entryId ?? '').trim();
+    const content = entry.content;
+    const itemContent = content?.itemContent ?? content?.content;
+    const component = String(
+      content?.clientEventInfo?.component ??
+        itemContent?.clientEventInfo?.component ??
+        ''
+    ).trim();
+    const labelText = String(
+      itemContent?.text ?? itemContent?.labelText ?? content?.header?.text ?? ''
+    ).trim();
+    if (
+      (/^(?:label|separator|heading|cursor-showmorethreads-prompt)-/i.test(
+        entryId
+      ) ||
+        itemContent?.__typename === 'TimelineLabel' ||
+        itemContent?.itemType === 'TimelineLabel') &&
+      (/^(?:discover more|more tweets|more posts|发现更多|發掘更多|もっと見つける|더 찾아보기)$/i.test(
+        labelText
+      ) ||
+        /^(?:related_tweets|discover_more|urt_related_tweets|rux_context|tweet_detail_related)$/i.test(
+          component
+        ))
+    ) {
+      state.active = true;
+      return true;
+    }
+    return (
+      /^(?:tweetdetailrelatedtweets|relatedtweets|discover-more|discovermore|relevanceprompt)(?:[-_:]|$)/i.test(
+        entryId
+      ) ||
+      /^(?:related_tweets|discover_more|urt_related_tweets|rux_context|tweet_detail_related|suggest_ranked_organic_tweet|suggest_sc_organic_tweet)$/i.test(
+        component
+      )
+    );
+  };
+
+  const collected: ExtractedTweet[] = [];
+  const seenIds = new Set<string>();
+  const pushItem = (
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    itemContent: any,
+    trusted = false
+  ) => {
+    const t = extractTweetFromItemContent(
+      itemContent,
+      'reply',
+      focalTweetId,
+      focalAuthor,
+      undefined,
+      true
+    );
+    if (!t || seenIds.has(t.tweetId)) return;
+    seenIds.add(t.tweetId);
+    if (trusted && !t.isFocalTweet) {
+      t.conversationTrusted = true;
+    }
+    collected.push(t);
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const walk = (node: any, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 14) return;
+    if (Array.isArray(node.instructions)) {
+      for (const instruction of node.instructions) {
+        if (!instruction || typeof instruction !== 'object') continue;
+        if (Array.isArray(instruction.entries)) {
+          const discoverState = { active: false };
+          for (const entry of instruction.entries) {
+            if (!entry?.content) continue;
+            if (isDiscoverEntry(entry, discoverState)) continue;
+            const content = entry.content;
+            const single =
+              content.itemContent ??
+              content.content ??
+              content.item?.content?.post ??
+              content.post;
+            if (single?.tweet_results) {
+              pushItem(single, false);
+              continue;
+            }
+            if (Array.isArray(content.items)) {
+              const moduleTrusted = content.items.some(
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                (sub: any) =>
+                  isTrustedModuleItem(
+                    sub?.item?.itemContent ??
+                      sub?.item?.content?.post ??
+                      sub?.item?.content
+                  )
+              );
+              for (const sub of content.items) {
+                const subItem =
+                  sub?.item?.itemContent ??
+                  sub?.item?.content?.post ??
+                  sub?.item?.content ??
+                  sub?.content?.post;
+                if (subItem) pushItem(subItem, moduleTrusted);
+              }
+            }
+          }
+        }
+        if (Array.isArray(instruction.moduleItems)) {
+          const moduleTrusted = instruction.moduleItems.some(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (modItem: any) =>
+              isTrustedModuleItem(
+                modItem?.item?.itemContent ??
+                  modItem?.item?.content?.post ??
+                  modItem?.item?.content
+              )
+          );
+          for (const modItem of instruction.moduleItems) {
+            const subItem =
+              modItem?.item?.itemContent ??
+              modItem?.item?.content?.post ??
+              modItem?.item?.content;
+            if (subItem) pushItem(subItem, moduleTrusted);
+          }
+        }
+        const pinItem =
+          instruction.entry?.content?.itemContent ??
+          instruction.entry?.content?.content;
+        if (pinItem?.tweet_results) {
+          pushItem(pinItem, false);
+        }
+      }
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      const child = node[key];
+      if (child && typeof child === 'object' && !Array.isArray(child)) {
+        walk(child, depth + 1);
+      }
+    }
+  };
+
+  const topTweetRes =
+    payload?.data?.tweet_result_by_rest_id ?? payload?.data?.tweetResult;
+  if (topTweetRes?.result) {
+    pushItem({ tweet_results: topTweetRes }, false);
+  }
+
+  walk(payload, 0);
+
+  const focalTweet = collected.find((t) => t.tweetId === focalTweetId);
+  const opUid = focalTweet?.author.restId || focalAuthor?.restId;
+
+  // Reconstruct chronological upstream ancestor chain (Root Post -> ... -> Direct Parent)
+  const upstreamCandidates = collected
+    .filter(
+      (t) =>
+        t.tweetId !== focalTweetId &&
+        !t.isPromoted &&
+        t.retweetedText === undefined &&
+        compareSnowflakeIds(t.tweetId, focalTweetId) < 0
+    )
+    .sort((a, b) => compareSnowflakeIds(a.tweetId, b.tweetId));
+
+  const ancestorChain =
+    upstreamCandidates.length > 8
+      ? [upstreamCandidates[0]!, ...upstreamCandidates.slice(-7)]
+      : upstreamCandidates;
+  const parentTweet =
+    (focalTweet?.inReplyToTweetId
+      ? collected.find((t) => t.tweetId === focalTweet.inReplyToTweetId)
+      : undefined) ?? ancestorChain[ancestorChain.length - 1];
+
+  const selfThreadCandidates = collected
+    .filter(
+      (t) =>
+        Boolean(opUid) &&
+        t.author.restId === opUid &&
+        t.tweetId !== focalTweetId &&
+        !t.isPromoted &&
+        t.retweetedText === undefined &&
+        compareSnowflakeIds(t.tweetId, focalTweetId) > 0 &&
+        (!t.inReplyToUserId || t.inReplyToUserId === opUid)
+    )
+    .sort((a, b) => compareSnowflakeIds(a.tweetId, b.tweetId));
+
+  const selfThreadIds = new Set<string>([focalTweetId]);
+  const selfThread: ExtractedTweet[] = [];
+  for (const cand of selfThreadCandidates) {
+    if (!cand.inReplyToTweetId || selfThreadIds.has(cand.inReplyToTweetId)) {
+      selfThreadIds.add(cand.tweetId);
+      selfThread.push(cand);
+    }
+  }
+
+  const cleanReplies: ExtractedTweet[] = [];
+  const hiddenReplies: QuickPeekHiddenReplyItem[] = [];
+  let totalHiddenCount = 0;
+
+  for (const t of collected) {
+    if (
+      t.tweetId === focalTweetId ||
+      selfThreadIds.has(t.tweetId) ||
+      compareSnowflakeIds(t.tweetId, focalTweetId) < 0
+    ) {
+      continue;
+    }
+    if (t.isPromoted) {
+      if (config.enabled && config.rules.hidePromotedAds.enabled) {
+        totalHiddenCount++;
+      }
+      continue;
+    }
+    if (
+      focalTweet?.createdAtMs !== undefined &&
+      t.focalCreatedAtMs === undefined
+    ) {
+      t.focalCreatedAtMs = focalTweet.createdAtMs;
+    }
+    if (config.enabled) {
+      const decision = evaluateTweet(
+        t,
+        config,
+        crowdSnapshot,
+        undefined,
+        false,
+        duplicateTracker,
+        options
+      );
+      if (decision.blocked) {
+        totalHiddenCount++;
+        if (hiddenReplies.length < 40) {
+          hiddenReplies.push({
+            tweet: t,
+            reasonText: decision.reasonText || '',
+            ...(decision.ruleId ? { ruleId: decision.ruleId } : {}),
+          });
+        }
+        continue;
+      }
+    }
+    if (cleanReplies.length < 25) {
+      cleanReplies.push(t);
+    }
+  }
+
+  return {
+    focalTweetId,
+    ...(focalTweet ? { focalTweet } : {}),
+    ...(parentTweet ? { parentTweet } : {}),
+    ...(ancestorChain.length > 0 ? { ancestorChain } : {}),
+    selfThread,
+    cleanReplies,
+    hiddenReplies,
+    totalHiddenCount,
+    fetchedAt,
+  };
 }

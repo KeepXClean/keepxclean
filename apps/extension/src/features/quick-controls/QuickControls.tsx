@@ -7,10 +7,16 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 import {
+  createDefaultQuickPeekConfig,
   isSuspectedFalsePositiveLog,
   type TimedMutePreset,
 } from '@keepxclean/shared';
-import { formatCount, useI18n, usePostXRayUiI18n } from '../../i18n';
+import {
+  formatCount,
+  useI18n,
+  usePostXRayUiI18n,
+  useQuickPeekUiI18n,
+} from '../../i18n';
 import { openOptions } from '../../services/client';
 import { defaultStats } from '../../services/model';
 import { useApp, mutate } from '../../state/store';
@@ -40,6 +46,7 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
   const { data } = useApp();
   const { m, locale } = useI18n();
   const pxr = usePostXRayUiI18n();
+  const qpr = useQuickPeekUiI18n();
   const {
     config,
     stats = defaultStats(),
@@ -180,6 +187,43 @@ export function QuickControls({ drawer = false }: { drawer?: boolean }) {
           <Presentation
             config={config}
             onChanged={() => setNeedsReloadHint(true)}
+          />
+        </div>
+
+        <div
+          className="row between"
+          data-kxc-quick-peek-toggle="true"
+          style={{
+            padding: '7px 10px',
+            borderRadius: 9,
+            border: '1px solid var(--border)',
+            background: 'var(--surface-subtle)',
+            gap: 8,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 6 }}>
+              <strong className="small">{qpr.quickToggleTitle}</strong>
+            </div>
+            <p className="small muted ellipsis" title={qpr.quickToggleDesc}>
+              {qpr.quickToggleDesc}
+            </p>
+          </div>
+          <Switch
+            label={qpr.quickToggleTitle}
+            checked={config.quickPeek?.enabled ?? true}
+            onChange={(enabled) =>
+              perform({
+                type: 'config.patch',
+                patch: {
+                  quickPeek: {
+                    ...createDefaultQuickPeekConfig(),
+                    ...(config.quickPeek ?? {}),
+                    enabled,
+                  },
+                },
+              })
+            }
           />
         </div>
 
