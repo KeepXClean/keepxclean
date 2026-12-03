@@ -50,7 +50,7 @@ import {
   type Command,
 } from '../src/services/model';
 import { validateConfig } from '../src/services/validation';
-import { reload } from '../src/state/store';
+import { mutate, reload } from '../src/state/store';
 import { mockChrome } from './mock-chrome';
 
 (
@@ -350,8 +350,8 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     const rawStd = makeLegacyV050('standard');
     const migratedStd = validateConfig(rawStd);
     expect(migratedStd.presetVersion).toBe(CURRENT_PRESET_VERSION);
-    expect(migratedStd.presetVersion).toBe(6);
-    expect(migratedStd.postXRay?.telemetryMode).toBe('always_main');
+    expect(migratedStd.presetVersion).toBe(7);
+    expect(migratedStd.postXRay?.telemetryMode).toBe('signals_only');
     expect(migratedStd.uiClean).toEqual({
       hideSidebarTrends: false,
       hideSidebarWhoToFollow: false,
@@ -360,6 +360,38 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     expect(migratedStd.rules.feedCleaner?.enabled).toBe(true);
     expect(migratedStd.rules.replySpam.blockSniperReplies).toBe(true);
     expect(migratedStd.rules.replySpam.blockCrossThreadDuplicates).toBe(true);
+
+    // Also verify v0.6.x (presetVersion: 6, telemetryMode: 'always_main') migrates cleanly to signals_only,
+    // while explicit 'always_main' at presetVersion >= 7 is respected!
+    const rawV061 = {
+      ...structuredClone(createDefaultConfig('standard')),
+      presetVersion: 6,
+      postXRay: {
+        telemetryMode: 'always_main',
+        enablePositiveSignals: true,
+        sensitivity: 'strict',
+        enableForensicSignals: true,
+        captureTopSignals: true,
+      },
+    };
+    const migratedFromV061 = validateConfig(rawV061);
+    expect(migratedFromV061.presetVersion).toBe(7);
+    expect(migratedFromV061.postXRay?.telemetryMode).toBe('signals_only');
+    const preV061Hashes = await computePreMigrationSyncedHashes(
+      rawV061,
+      migratedFromV061
+    );
+    expect(preV061Hashes.size).toBeGreaterThan(0);
+
+    const explicitV070Always = validateConfig({
+      ...migratedFromV061,
+      presetVersion: 7,
+      postXRay: {
+        ...migratedFromV061.postXRay!,
+        telemetryMode: 'always_main',
+      },
+    });
+    expect(explicitV070Always.postXRay?.telemetryMode).toBe('always_main');
 
     const migratedLight = validateConfig(makeLegacyV050('light'));
     expect(migratedLight.rules.feedCleaner?.enabled).toBe(false);
@@ -399,7 +431,7 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     };
     expect(upgradedMeta.status).toBe('synced');
     const cfgAfterPull = await readConfig();
-    expect(cfgAfterPull.presetVersion).toBe(6);
+    expect(cfgAfterPull.presetVersion).toBe(CURRENT_PRESET_VERSION);
     expect(
       cfgAfterPull.rules.domainFilter.items.some(
         (d) => d.domain === 'aff-spam.example'
@@ -423,6 +455,13 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
             <div data-testid="User-Name"><a href="/indie_builder">@indie_builder</a></div>
             <div data-testid="tweetText">Shipping local-first engine</div>
             <div><a href="/indie_builder/status/9001"><time>15m</time></a><button data-testid="caret"></button></div>
+          </article>
+        </div>
+        <div data-testid="cellInnerDiv" id="cell-main-ordinary">
+          <article data-testid="tweet" id="art-main-ordinary">
+            <div data-testid="User-Name"><a href="/reader_one">@reader_one</a></div>
+            <div data-testid="tweetText">Morning coffee and code review</div>
+            <div><a href="/reader_one/status/9009"><time>20m</time></a><button data-testid="caret"></button></div>
           </article>
         </div>
         <div data-testid="cellInnerDiv" id="cell-reply-clean">
@@ -542,6 +581,19 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
               }
             ),
           },
+          '9009': {
+            tweet: makeTweet(
+              '9009',
+              reader,
+              'Morning coffee and code review',
+              {
+                scene: 'timeline',
+                viewCount: 120,
+                favoriteCount: 5,
+                bookmarkCount: 0,
+              }
+            ),
+          },
         },
         {
           indie_builder: { author: builder },
@@ -573,7 +625,8 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     );
     await flushUi();
 
-    // 1. Main post mounts dedicated sub-header strip right beneath User-Name and above tweetText
+    // 1. Default `signals_only` visual decluttering: signal-hitting main post shows ONLY high-value pills + domain,
+    //    while ordinary unremarkable main posts mount ZERO badge host (0px clutter)!
     const mainArt = document.getElementById('art-main')!;
     const mainBadgeHost = mainArt.querySelector(
       'kxc-inline[data-kxc-kind="badge"]'
@@ -583,12 +636,16 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     expect(userNameDiv.nextElementSibling).toBe(mainBadgeHost);
 
     const mainStripText = mainBadgeHost.shadowRoot!.textContent ?? '';
-    expect(mainStripText).toContain('views/m');
-    expect(mainStripText).toContain('15x views/flw');
-    expect(mainStripText).toContain('55% save/like');
+    expect(mainStripText).not.toContain('views/m');
     expect(mainStripText).toContain('🚀 Rising Hit 15x');
     expect(mainStripText).toContain('💎 High-Save 55%');
     expect(mainStripText).toContain('shop.example.com');
+
+    expect(
+      document
+        .getElementById('art-main-ordinary')!
+        .querySelector('kxc-inline[data-kxc-kind="badge"]')
+    ).toBeNull();
 
     // 2. Reply progressive disclosure: ordinary clean reply has ZERO badge host; bookmark-gem reply mounts gem pill
     expect(
@@ -602,10 +659,31 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     expect(gemReplyHost).toBeTruthy();
     expect(gemReplyHost.shadowRoot!.textContent).toContain('50%');
 
-    // 3. Clicking main telemetry strip opens top-level PostXRayPopover and supports Pin + Block Domain + Mute 24h
+    // 3. Hovering telemetry strip NEVER pops up PostXRayPopover; ONLY explicit click toggles it open/closed!
     const stripBtn = mainBadgeHost.shadowRoot!.querySelector(
       '[data-kxc-telemetry-strip="true"]'
     )!;
+    await act(async () => {
+      stripBtn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      stripBtn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeNull();
+
+    await clickEl(stripBtn);
+    await flushUi();
+    expect(stripBtn.getAttribute('aria-expanded')).toBe('true');
+
+    // Clicking stripBtn a second time toggles it closed; clicking again re-opens it
+    await clickEl(stripBtn);
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeNull();
+
     await clickEl(stripBtn);
     await flushUi();
 
@@ -668,6 +746,244 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     expect(hoverHost.shadowRoot!.textContent).toContain('Based in: Japan');
     expect(hoverHost.shadowRoot!.textContent).toContain('Official renames: 6');
     expect(hoverHost.shadowRoot!.textContent).toContain('suspect bought account');
+  });
+
+  it('supports 1-click cross-post switching without blocking backdrop, Quick Peek handoff, author risk diagnostics, off-mode static pills, and pure retweet gem tagging', async () => {
+    const now = Date.now();
+    await setupUiHarness();
+
+    document.body.innerHTML = `
+      <div id="timeline">
+        <div data-testid="cellInnerDiv" id="cell-rt">
+          <article data-testid="tweet" id="art-rt">
+            <div data-testid="User-Name"><a href="/curator_bob">@curator_bob</a></div>
+            <div data-testid="tweetText">RT @orig_alice: Deep dive into browser layout engines</div>
+            <div><a href="/curator_bob/status/9201"><time>12m</time></a><button data-testid="caret"></button></div>
+          </article>
+        </div>
+        <div data-testid="cellInnerDiv" id="cell-renamed">
+          <article data-testid="tweet" id="art-renamed">
+            <div data-testid="User-Name"><a href="/new_alias">@new_alias</a></div>
+            <div data-testid="tweetText">Just an ordinary status update</div>
+            <div><a href="/new_alias/status/9202"><time>25m</time></a><button data-testid="caret"></button></div>
+          </article>
+        </div>
+      </div>
+    `;
+
+    const curator = makeAuthor('71001', 'curator_bob', { followersCount: 600 });
+    const origAlice = makeAuthor('71002', 'orig_alice', {
+      followersCount: 1800,
+    });
+    const renamedUser = makeAuthor('71003', 'new_alias', {
+      followersCount: 500,
+    });
+
+    const rtTweetId = makeSnowflakeId(now - 12 * 60_000);
+    document
+      .querySelector('#art-rt a[href*="/status/"]')!
+      .setAttribute('href', `/curator_bob/status/${rtTweetId}`);
+
+    const initialState = await readState();
+    const customHistory = {
+      ...initialState.handleHistory,
+      '71003': {
+        current: 'new_alias',
+        previous: [
+          { screenName: 'legacy_alpha', seenAt: now - 86_400_000 },
+          { screenName: 'seed_beta', seenAt: now - 172_800_000 },
+        ],
+        updatedAt: now,
+      },
+    };
+
+    const controller = new DomController();
+    activeControllers.push(controller);
+    controller.update(
+      initialState.config,
+      initialState.snapshot,
+      customHistory,
+      initialState.protectedAnchors
+    );
+    controller.start();
+
+    await act(async () => {
+      controller.ingest(
+        {
+          [rtTweetId]: {
+            tweet: makeTweet(
+              rtTweetId,
+              curator,
+              'RT @orig_alice: Deep dive into browser layout engines',
+              {
+                createdAtMs: now - 12 * 60_000,
+                scene: 'timeline',
+                viewCount: 0,
+                favoriteCount: 0,
+                bookmarkCount: 0,
+                replyCount: 0,
+                retweetCount: 0,
+                retweetedAuthor: origAlice,
+                retweetedText: 'Deep dive into browser layout engines',
+                retweetedCreatedAtMs: now - 20 * 60_000,
+                retweetedViewCount: 18_000,
+                retweetedFavoriteCount: 150,
+                retweetedBookmarkCount: 90,
+                retweetedReplyCount: 42,
+                retweetedRetweetCount: 37,
+              }
+            ),
+          },
+          '9202': {
+            tweet: makeTweet(
+              '9202',
+              renamedUser,
+              'Just an ordinary status update',
+              {
+                createdAtMs: now - 25 * 60_000,
+                scene: 'timeline',
+                viewCount: 90,
+                favoriteCount: 2,
+                bookmarkCount: 0,
+              }
+            ),
+          },
+        },
+        {}
+      );
+      controller.scan();
+    });
+
+    const mounted = await renderMounted(<ContentApp controller={controller} />);
+    await flushUi();
+
+    const rtStrip = document
+      .getElementById('art-rt')!
+      .querySelector('kxc-inline[data-kxc-kind="badge"]')!
+      .shadowRoot!.querySelector('[data-kxc-telemetry-strip="true"]')!;
+    const renamedStrip = document
+      .getElementById('art-renamed')!
+      .querySelector('kxc-inline[data-kxc-kind="badge"]')!
+      .shadowRoot!.querySelector('[data-kxc-telemetry-strip="true"]')!;
+
+    // 1. Open RT PostXRayPopover: no full-screen backdrop blocking the page; pure-RT counts & Gem tag align on origAlice
+    await clickEl(rtStrip);
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-popover-backdrop="true"]')
+    ).toBeNull();
+    let pop = mounted.container.querySelector(
+      '[data-kxc-post-xray-popover="true"]'
+    )!;
+    expect(pop).toBeTruthy();
+    expect(pop.textContent).toContain('@orig_alice');
+    expect(pop.textContent).toContain('💬 42');
+    expect(pop.textContent).toContain('🔁 37');
+
+    const gemBtn = pop.querySelector('[data-kxc-action="tag-gem-author"]');
+    expect(gemBtn).toBeTruthy();
+    await clickEl(gemBtn);
+    await flushUi();
+    const afterGem = await readState();
+    expect(afterGem.config.accountNotes?.['71002']?.presetId).toBe('gem');
+    expect(
+      mounted.container.querySelector('[data-kxc-action="tag-gem-author"]')
+    ).toBeNull();
+
+    // 2. Single-click directly switches from RT strip to standalone renamed-author strip & shows full rename history
+    await clickEl(renamedStrip);
+    await flushUi();
+    expect(rtStrip.getAttribute('aria-expanded')).toBe('false');
+    expect(renamedStrip.getAttribute('aria-expanded')).toBe('true');
+    pop = mounted.container.querySelector(
+      '[data-kxc-post-xray-popover="true"]'
+    )!;
+    expect(pop.textContent).toContain('@new_alias');
+    expect(pop.textContent).toContain('@legacy_alpha, @seed_beta');
+
+    // 3. Clicking outside dismisses cleanly without blocking
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true })
+      );
+    });
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeNull();
+
+    // 4. Right-clicking a tweet while PostXRayPopover is open seamlessly dismisses it and opens Quick Peek
+    await clickEl(renamedStrip);
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeTruthy();
+    await act(async () => {
+      document.getElementById('art-rt')!.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 220,
+          clientY: 180,
+        })
+      );
+    });
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeNull();
+    expect(
+      mounted.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeTruthy();
+
+    // Close Quick Peek via Escape, re-open renamed popover, then switch telemetryMode to 'off' -> auto-closes & becomes static
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    await flushUi();
+    await clickEl(renamedStrip);
+    await flushUi();
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeTruthy();
+
+    await act(async () => {
+      await mutate({
+        type: 'config.patch',
+        patch: {
+          postXRay: {
+            ...afterGem.config.postXRay,
+            telemetryMode: 'off',
+          },
+        },
+      });
+      await reload();
+    });
+    const offState = await readState();
+    await act(async () => {
+      controller.update(
+        offState.config,
+        offState.snapshot,
+        customHistory,
+        offState.protectedAnchors
+      );
+      controller.scan();
+    });
+    await flushUi();
+
+    expect(
+      mounted.container.querySelector('[data-kxc-post-xray-popover="true"]')
+    ).toBeNull();
+    const renamedBadgeShadow = document
+      .getElementById('art-renamed')!
+      .querySelector('kxc-inline[data-kxc-kind="badge"]')!.shadowRoot!;
+    expect(
+      renamedBadgeShadow.querySelector('[data-kxc-telemetry-strip="true"]')
+    ).toBeNull();
+    expect(
+      renamedBadgeShadow.querySelector('[data-kxc-telemetry-static="true"]')
+    ).toBeTruthy();
   });
 
   it('renders Top Signal Radar across QuickControls & HistoryPage, PostXRay + FeedCleaner + Sandbox preview on RulesPage, and UIClean on PreferencesPage', async () => {

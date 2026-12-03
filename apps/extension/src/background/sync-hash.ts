@@ -807,6 +807,25 @@ export async function computePreMigrationSyncedHashes(
     }
     canonicalCandidates.add(canonicalJson(prePresetPayload));
 
+    // 3e. Exact v0.6.x (presetVersion: 6) pre-migration payload where telemetryMode defaulted to 'always_main'
+    const normalizedV060 = structuredClone(prePresetPayload);
+    normalizedV060.presetVersion =
+      typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 6;
+    if (
+      normalizedV060.postXRay &&
+      typeof normalizedV060.postXRay === 'object'
+    ) {
+      const rawPxObj =
+        typeof cleanRaw.postXRay === 'object' && cleanRaw.postXRay !== null
+          ? (cleanRaw.postXRay as Record<string, unknown>)
+          : undefined;
+      if (!rawPxObj || rawPxObj.telemetryMode === undefined || rawPxObj.telemetryMode === 'always_main') {
+        (normalizedV060.postXRay as Record<string, unknown>).telemetryMode =
+          'always_main';
+      }
+    }
+    canonicalCandidates.add(canonicalJson(normalizedV060));
+
     // 4. Direct extractSyncedPayload(cleanRaw) shape if computed prior to migration
     try {
       if (

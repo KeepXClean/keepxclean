@@ -2182,9 +2182,17 @@
   transition: background 0.14s ease, color 0.14s ease;
 }
 .kxc-root .kxc-telemetry-strip:hover,
-.kxc-root .kxc-telemetry-strip:focus-visible {
-  background: color-mix(in srgb, var(--green) 8%, transparent);
+.kxc-root .kxc-telemetry-strip:focus-visible,
+.kxc-root .kxc-telemetry-strip[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--green) 10%, transparent);
   color: var(--text);
+}
+.kxc-root .kxc-telemetry-strip.kxc-telemetry-static {
+  cursor: default;
+}
+.kxc-root .kxc-telemetry-strip.kxc-telemetry-static:hover {
+  background: transparent;
+  color: var(--muted);
 }
 .kxc-root .kxc-telemetry-item {
   display: inline-flex;

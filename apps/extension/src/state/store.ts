@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import {
   applyPresetToConfig,
   createDefaultConfig,
+  createDefaultPostXRayConfig,
+  createDefaultUICleanConfig,
   STORAGE_KEYS,
   validateRulePack,
 } from '@keepxclean/shared';
@@ -214,25 +216,23 @@ function isActionReflectedInState(
           }
         }
         if (action.patch.postXRay !== undefined) {
+          const effPx: Record<string, unknown> = {
+            ...createDefaultPostXRayConfig(),
+            ...state.config.postXRay,
+          };
           for (const [pk, pv] of Object.entries(action.patch.postXRay)) {
-            if (
-              pv !== undefined &&
-              (state.config.postXRay as Record<string, unknown> | undefined)?.[
-                pk
-              ] !== pv
-            ) {
+            if (pv !== undefined && effPx[pk] !== pv) {
               return false;
             }
           }
         }
         if (action.patch.uiClean !== undefined) {
+          const effUc: Record<string, unknown> = {
+            ...createDefaultUICleanConfig(),
+            ...state.config.uiClean,
+          };
           for (const [uk, uv] of Object.entries(action.patch.uiClean)) {
-            if (
-              uv !== undefined &&
-              (state.config.uiClean as Record<string, unknown> | undefined)?.[
-                uk
-              ] !== uv
-            ) {
+            if (uv !== undefined && effUc[uk] !== uv) {
               return false;
             }
           }

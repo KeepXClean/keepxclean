@@ -137,10 +137,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% device-local · 48h auto-prune (pinned kept)',
       postXRaySectionTitle: 'Post X-Ray & Sub-Header Velocity Strip',
       postXRaySectionDesc:
-        'Displays velocity, reach ratio, and save-to-like ratio below author names on main feeds while keeping compact replies clean.',
+        'Surfaces compact pills below author names only when high-value or transparency signals hit (click to open full velocity & link X-Ray), or switch to always-on for main posts.',
       telemetryModeLabel: 'Sub-header strip display',
       telemetryModeAlwaysMain: 'Always on main posts',
-      telemetryModeSignalsOnly: 'Only when signals hit',
+      telemetryModeSignalsOnly: 'Only when signals hit (Recommended)',
       telemetryModeOff: 'Off',
       enablePositiveTitle:
         'Highlight Rising Hits, High-Save Gems & Low-Reply Posts',
@@ -231,10 +231,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% 仅存本机 · 未固定项 48h 自动清理',
       postXRaySectionTitle: '推文级 X-Ray 与姓名下方流速仪表条',
       postXRaySectionDesc:
-        '在主帖姓名正下方常驻展示「浏览增速 ｜ 浏览/粉 ｜ 收藏比」，评论区短回复仅在命中信号时按需露出。',
+        '默认仅在命中高能或透明信号时按需露出精简胶囊（点击展开完整流速、收藏比与外链诊断），普通推文零干扰；也可切换为主帖常驻。',
       telemetryModeLabel: '流速仪表条展示策略',
-      telemetryModeAlwaysMain: '主帖常驻（推荐）',
-      telemetryModeSignalsOnly: '仅命中信号时显示',
+      telemetryModeAlwaysMain: '主帖常驻',
+      telemetryModeSignalsOnly: '仅命中信号时显示（推荐）',
       telemetryModeOff: '关闭仪表条',
       enablePositiveTitle:
         '点亮正向寻宝信号（🚀 潜力热帖 / 💎 高藏干货 / 🎯 高流低评）',
@@ -322,10 +322,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% 僅存本機 · 未固定項 48h 自動清理',
       postXRaySectionTitle: '推文級 X-Ray 與姓名下方流速儀表條',
       postXRaySectionDesc:
-        '在主貼姓名正下方常駐顯示「瀏覽增速 ｜ 瀏覽/粉 ｜ 收藏比」，留言區短回覆僅在命中訊號時按需露出。',
+        '預設僅在命中高能或透明訊號時按需露出精簡膠囊（點擊展開完整流速、收藏比與外鏈診斷），一般推文零干擾；亦可切換為主貼常駐。',
       telemetryModeLabel: '流速儀表條顯示策略',
-      telemetryModeAlwaysMain: '主貼常駐（推薦）',
-      telemetryModeSignalsOnly: '僅命中訊號時顯示',
+      telemetryModeAlwaysMain: '主貼常駐',
+      telemetryModeSignalsOnly: '僅命中訊號時顯示（推薦）',
       telemetryModeOff: '關閉儀表條',
       enablePositiveTitle:
         '點亮正向尋寶訊號（🚀 潛力熱貼 / 💎 高藏乾貨 / 🎯 高流低評）',
@@ -410,10 +410,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% 端末内保存 · 未固定は48時間で自動消去',
       postXRaySectionTitle: 'ポスト X-Ray と名前下の初速メーターバー',
       postXRaySectionDesc:
-        'タイムラインの投稿者名の下に「閲覧初速 ｜ 拡散倍率 ｜ 保存率」を常時表示し、返信欄はシグナル検出時のみ表示します。',
+        '初期設定では注目・透明化シグナル検出時のみ名前下にピルを表示し（クリックで初速・保存率・URL診断を展開）、通常投稿をすっきり保ちます。常時表示への切替も可能です。',
       telemetryModeLabel: 'メーターバー表示モード',
       telemetryModeAlwaysMain: 'メイン投稿に常時表示',
-      telemetryModeSignalsOnly: 'シグナル検出時のみ',
+      telemetryModeSignalsOnly: 'シグナル検出時のみ（推奨）',
       telemetryModeOff: 'オフ',
       enablePositiveTitle: '良質・急伸シグナル（🚀 初動急伸 / 💎 高保存）を強調',
       enablePositiveDesc:
@@ -499,10 +499,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% 기기 로컬 저장 · 미고정 항목 48시간 후 자동 정리',
       postXRaySectionTitle: '게시물 X-Ray 및 이름 아래 속도 계기판',
       postXRaySectionDesc:
-        '메인 피드 작성자 이름 아래에 조회 속도·확산 배율·저장비를 상시 표시하고 답글은 신호 감지 시에만 표시합니다.',
+        '기본적으로 급상승·투명성 신호가 감지될 때만 이름 아래에 배지를 노출하고(클릭 시 속도·저장비·링크 진단 열기) 일반 게시물은 깔끔하게 유지합니다.',
       telemetryModeLabel: '계기판 표시 모드',
       telemetryModeAlwaysMain: '메인 게시물 상시 표시',
-      telemetryModeSignalsOnly: '신호 감지 시에만 표시',
+      telemetryModeSignalsOnly: '신호 감지 시에만 표시 (권장)',
       telemetryModeOff: '끄기',
       enablePositiveTitle: '초기 급상승 & 고저장 알짜 배지 강조',
       enablePositiveDesc:
@@ -587,10 +587,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% local en tu equipo · limpieza automática 48h',
       postXRaySectionTitle: 'Post X-Ray y barra de velocidad bajo el nombre',
       postXRaySectionDesc:
-        'Muestra velocidad, alcance y ratio de guardados debajo del autor en feeds principales.',
+        'Por defecto muestra etiquetas compactas bajo el autor solo cuando se activan señales relevantes (haz clic para abrir velocidad, guardados y enlaces), o cámbialo a siempre visible.',
       telemetryModeLabel: 'Modo de barra de métricas',
       telemetryModeAlwaysMain: 'Siempre en posts principales',
-      telemetryModeSignalsOnly: 'Solo con señales activas',
+      telemetryModeSignalsOnly: 'Solo con señales activas (Recomendado)',
       telemetryModeOff: 'Desactivado',
       enablePositiveTitle: 'Destacar despegues tempranos y joyas guardadas',
       enablePositiveDesc:
@@ -676,10 +676,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% local no dispositivo · limpeza em 48h',
       postXRaySectionTitle: 'Post X-Ray e barra de velocidade sob o nome',
       postXRaySectionDesc:
-        'Exibe velocidade, alcance e proporção de salvamentos abaixo do nome nos feeds principais.',
+        'Por padrão exibe selos compactos sob o autor apenas quando sinais relevantes são ativados (clique para abrir velocidade, salvamentos e links), mantendo posts comuns limpos.',
       telemetryModeLabel: 'Exibição da barra de métricas',
       telemetryModeAlwaysMain: 'Sempre nos posts principais',
-      telemetryModeSignalsOnly: 'Apenas com sinais ativos',
+      telemetryModeSignalsOnly: 'Apenas com sinais ativos (Recomendado)',
       telemetryModeOff: 'Desativado',
       enablePositiveTitle: 'Destacar posts em alta rápida e alto salvamento',
       enablePositiveDesc:
@@ -765,10 +765,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% local sur cet appareil · purge auto 48h',
       postXRaySectionTitle: 'Post X-Ray et barre de vélocité sous le nom',
       postXRaySectionDesc:
-        'Affiche vélocité, portée et ratio de signets sous le nom sur les flux principaux.',
+        'Affiche par défaut des badges compacts sous le nom uniquement lorsqu’un signal pertinent est détecté (cliquez pour voir vélocité, signets et liens), pour garder le fil épuré.',
       telemetryModeLabel: 'Affichage de la barre',
       telemetryModeAlwaysMain: 'Toujours sur les posts principaux',
-      telemetryModeSignalsOnly: 'Uniquement sur signal actif',
+      telemetryModeSignalsOnly: 'Uniquement sur signal actif (Recommandé)',
       telemetryModeOff: 'Désactivé',
       enablePositiveTitle: 'Mettre en avant percées rapides et pépites',
       enablePositiveDesc:
@@ -854,10 +854,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% lokal auf diesem Gerät · 48h Auto-Bereinigung',
       postXRaySectionTitle: 'Post-X-Ray & Tempo-Leiste unter dem Namen',
       postXRaySectionDesc:
-        'Zeigt Tempo, Reichweitenfaktor und Lesezeichenquote unter dem Autorennamen in Haupt-Feeds.',
+        'Blendet standardmäßig nur bei aktiven Signalen kompakte Badges unter dem Namen ein (Klick öffnet Tempo-, Lesezeichen- & Link-Diagnose), damit normale Posts aufgeräumt bleiben.',
       telemetryModeLabel: 'Anzeigemodus der Leiste',
       telemetryModeAlwaysMain: 'Immer bei Haupt-Posts',
-      telemetryModeSignalsOnly: 'Nur bei aktiven Signalen',
+      telemetryModeSignalsOnly: 'Nur bei aktiven Signalen (Empfohlen)',
       telemetryModeOff: 'Aus',
       enablePositiveTitle: 'Frühe Ausbrüche & Mehrwert-Posts hervorheben',
       enablePositiveDesc:
@@ -943,10 +943,10 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       localPrivacyNote: '100% локально на устройстве · автоочистка через 48ч',
       postXRaySectionTitle: 'X-Ray поста и строка скорости под именем',
       postXRaySectionDesc:
-        'Показывает скорость просмотров, кратность охвата и долю закладок под именем автора в основных лентах.',
+        'По умолчанию показывает компактные метки под именем только при срабатывании сигналов (клик открывает скорость, закладки и проверку ссылок), оставляя обычные посты чистыми.',
       telemetryModeLabel: 'Режим строки метрик',
       telemetryModeAlwaysMain: 'Всегда у основных постов',
-      telemetryModeSignalsOnly: 'Только при сигналах',
+      telemetryModeSignalsOnly: 'Только при сигналах (Рекомендуется)',
       telemetryModeOff: 'Выкл',
       enablePositiveTitle: 'Подсвечивать ранний взлёт и ценные закладки',
       enablePositiveDesc:

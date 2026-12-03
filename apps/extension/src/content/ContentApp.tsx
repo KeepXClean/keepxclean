@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
@@ -437,8 +437,7 @@ function Inline({
   item,
   open,
   onOpenQuickTag,
-  onHoverPostXRay,
-  onLeavePostXRay,
+  activePostPopoverTweetId,
   onClickPostXRay,
   onQueryAboutAccount,
   onInlineToast,
@@ -448,8 +447,7 @@ function Inline({
   item: InlineItem;
   open: () => void;
   onOpenQuickTag: (req: QuickTagRequest) => void;
-  onHoverPostXRay: (req: PostXRayPopoverRequest) => void;
-  onLeavePostXRay: () => void;
+  activePostPopoverTweetId?: string;
   onClickPostXRay: (req: PostXRayPopoverRequest) => void;
   onQueryAboutAccount?: (author: ExtractedAuthor) => Promise<AboutAccountRecord>;
   onInlineToast: (kind: 'success' | 'error', text: string) => void;
@@ -562,12 +560,12 @@ function Inline({
       item.author.accountAgeDays > 0 &&
       item.author.accountAgeDays < INLINE_NEWBIE_MAX_AGE_DAYS;
 
+    const telemetryMode =
+      data?.config.postXRay?.telemetryMode ?? 'signals_only';
     const postXRay = item.postXRay;
     const showBase = Boolean(item.showBaseTelemetry && postXRay);
     const inlineSignals =
-      data?.config.postXRay?.telemetryMode === 'off'
-        ? []
-        : (postXRay?.inlineSignals ?? []);
+      telemetryMode === 'off' ? [] : (postXRay?.inlineSignals ?? []);
 
     type StripSeg = {
       key: string;
@@ -646,7 +644,7 @@ function Inline({
       });
     }
 
-    if (showBase && postXRay?.primaryDomain) {
+    if ((showBase || inlineSignals.length > 0) && postXRay?.primaryDomain) {
       segments.push({
         key: 'dom',
         text: `🔗 ${postXRay.primaryDomain}`,
@@ -660,8 +658,7 @@ function Inline({
     }
 
     const buildPostReq = (
-      el: HTMLElement | null,
-      pinnedOpen: boolean
+      el: HTMLElement | null
     ): PostXRayPopoverRequest | null => {
       if (!item.tweet || !postXRay || !item.author) return null;
       const r = el?.getBoundingClientRect?.();
@@ -669,7 +666,7 @@ function Inline({
         tweet: item.tweet,
         author: item.author,
         report: postXRay,
-        pinnedOpen,
+        ...(item.xray ? { xray: item.xray } : {}),
         ...(r && (r.width > 0 || r.height > 0)
           ? {
               anchorRect: {
@@ -682,6 +679,29 @@ function Inline({
           : {}),
       };
     };
+
+    const stripNodes = segments.map((seg, idx) => (
+      <span key={seg.key} className="kxc-telemetry-item">
+        {idx > 0 && (
+          <span className="kxc-telemetry-pipe" aria-hidden="true">
+            ｜
+          </span>
+        )}
+        <span
+          className={
+            seg.tone === 'positive' ||
+            seg.tone === 'warning' ||
+            seg.tone === 'danger'
+              ? `kxc-micro-pill ${seg.tone}`
+              : `kxc-telemetry-text ${seg.tone}`
+          }
+          data-kxc-xray-pill={seg.xrayAttr}
+          title={seg.title}
+        >
+          {seg.text}
+        </span>
+      </span>
+    ));
 
     return (
       <div
@@ -710,47 +730,33 @@ function Inline({
             {effectiveNote.note.label}
           </button>
         )}
-        {segments.length > 0 && (
-          <button
-            type="button"
-            className="kxc-telemetry-strip"
-            data-kxc-telemetry-strip="true"
-            onMouseEnter={(e) => {
-              const req = buildPostReq(e.currentTarget, false);
-              if (req) onHoverPostXRay(req);
-            }}
-            onMouseLeave={() => onLeavePostXRay()}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              const req = buildPostReq(e.currentTarget, true);
-              if (req) onClickPostXRay(req);
-            }}
-          >
-            {segments.map((seg, idx) => (
-              <span key={seg.key} className="kxc-telemetry-item">
-                {idx > 0 && (
-                  <span className="kxc-telemetry-pipe" aria-hidden="true">
-                    ｜
-                  </span>
-                )}
-                <span
-                  className={
-                    seg.tone === 'positive' ||
-                    seg.tone === 'warning' ||
-                    seg.tone === 'danger'
-                      ? `kxc-micro-pill ${seg.tone}`
-                      : `kxc-telemetry-text ${seg.tone}`
-                  }
-                  data-kxc-xray-pill={seg.xrayAttr}
-                  title={seg.title}
-                >
-                  {seg.text}
-                </span>
-              </span>
-            ))}
-          </button>
-        )}
+        {segments.length > 0 &&
+          (telemetryMode === 'off' ? (
+            <div
+              className="kxc-telemetry-strip kxc-telemetry-static"
+              data-kxc-telemetry-static="true"
+            >
+              {stripNodes}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="kxc-telemetry-strip"
+              data-kxc-telemetry-strip="true"
+              aria-expanded={Boolean(
+                item.tweet?.tweetId &&
+                  activePostPopoverTweetId === item.tweet.tweetId
+              )}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const req = buildPostReq(e.currentTarget);
+                if (req) onClickPostXRay(req);
+              }}
+            >
+              {stripNodes}
+            </button>
+          ))}
       </div>
     );
   }
@@ -1648,33 +1654,12 @@ export function ContentApp({
   const quickPeekReq = quickPeekNav.current;
   const quickPeekHistory = quickPeekNav.history;
 
-  const hoverEnterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined
-  );
-  const hoverLeaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined
-  );
-
-  const clearHoverTimers = () => {
-    if (hoverEnterTimer.current !== undefined) {
-      clearTimeout(hoverEnterTimer.current);
-      hoverEnterTimer.current = undefined;
-    }
-    if (hoverLeaveTimer.current !== undefined) {
-      clearTimeout(hoverLeaveTimer.current);
-      hoverLeaveTimer.current = undefined;
-    }
-  };
-
-  useEffect(() => clearHoverTimers, []);
-
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
       const target = controller.resolveQuickPeekTarget(e);
       if (!target || !target.postXRay) return;
       e.preventDefault();
       e.stopPropagation();
-      clearHoverTimers();
       setPostPopoverReq(null);
       setQuickTagReq(null);
       setQuickPeekNav((prevNav) => {
@@ -1733,39 +1718,27 @@ export function ContentApp({
     state.data?.config.quickPeek?.enabled,
   ]);
 
-  const handleHoverPostXRay = (req: PostXRayPopoverRequest) => {
-    if (hoverLeaveTimer.current !== undefined) {
-      clearTimeout(hoverLeaveTimer.current);
-      hoverLeaveTimer.current = undefined;
+  useEffect(() => {
+    if (
+      postPopoverReq &&
+      (drawer ||
+        !state.data?.config.enabled ||
+        state.data?.config.postXRay?.telemetryMode === 'off')
+    ) {
+      setPostPopoverReq(null);
     }
-    if (postPopoverReq?.pinnedOpen) return;
-    if (hoverEnterTimer.current !== undefined) {
-      clearTimeout(hoverEnterTimer.current);
-    }
-    hoverEnterTimer.current = setTimeout(() => {
-      hoverEnterTimer.current = undefined;
-      setPostPopoverReq(req);
-    }, 180);
-  };
-
-  const handleLeavePostXRay = () => {
-    if (hoverEnterTimer.current !== undefined) {
-      clearTimeout(hoverEnterTimer.current);
-      hoverEnterTimer.current = undefined;
-    }
-    if (postPopoverReq?.pinnedOpen) return;
-    if (hoverLeaveTimer.current !== undefined) {
-      clearTimeout(hoverLeaveTimer.current);
-    }
-    hoverLeaveTimer.current = setTimeout(() => {
-      hoverLeaveTimer.current = undefined;
-      setPostPopoverReq((prev) => (prev?.pinnedOpen ? prev : null));
-    }, 220);
-  };
+  }, [
+    postPopoverReq,
+    drawer,
+    state.data?.config.enabled,
+    state.data?.config.postXRay?.telemetryMode,
+  ]);
 
   const handleClickPostXRay = (req: PostXRayPopoverRequest) => {
-    clearHoverTimers();
-    setPostPopoverReq(req);
+    setQuickTagReq(null);
+    setPostPopoverReq((prev) =>
+      prev?.tweet.tweetId === req.tweet.tweetId ? null : req
+    );
   };
 
   useEffect(() => {
@@ -1826,10 +1799,15 @@ export function ContentApp({
           createPortal(
             <Inline
               item={item}
-              open={() => setDrawer(true)}
-              onOpenQuickTag={(req) => setQuickTagReq(req)}
-              onHoverPostXRay={handleHoverPostXRay}
-              onLeavePostXRay={handleLeavePostXRay}
+              open={() => {
+                setPostPopoverReq(null);
+                setDrawer(true);
+              }}
+              onOpenQuickTag={(req) => {
+                setPostPopoverReq(null);
+                setQuickTagReq(req);
+              }}
+              activePostPopoverTweetId={postPopoverReq?.tweet.tweetId}
               onClickPostXRay={handleClickPostXRay}
               onQueryAboutAccount={onQueryAboutAccount}
               onInlineToast={(kind, text) =>
@@ -1855,17 +1833,7 @@ export function ContentApp({
                     it.isSelf
                 )
             )}
-            onMouseEnter={() => {
-              if (hoverLeaveTimer.current !== undefined) {
-                clearTimeout(hoverLeaveTimer.current);
-                hoverLeaveTimer.current = undefined;
-              }
-            }}
-            onMouseLeave={handleLeavePostXRay}
-            onClose={() => {
-              clearHoverTimers();
-              setPostPopoverReq(null);
-            }}
+            onClose={() => setPostPopoverReq(null)}
             onToast={(kind, text) =>
               setInlineNotice({ id: Date.now(), kind, text })
             }

@@ -4,11 +4,17 @@ import {
   getAccountNotePresetLabels,
   TIMED_MUTE_DURATIONS_MS,
   toTopSignalEntry,
+  type AuthorXRayReport,
   type ExtractedAuthor,
   type ExtractedTweet,
   type PostXRayReport,
 } from '@keepxclean/shared';
-import { formatCount, useI18n, usePostXRayUiI18n } from '../i18n';
+import {
+  formatCount,
+  useI18n,
+  usePostXRayUiI18n,
+  useXRayUiI18n,
+} from '../i18n';
 import { UID } from '../services/validation';
 import { mutate, useApp } from '../state/store';
 import { Button, Pill } from '../ui/components';
@@ -17,7 +23,7 @@ export interface PostXRayPopoverRequest {
   tweet: ExtractedTweet;
   author: ExtractedAuthor;
   report: PostXRayReport;
-  pinnedOpen: boolean;
+  xray?: AuthorXRayReport;
   anchorRect?: { top: number; left: number; bottom: number; right: number };
 }
 
@@ -46,34 +52,54 @@ function formatAgeLabel(ageMinutes: number, locale: string): string {
 export function PostXRayPopover({
   request,
   isSelf,
-  onMouseEnter,
-  onMouseLeave,
   onClose,
   onToast,
 }: {
   request: PostXRayPopoverRequest;
   isSelf?: boolean;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
   onClose: () => void;
   onToast: (kind: 'success' | 'error', text: string) => void;
 }) {
   const { data } = useApp();
   const { locale } = useI18n();
   const px = usePostXRayUiI18n();
+  const xr = useXRayUiI18n();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const { tweet, author, report, pinnedOpen, anchorRect } = request;
+  const { tweet, author, report, xray, anchorRect } = request;
+  const isPureRetweet = tweet.retweetedText !== undefined;
+  const effectiveAuthor =
+    isPureRetweet && tweet.retweetedAuthor ? tweet.retweetedAuthor : author;
+  const effectiveViews = isPureRetweet
+    ? Math.max(tweet.retweetedViewCount ?? 0, tweet.viewCount ?? 0)
+    : (tweet.viewCount ?? 0);
+  const effectiveLikes = isPureRetweet
+    ? Math.max(tweet.retweetedFavoriteCount ?? 0, tweet.favoriteCount ?? 0)
+    : (tweet.favoriteCount ?? 0);
+  const effectiveBookmarks = isPureRetweet
+    ? Math.max(tweet.retweetedBookmarkCount ?? 0, tweet.bookmarkCount ?? 0)
+    : (tweet.bookmarkCount ?? 0);
+  const effectiveReplies = isPureRetweet
+    ? Math.max(tweet.retweetedReplyCount ?? 0, tweet.replyCount ?? 0)
+    : (tweet.replyCount ?? 0);
+  const effectiveRetweets = isPureRetweet
+    ? Math.max(tweet.retweetedRetweetCount ?? 0, tweet.retweetCount ?? 0)
+    : (tweet.retweetCount ?? 0);
+
   const topSignalEntry = data?.topSignals?.find(
     (s) => s.tweetId === tweet.tweetId
   );
   const isPinnedSignal = Boolean(topSignalEntry?.pinned);
   const existingNote =
     data?.config.accountNotes &&
-    UID.test(author.restId) &&
-    Object.prototype.hasOwnProperty.call(data.config.accountNotes, author.restId)
-      ? data.config.accountNotes[author.restId]
+    UID.test(effectiveAuthor.restId) &&
+    Object.prototype.hasOwnProperty.call(
+      data.config.accountNotes,
+      effectiveAuthor.restId
+    )
+      ? data.config.accountNotes[effectiveAuthor.restId]
       : undefined;
   const isGemTagged = existingNote?.presetId === 'gem';
   const domainAlreadyBlocked = Boolean(
@@ -90,8 +116,40 @@ export function PostXRayPopover({
         onCloseRef.current();
       }
     };
+    const isInsideOrTrigger = (e: Event): boolean => {
+      const path =
+        typeof e.composedPath === 'function'
+          ? e.composedPath()
+          : e.target
+            ? [e.target]
+            : [];
+      if (popoverRef.current && path.includes(popoverRef.current)) {
+        return true;
+      }
+      for (const node of path) {
+        if (!node || typeof node !== 'object' || !('dataset' in node)) continue;
+        const ds = (node as HTMLElement).dataset;
+        if (
+          ds?.kxcTelemetryStrip === 'true' ||
+          ds?.kxcInlineToast === 'true'
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const onOutsideInteract = (e: Event) => {
+      if (isInsideOrTrigger(e)) return;
+      onCloseRef.current();
+    };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', onOutsideInteract, true);
+    window.addEventListener('click', onOutsideInteract, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onOutsideInteract, true);
+      window.removeEventListener('click', onOutsideInteract, true);
+    };
   }, []);
 
   const popoverStyle = (() => {
@@ -117,19 +175,6 @@ export function PostXRayPopover({
       width: `min(${width}px, calc(100vw - 24px))`,
     } as const;
   })();
-
-  const isPureRetweet = tweet.retweetedText !== undefined;
-  const effectiveAuthor =
-    isPureRetweet && tweet.retweetedAuthor ? tweet.retweetedAuthor : author;
-  const effectiveViews = isPureRetweet
-    ? Math.max(tweet.retweetedViewCount ?? 0, tweet.viewCount ?? 0)
-    : (tweet.viewCount ?? 0);
-  const effectiveLikes = isPureRetweet
-    ? Math.max(tweet.retweetedFavoriteCount ?? 0, tweet.favoriteCount ?? 0)
-    : (tweet.favoriteCount ?? 0);
-  const effectiveBookmarks = isPureRetweet
-    ? Math.max(tweet.retweetedBookmarkCount ?? 0, tweet.bookmarkCount ?? 0)
-    : (tweet.bookmarkCount ?? 0);
 
   async function handlePinTopSignal() {
     try {
@@ -185,6 +230,7 @@ export function PostXRayPopover({
           updatedAt: Date.now(),
         },
       });
+      onToast('success', xr.noteSavedToast(effectiveAuthor.screenName));
     } catch (err) {
       onToast('error', (err as Error).message);
     }
@@ -230,197 +276,224 @@ export function PostXRayPopover({
     }
   }
 
-  return (
-    <>
-      {pinnedOpen && (
-        <div
-          className="kxc-popover-backdrop"
-          data-kxc-post-popover-backdrop="true"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }}
-        />
-      )}
-      <div
-        className="kxc-quick-tag-popover kxc-post-xray-popover"
-        data-kxc-post-xray-popover="true"
-        role="dialog"
-        aria-label={px.popoverTitle}
-        style={popoverStyle}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="kxc-popover-head">
-          <div>
-            <strong>{px.popoverTitle}</strong>
-            <div className="kxc-popover-hint" style={{ marginTop: 1 }}>
-              @{effectiveAuthor.screenName} ·{' '}
-              {px.publishedAgo(formatAgeLabel(report.ageMinutes, locale))}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="kxc-popover-close"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <X size={14} />
-          </button>
-        </div>
+  const authorAlertBadges = (xray?.badges ?? []).filter(
+    (b) => b.kind === 'danger' || b.kind === 'warning'
+  );
+  const hasAnyDiagnostics =
+    authorAlertBadges.length > 0 || report.signals.length > 0;
 
-        {report.signals.length > 0 && (
-          <div
-            className="kxc-post-popover-signals"
-            data-kxc-post-signal-list="true"
-          >
-            {report.signals.map((sig) => (
-              <div key={sig.id} className="kxc-post-signal-row">
-                <Pill
-                  kind={
-                    sig.tone === 'danger'
-                      ? 'danger'
-                      : sig.tone === 'warning'
-                        ? 'warning'
-                        : sig.tone === 'neutral'
-                          ? 'neutral'
-                          : undefined
-                  }
-                >
-                  {sig.label}
-                </Pill>
-                {sig.detail && (
-                  <span className="kxc-post-signal-reason">{sig.detail}</span>
+  return (
+    <div
+      ref={popoverRef}
+      className="kxc-quick-tag-popover kxc-post-xray-popover"
+      data-kxc-post-xray-popover="true"
+      role="dialog"
+      aria-label={px.popoverTitle}
+      style={popoverStyle}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="kxc-popover-head">
+        <div>
+          <strong>{px.popoverTitle}</strong>
+          <div className="kxc-popover-hint" style={{ marginTop: 1 }}>
+            @{effectiveAuthor.screenName} ·{' '}
+            {px.publishedAgo(formatAgeLabel(report.ageMinutes, locale))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="kxc-popover-close"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <X size={14} />
+        </button>
+      </div>
+
+      {hasAnyDiagnostics && (
+        <div
+          className="kxc-post-popover-signals"
+          data-kxc-post-signal-list="true"
+        >
+          {authorAlertBadges.map((badge) => (
+            <div
+              key={`author-${badge.id}`}
+              className="kxc-post-signal-row"
+              data-kxc-author-signal={badge.id}
+            >
+              <Pill kind={badge.kind === 'danger' ? 'danger' : 'warning'}>
+                {badge.id === 'impersonation_risk'
+                  ? `⚠️ ${badge.label}`
+                  : badge.id === 'renamed_handle'
+                    ? `🔄 ${badge.label}`
+                    : badge.label}
+              </Pill>
+              {badge.id === 'impersonation_risk' &&
+                xray?.impersonatedTarget?.screenName && (
+                  <a
+                    href={`https://x.com/${encodeURIComponent(xray.impersonatedTarget.screenName)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="kxc-post-signal-reason"
+                    style={{ textDecoration: 'underline' }}
+                  >
+                    {xr.compareRealBtn(xray.impersonatedTarget.screenName)}
+                  </a>
                 )}
+              {badge.id === 'renamed_handle' &&
+                (xray?.previousHandles.length ?? 0) > 0 && (
+                  <span className="kxc-post-signal-reason">
+                    {xr.renamedHistory(
+                      xray!.previousHandles.map((h) => `@${h}`).join(', ')
+                    )}
+                  </span>
+                )}
+            </div>
+          ))}
+          {report.signals.map((sig) => (
+            <div key={sig.id} className="kxc-post-signal-row">
+              <Pill
+                kind={
+                  sig.tone === 'danger'
+                    ? 'danger'
+                    : sig.tone === 'warning'
+                      ? 'warning'
+                      : sig.tone === 'neutral'
+                        ? 'neutral'
+                        : undefined
+                }
+              >
+                {sig.label}
+              </Pill>
+              {sig.detail && (
+                <span className="kxc-post-signal-reason">{sig.detail}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="kxc-post-metrics-grid">
+        <div className="kxc-post-metric-cell">
+          <span className="kxc-post-metric-label">{px.metricVelocity}</span>
+          <strong className="kxc-post-metric-val">
+            {report.velocityDisplay}
+          </strong>
+          <span className="kxc-post-metric-sub">
+            {formatCount(effectiveViews, locale)} views
+          </span>
+        </div>
+        <div className="kxc-post-metric-cell">
+          <span className="kxc-post-metric-label">{px.metricReach}</span>
+          <strong className="kxc-post-metric-val">{report.reachDisplay}</strong>
+          <span className="kxc-post-metric-sub">
+            {formatCount(effectiveAuthor.followersCount ?? 0, locale)} flw
+          </span>
+        </div>
+        <div className="kxc-post-metric-cell">
+          <span className="kxc-post-metric-label">
+            {px.metricBookmarkRatio}
+          </span>
+          <strong className="kxc-post-metric-val">
+            {report.bookmarkRatioDisplay}
+          </strong>
+          <span className="kxc-post-metric-sub">
+            {formatCount(effectiveBookmarks, locale)} /{' '}
+            {formatCount(effectiveLikes, locale)}
+          </span>
+        </div>
+        <div className="kxc-post-metric-cell">
+          <span className="kxc-post-metric-label">
+            {px.metricEngagementRate}
+          </span>
+          <strong className="kxc-post-metric-val">
+            {report.engagementRateDisplay}
+          </strong>
+          <span className="kxc-post-metric-sub">
+            💬 {formatCount(effectiveReplies, locale)} · 🔁{' '}
+            {formatCount(effectiveRetweets, locale)}
+          </span>
+        </div>
+      </div>
+
+      {report.unwoundUrls.length > 0 && (
+        <div className="kxc-popover-section">
+          <div className="kxc-popover-section-title">
+            🔗 {px.unwoundLinksTitle}
+          </div>
+          <div className="kxc-unwound-list">
+            {report.unwoundUrls.slice(0, 3).map((u) => (
+              <div key={u.url} className="kxc-unwound-item">
+                <a
+                  href={u.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="kxc-unwound-link ellipsis"
+                  title={u.url}
+                >
+                  <strong>{u.domain}</strong>
+                  <span className="muted">
+                    {(() => {
+                      try {
+                        const p = new URL(u.url);
+                        const rest = `${p.pathname}${p.search}`;
+                        return rest && rest !== '/' ? rest.slice(0, 44) : '';
+                      } catch {
+                        return '';
+                      }
+                    })()}
+                  </span>
+                  <ExternalLink size={11} style={{ flexShrink: 0 }} />
+                </a>
+                <span
+                  className={`kxc-unwound-tag ${u.isAffiliate ? 'affiliate' : 'clean'}`}
+                >
+                  {u.isAffiliate && u.affiliateHint
+                    ? `💰 ${px.affiliateParamTag(u.affiliateHint)}`
+                    : `✓ ${px.directCleanLink}`}
+                </span>
               </div>
             ))}
           </div>
-        )}
-
-        <div className="kxc-post-metrics-grid">
-          <div className="kxc-post-metric-cell">
-            <span className="kxc-post-metric-label">{px.metricVelocity}</span>
-            <strong className="kxc-post-metric-val">
-              {report.velocityDisplay}
-            </strong>
-            <span className="kxc-post-metric-sub">
-              {formatCount(effectiveViews, locale)} views
-            </span>
-          </div>
-          <div className="kxc-post-metric-cell">
-            <span className="kxc-post-metric-label">{px.metricReach}</span>
-            <strong className="kxc-post-metric-val">{report.reachDisplay}</strong>
-            <span className="kxc-post-metric-sub">
-              {formatCount(effectiveAuthor.followersCount ?? 0, locale)} flw
-            </span>
-          </div>
-          <div className="kxc-post-metric-cell">
-            <span className="kxc-post-metric-label">
-              {px.metricBookmarkRatio}
-            </span>
-            <strong className="kxc-post-metric-val">
-              {report.bookmarkRatioDisplay}
-            </strong>
-            <span className="kxc-post-metric-sub">
-              {formatCount(effectiveBookmarks, locale)} /{' '}
-              {formatCount(effectiveLikes, locale)}
-            </span>
-          </div>
-          <div className="kxc-post-metric-cell">
-            <span className="kxc-post-metric-label">
-              {px.metricEngagementRate}
-            </span>
-            <strong className="kxc-post-metric-val">
-              {report.engagementRateDisplay}
-            </strong>
-            <span className="kxc-post-metric-sub">
-              💬 {formatCount(tweet.replyCount, locale)} · 🔁{' '}
-              {formatCount(tweet.retweetCount ?? 0, locale)}
-            </span>
-          </div>
         </div>
+      )}
 
-        {report.unwoundUrls.length > 0 && (
-          <div className="kxc-popover-section">
-            <div className="kxc-popover-section-title">
-              🔗 {px.unwoundLinksTitle}
-            </div>
-            <div className="kxc-unwound-list">
-              {report.unwoundUrls.slice(0, 3).map((u) => (
-                <div key={u.url} className="kxc-unwound-item">
-                  <a
-                    href={u.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="kxc-unwound-link ellipsis"
-                    title={u.url}
-                  >
-                    <strong>{u.domain}</strong>
-                    <span className="muted">
-                      {(() => {
-                        try {
-                          const p = new URL(u.url);
-                          const rest = `${p.pathname}${p.search}`;
-                          return rest && rest !== '/' ? rest.slice(0, 44) : '';
-                        } catch {
-                          return '';
-                        }
-                      })()}
-                    </span>
-                    <ExternalLink size={11} style={{ flexShrink: 0 }} />
-                  </a>
-                  <span
-                    className={`kxc-unwound-tag ${u.isAffiliate ? 'affiliate' : 'clean'}`}
-                  >
-                    {u.isAffiliate && u.affiliateHint
-                      ? `💰 ${px.affiliateParamTag(u.affiliateHint)}`
-                      : `✓ ${px.directCleanLink}`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="kxc-post-popover-actions">
+      <div className="kxc-post-popover-actions">
+        <Button
+          variant={isPinnedSignal ? 'primary sm' : 'ghost sm'}
+          data-kxc-action="pin-top-signal"
+          onClick={() => void handlePinTopSignal()}
+        >
+          {isPinnedSignal ? px.actionPinnedTopSignal : px.actionPinTopSignal}
+        </Button>
+        {!isSelf && !isGemTagged && UID.test(effectiveAuthor.restId) && (
           <Button
-            variant={isPinnedSignal ? 'primary sm' : 'ghost sm'}
-            data-kxc-action="pin-top-signal"
-            onClick={() => void handlePinTopSignal()}
+            variant="ghost sm"
+            data-kxc-action="tag-gem-author"
+            onClick={() => void handleTagGem()}
           >
-            {isPinnedSignal ? px.actionPinnedTopSignal : px.actionPinTopSignal}
+            {px.actionMarkGem}
           </Button>
-          {!isSelf && !isGemTagged && UID.test(effectiveAuthor.restId) && (
-            <Button
-              variant="ghost sm"
-              data-kxc-action="tag-gem-author"
-              onClick={() => void handleTagGem()}
-            >
-              {px.actionMarkGem}
-            </Button>
-          )}
-          {!isSelf && UID.test(author.restId) && (
-            <Button
-              variant="ghost sm"
-              data-kxc-action="mute-author-24h"
-              onClick={() => void handleMute24h()}
-            >
-              {px.actionMute24h}
-            </Button>
-          )}
-          {!isSelf && report.primaryDomain && !domainAlreadyBlocked && (
-            <Button
-              variant="ghost sm"
-              data-kxc-action="block-post-domain"
-              onClick={() => void handleBlockDomain(report.primaryDomain!)}
-            >
-              {px.actionBlockDomain(report.primaryDomain)}
-            </Button>
-          )}
-        </div>
+        )}
+        {!isSelf && UID.test(author.restId) && (
+          <Button
+            variant="ghost sm"
+            data-kxc-action="mute-author-24h"
+            onClick={() => void handleMute24h()}
+          >
+            {px.actionMute24h}
+          </Button>
+        )}
+        {!isSelf && report.primaryDomain && !domainAlreadyBlocked && (
+          <Button
+            variant="ghost sm"
+            data-kxc-action="block-post-domain"
+            onClick={() => void handleBlockDomain(report.primaryDomain!)}
+          >
+            {px.actionBlockDomain(report.primaryDomain)}
+          </Button>
+        )}
       </div>
-    </>
+    </div>
   );
 }

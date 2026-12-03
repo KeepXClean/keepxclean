@@ -1048,12 +1048,12 @@ export function RulesPage() {
               value={postXRay.telemetryMode}
               options={[
                 {
-                  value: 'always_main',
-                  label: pxr.telemetryModeAlwaysMain,
-                },
-                {
                   value: 'signals_only',
                   label: pxr.telemetryModeSignalsOnly,
+                },
+                {
+                  value: 'always_main',
+                  label: pxr.telemetryModeAlwaysMain,
                 },
                 { value: 'off', label: pxr.telemetryModeOff },
               ]}

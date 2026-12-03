@@ -36,7 +36,7 @@ import type {
 
 export function createDefaultPostXRayConfig(): PostXRayConfig {
   return {
-    telemetryMode: 'always_main',
+    telemetryMode: 'signals_only',
     enablePositiveSignals: true,
     sensitivity: 'strict',
     enableForensicSignals: true,

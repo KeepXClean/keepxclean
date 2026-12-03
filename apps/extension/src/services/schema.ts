@@ -989,7 +989,12 @@ export function validateConfigWithErrors(
           ['always_main', 'signals_only', 'off'].includes(rawPx.telemetryMode),
         e.invalidString('postXRay.telemetryMode')
       );
-      mergedPx.telemetryMode = rawPx.telemetryMode as TelemetryStripMode;
+      const isPreV070 =
+        rawPresetVersion === undefined || rawPresetVersion < 7;
+      mergedPx.telemetryMode =
+        isPreV070 && rawPx.telemetryMode === 'always_main'
+          ? 'signals_only'
+          : (rawPx.telemetryMode as TelemetryStripMode);
     }
     if (rawPx.sensitivity !== undefined) {
       assert(

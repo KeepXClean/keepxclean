@@ -77,7 +77,7 @@ describe('Engine v6 (v0.6.0) — Post X-Ray, Velocity Strip, Sniper/Copypasta De
   const NOW = 1_764_640_000_000;
 
   it('computes velocity 3-pack, Early Breakout, Bookmark Gem, and switches slow old posts to /h', () => {
-    expect(CURRENT_PRESET_VERSION).toBe(6);
+    expect(CURRENT_PRESET_VERSION).toBeGreaterThanOrEqual(6);
 
     const breakoutGem = makeTweet();
     const report = evaluateTweetXRay(breakoutGem, {

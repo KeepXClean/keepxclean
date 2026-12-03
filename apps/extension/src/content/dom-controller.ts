@@ -1266,7 +1266,7 @@ export class DomController {
     const postXRay =
       tweet && this.config?.enabled ? this.computePostXRay(tweet) : undefined;
     const telemetryMode =
-      this.config?.postXRay?.telemetryMode ?? 'always_main';
+      this.config?.postXRay?.telemetryMode ?? 'signals_only';
     const isMainFeedOrFocal = Boolean(
       tweet && (tweet.scene !== 'reply' || tweet.isFocalTweet === true)
     );

@@ -49,7 +49,7 @@ export const MAX_RULE_PACK_REGEX_LENGTH = 500;
 /**
  * Preset Upgrade Migration & Engine v3/v4/v5/v6 Anti-False-Positive Constants
  */
-export const CURRENT_PRESET_VERSION = 6;
+export const CURRENT_PRESET_VERSION = 7;
 export const DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT = 20_000;
 export const HIGH_LIKE_REPLY_MIN_FAVORITES = 50;
 export const HIGH_LIKE_REPLY_MIN_RATIO = 0.002;
