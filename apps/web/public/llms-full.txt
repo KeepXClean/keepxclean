@@ -14,7 +14,7 @@
 ## 1. Local-First Architecture
 
 1. **In-Memory GraphQL Stream Inspection (`MAIN` World)**:
-   - Hooks `window.fetch` and `XMLHttpRequest` inside the X web client to read GraphQL responses already fetched by X (`HomeTimeline`, `HomeLatestTimeline`, `TweetDetail`, `SearchTimeline`, `TweetQuotes`, `ListLatestTweetsTimeline`, `CommunityTweetsTimeline`, `ExplorePage`, `Bookmarks`, `NotificationsTimeline`, and initial SSR relay state).
+   - Hooks `window.fetch` and subclasses `XMLHttpRequest` via ES6 `class` + `WeakMap` (coexisting cleanly with uBlock Origin Lite `json-prune-xhr-response`) inside the X web client to read GraphQL responses already fetched by X (`HomeTimeline`, `HomeLatestTimeline`, `TweetDetail`, `SearchTimeline`, `TweetQuotes`, `ListLatestTweetsTimeline`, `CommunityTweetsTimeline`, `ExplorePage`, `Bookmarks`, `NotificationsTimeline`, and initial SSR relay state).
    - Makes **zero** extra X API scraping calls and triggers **zero** rate limits.
 2. **Deterministic `< 1 ms` Rule Evaluation (`@keepxclean/shared`)**:
    - Evaluates 12 transparent rule modules plus `< 0.02 ms` Post X-Ray velocity & forensic diagnostics in pure TypeScript on the user's CPU in under 1 ms per tweet.
@@ -24,14 +24,18 @@
 
 ---
 
-## 2. Rule Modules & Anti-False-Positive Precision
+## 2. Rule Modules, Quick Peek & Anti-False-Positive Precision
 
-- **Promoted Ads (`promoted_ad`)**: Strips promoted timeline and notification ads silently without cluttering interception logs.
-- **Feed Clutter Cleaner (`feedCleaner`, `v0.6.0`)**: Strips injected GraphQL stream clutter (`"Discover more"` below threads, inline `"Who to follow"` carousels, `"Communities to join"` modules, and Premium / Verified Orgs upsell prompts) plus optional CSS toggles (`uiClean`) for right-sidebar Trends, Who-to-follow, and floating Grok button.
-- **Post X-Ray Velocity Strip, Discovery Signals & Local Top Signal Radar (`postXRay`, `v0.6.0`)**:
-  - Computes real-timestamp view velocity, views-per-follower ratio, save-to-like ratio, and unwound destination URLs below author names on main feeds while keeping ordinary clean replies at 0px clutter.
+- **Right-Click Quick Peek, `0.0ms` Sticky Floating Video & Split-Theatre (`config.quickPeek`, `v0.7.0` – `v0.7.1`)**:
+  - Right-click any post or folded interception bar on X (`Shift + Right-Click` preserves native context menus) to inspect full posts in place without losing timeline scroll position — including `0.0ms` `captureStream()` video handoff, `0ms` cached DOM photo reuse with progressive `name=orig` 4K Lightbox, Cinema View wide toggle, ancestor + author Self-Thread + purified replies, in-window quoted/reply drill-down with `← Back` history, and 1-click Copy Thread.
+  - Scrolling past an active playing video (`> 32%` scrolled above top) seamlessly detaches the exact same `<video>` node (`0.0ms` uninterrupted audio/video, equal-height inline placeholder, wheel forwarding to comments, GIF exclusion) into a left-viewport **Sticky Floating Video Player** with an isolated bottom control dock (**Expand / Restore** full-height **Split-Theatre** mode, **Fullscreen** compatible with Shadow DOM & live bridges, scroll-back, and dismiss).
+  - Right-clicking photos, Lightbox slides, Cinema View, Fullscreen, or inline/floating videos closes the current overlay layer immediately, protected by a window capture-phase trailing pointer shield and feed video mute guardian (`volume === 0` detection + post-close `volumechange` enforcement) for zero post-close click-through or accidental unmuting.
+- **Click-to-Toggle Post X-Ray (`signals_only` default), Discovery Signals & Local Top Signal Radar (`postXRay`, `v0.6.0` – `v0.7.0`)**:
+  - Defaults `postXRay.telemetryMode` to `'signals_only'` (keeping ordinary posts at `0px` clutter) with explicit left-click toggle on the sub-header strip (`PostXRayPopover`, now also embedding inline Author X-Ray impersonation & rename alerts and pure-retweet `effectiveAuthor` parity).
   - Highlights `🚀 Rising Hit` (`< 90m`), `💎 High-Save`, and `🎯 High views · Low replies` posts (auto-vetoed on locked replies, hollow likes, or rage-bait) with plain-language diagnostic reasons in `PostXRayPopover`, and caches up to 100 gems strictly in device-local `kxc_top_signals_v1` for 48h (pinned items retained; never uploaded or synced).
   - Discloses affiliate tracking parameters (`?ref=`, `?via=`, `?tag=`, exempting code hosts like `github.com`), restricted replies, old-post necro-quotes, late copypasta reposts, author content diet, and user-initiated 1-click `AboutAccountQuery` verification (`kxc_about_accounts_v1`).
+- **Promoted Ads (`promoted_ad`)**: Strips promoted timeline and notification ads silently without cluttering interception logs.
+- **Feed Clutter Cleaner (`feedCleaner`, `v0.6.0`)**: Strips injected GraphQL stream clutter (`"Discover more"` below threads, inline `"Who to follow"` carousels, `"Communities to join"` modules, and Premium / Verified Orgs upsell prompts) plus optional CSS toggles (`uiClean`) for right-sidebar Trends, Who-to-follow, and floating Grok button.
 - **Reply Sniper Bot & Cross-Thread Copypasta Defense (`reply_spam`, upgraded in `v0.6.0`)**: Intercepts non-followed sub-5s Snowflake sniper bot replies (`blockSniperReplies`) and session-wide cross-thread duplicate spam replies (`blockCrossThreadDuplicates`).
 - **Local Allowlist & Blocklist (`local_blocklist`)**: Instant O(1) UID lookup; whitelisted accounts always pass. Supports permanent blocks or Timed Mutes (`24h`, `7d`, `30d`).
 - **Full-Scene Global Impersonation Radar (`impersonation`, upgraded in `v0.5.0`)**: Detects lookalike accounts across `timeline`, `reply`, `search`, `profile`, and `HoverCard` against `BUILTIN_PROTECTED_ANCHORS` and dynamic local anchors (`kxc_protected_anchors_v1`), using zero-width/homoglyph normalization, visual confusable skeletons (`I/l/1/|`, `0/O`, `rn->m`), scam affix stripping, 64-bit perceptual avatar `dHash`, and crowd consensus `imp` — while automatically exempting X `Parody`/`Commentary`/`Fan` declared accounts unless phishing lures are present.

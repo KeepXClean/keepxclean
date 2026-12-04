@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../../apps/web/public/logo.svg" width="72" height="72" alt="KeepXClean Logo" />
   <h1>KeepXClean</h1>
-  <p><strong>本地优先、高信噪比的 X（Twitter）时间线与评论区净空扩展</strong></p>
+  <p><strong>本地优先的 X（Twitter）高信噪比净空、透视与速览驾驶舱</strong></p>
 
   <p>
     <a href="https://chromewebstore.google.com/detail/keepxclean/plngcinmibjmkjjpfjemhfabjfjjkhhd"><img src="https://img.shields.io/badge/Chrome_应用商店-添加至_Chrome-13865F?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome Web Store" /></a>
@@ -28,19 +28,26 @@
 
 ---
 
-**KeepXClean** 直接在浏览器本地解析 X（`x.com`）既有的 GraphQL 数据流，以 **低于 1 ms** 的确定性规则毫秒级拦截评论区水军、高仿号、口令抽奖引流、币圈刷屏与推广广告——无需额外注册，支持可选 X 账号操作，刷推保持 60/120 FPS 丝滑顺畅。
+**KeepXClean** 直接在浏览器本地解析 X（`x.com`）既有的 GraphQL 数据流，以 **低于 1 ms** 的确定性引擎整合精准水军/高仿号净空、**推文 X-Ray 透视与本机 48h 信号雷达**、以及**右键原地速览窗 + 0ms 悬浮分屏影院视频**——无需额外注册、始终仅需 2 项最小权限（`storage` + `alarms`），刷推保持 60/120 FPS 丝滑顺畅。
 
 <div align="center">
 
 <a href="https://keepxclean.com/?lang=zh-CN#video">
-    <img src="../../apps/web/public/promo/keepxclean-promo-poster.jpg" width="800" alt="KeepXClean 30 秒宣传视频预览" />
+    <img src="../assets/keepxclean-demo-zh.gif" width="840" alt="KeepXClean v0.7 演示动图：右键原地速览、0ms 悬浮画中画与分屏影院模式" />
   </a>
-  <p><a href="https://keepxclean.com/?lang=zh-CN#video"><strong>▶ 前往官网观看 30 秒宣传视频</strong></a></p>
+  <p><a href="https://keepxclean.com/?lang=zh-CN#video"><strong>▶ 前往官网观看 42 秒完整宣传视频</strong></a></p>
 
 </div>
 
 ## 核心亮点
 
+- **右键原地速览窗、`0.0ms` 吸顶悬浮视频与分屏影院（`v0.7.0` – `v0.7.1`）**：
+  - 在时间线或折叠条上右键直接原地弹出速览窗（`Shift + 右键` 保留原生菜单），绝不丢失时间线滚动位置；内置 `0.0ms` `captureStream()` 视频无缝续播、4K 原图灯箱、影院宽屏、上下文祖先串与作者自连载、自动净化的评论区、引用贴窗内钻取及一键复制整串 Thread。
+  - 播放视频时往下刷评论，同一 `<video>` 节点自动以 `0.0ms` 无中断左浮吸顶（保留等高占位并支持滚轮透传刷评论），配备物理隔离的底部控制坞，支持一键**展开全高分屏影院（Split-Theatre）**、全屏播放与一键回滚。
+  - 在图片、灯箱或悬浮视频上右键直接关闭当前层，并配捕获期尾随事件护盾与原贴视频静音守护，关窗绝不误触原时间线或意外取消静音。
+- **点击式推文 X-Ray、48h 本机高价值雷达与信息流深度净化（`v0.6.0` – `v0.7.0`）**：
+  - 默认采用 `signals_only`（普通推文 `0px` 零打扰），高价值内容自动亮起 `🚀 飙升爆款`、`💎 高收藏干货`、`🎯 高曝低评`；点击姓名下方条展开 2×2 流速/破圈/收藏比诊断卡，内联展示作者高仿/改名预警、真实跳转域名、返佣参数（`?ref=`/`?via=`）揭露、陈年老帖提示、作者发帖成分比与一键 `AboutAccountQuery` 属地/改名深查，并将高价值内容纯本机留存 48 小时（`kxc_top_signals_v1`，绝不上云）。
+  - 新增 `< 5s` 秒评 Bot 狙击拦截、跨贴复读水军去重、GraphQL 层「发现更多 / 推荐关注 / 推荐社群 / Premium 促销」模块剥离、右侧栏与悬浮 Grok 极简开关，并采用 ES6 `XMLHttpRequest` 子类与 **uBlock Origin Lite** 完美共存。
 - **本地优先、`< 1ms` 引擎与解析健康自检**：直接复用浏览器已接收的 X GraphQL 响应，零新增扩展权限（仅 `storage` + `alarms`）、零额外接口轮询、60/120 FPS 丝滑滚动，并内置纯本地 X GraphQL 解析健康自检（异常时提供脱敏诊断摘要、自动恢复、零遥测）。
 - **账号透视镜、全场景高仿雷达与精准防误伤引擎（`v0.5.0`）**：
   - **零额外请求账号透视镜（HoverCard X-Ray HUD）**、同 UID 曾用名本地追踪、**全场景高仿诈骗雷达**（跨语种同形字骨架 + 64 位头像感知 `dHash` + 合规恶搞号豁免），以及 **私人赛博小本本** 2 秒快捷打标（绑定原帖快照、可选跨设备同步与 `.kxc-pack.json` 安全分享）。

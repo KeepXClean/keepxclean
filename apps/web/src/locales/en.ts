@@ -5,7 +5,7 @@ export const en: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — High-Signal Timeline & Reply Filter for X',
     description:
-      'Local-first browser extension that filters spam, reply bots, engagement bait, and ads on X (Twitter) with transparent rules and optional community blocklists.',
+      'Local-first browser extension for X (Twitter): <1ms spam & bot filtering, Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & local Signal Radar, and Avatar dHash Impersonation Radar.',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const en: TranslationDictionary = {
     headlinePrefix: 'Reclaim a Clean, High-Signal',
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
-      'Deterministic local filtering directly against X GraphQL responses. No separate registration, < 1ms execution, official @grok protection, duplicate-reply defense, 10-language public packs, offline rule packs, and optional cross-device sync.',
+      'Local-first X cockpit running directly on X GraphQL in < 1ms: Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h local Signal Radar, Avatar dHash Impersonation Radar, Private Cyber Notebook, and zero new permissions.',
     ctaDownload: 'Download Release (v0.7.1)',
     ctaPrimary: 'Download Release (v0.7.1)',
     ctaStore: 'Add to Chrome',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 is live! Local-first architecture, <1ms deterministic evaluation, @grok protection, duplicate-reply defense, 10-language packs, and zero new permissions.',
+        'KeepXClean v0.7.1 is live! Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h Signal Radar, Avatar dHash Impersonation Radar, and <1ms local filtering — still strictly 2 permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const en: TranslationDictionary = {
   bento: {
     badge: 'Core Capabilities',
     title: 'Engineered for Complete Control, Zero Account Exposure',
-    sub: 'Four interactive local-first pillars plus v0.2.0 upgrades that keep your feed pristine without trusting external black boxes.',
+    sub: 'Four interactive local-first pillars plus v0.7 Quick Peek, Sticky Split-Theatre video, Post X-Ray, and Impersonation Radar — all without trusting external black boxes.',
     sectionTitle: 'Bento Grid: 4 Core Capabilities',
     sectionDesc:
       '10-Language Public Keyword Packs (45 Rules) · 4.5s 3-Phase Honest Feedback · Profile Risk Badge · Language Exemption · Offline Rule Packs & Local Battle Report.',
@@ -302,6 +302,30 @@ export const en: TranslationDictionary = {
         desc: 'Intercepts sub-5-second webhook/LLM sniper replies and cross-thread copypasta, strips GraphQL "Discover more" / "Who to follow" / Premium upsell modules, plus optional right-sidebar minimal mode.',
       },
     },
+    v070Highlights: {
+      badge: 'New in v0.7 · Quick Peek & Split-Theatre',
+      title: 'Right-Click Quick Peek, 0ms Sticky Floating Video & Zero-Bleed Close',
+      quickPeek: {
+        tag: 'Right-Click Quick Peek',
+        title: 'Inspect Full Posts & Purified Replies Without Losing Scroll Spot',
+        desc: 'Right-click any post or folded bar on X to open an in-place modal with 4K orig photo Lightbox, Cinema View, ancestor/self-thread context, purified replies, in-window drill-down, and 1-click Copy Thread.',
+      },
+      stickySplitTheatre: {
+        tag: '0.0ms Live Video Handoff',
+        title: 'Sticky Floating Video Player, Split-Theatre Expand & Fullscreen',
+        desc: 'Scrolling past a playing video seamlessly floats the exact same <video> node (0.0ms drop) to the left with an isolated control dock, 1-click full-height Split-Theatre Expand, Fullscreen, and wheel forwarding.',
+      },
+      muscleMemoryShield: {
+        tag: 'Right-Click Close · Mute Shield',
+        title: 'Right-Click Media Dismissal & Feed Video Mute Guardian',
+        desc: 'Right-click photos, Lightbox, or videos to close layers immediately (Shift+Right-Click keeps native menus), with a capture-phase pointer shield and mute guardian preventing accidental click-through or unmuting.',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · uBOL Ready',
+        title: 'Click-to-Toggle Post X-Ray & uBlock Origin Lite Coexistence',
+        desc: 'Defaults Post X-Ray to signals_only (0px clutter on normal posts) with click-to-toggle diagnostics and embedded Author X-Ray alerts, plus an ES6 XMLHttpRequest subclass coexisting cleanly with uBlock Origin Lite.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture & Security',
@@ -444,10 +468,10 @@ export const en: TranslationDictionary = {
       'KeepXClean is an independent open-source project and is not affiliated with, endorsed by, or associated with X Corp. or Twitter.',
   },
   promoVideo: {
-    badge: '30-Second Tour',
-    title: 'See KeepXClean in 30 seconds',
-    sub: 'Spam, bots, and bait get folded or removed as you scroll — locally, in under 1 ms per post.',
-    ariaLabel: 'KeepXClean promo video: spam replies on X being filtered automatically',
+    badge: '42-Second Tour · v0.7',
+    title: 'See KeepXClean v0.7 in 42 seconds',
+    sub: 'From <1ms spam & impersonator defense to Post X-Ray, 48h Signal Radar, Right-Click Quick Peek, and 0ms Split-Theatre floating video — still strictly 2 permissions.',
+    ariaLabel: 'KeepXClean v0.7 42-second promo video: spam filtering, Post X-Ray, Right-Click Quick Peek, and Split-Theatre floating video',
   },
   privacy: {
     backToHome: 'Back to Home',

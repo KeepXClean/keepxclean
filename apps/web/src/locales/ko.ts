@@ -5,7 +5,7 @@ export const ko: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — X (Twitter) 고신호 타임라인 및 답글 필터',
     description:
-      '투명한 규칙과 선택적 커뮤니티 차단 목록을 기반으로 X (Twitter)의 스팸, 답글 봇, 어그로 유도, 광고를 밀리초 단위로 걸러내는 로컬 우선 브라우저 확장 프로그램.',
+      'X (Twitter)용 로컬 우선 확장 프로그램: 1ms 미만 스팸·봇 필터링, 우클릭 Quick Peek 및 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·로컬 시그널 레이더, 아바타 dHash 사칭 탐지.',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const ko: TranslationDictionary = {
     headlinePrefix: '깨끗하고 가치 있는',
     headlineHighlight: 'X 타임라인과 답글창 되찾기',
     subheadline:
-      'X의 GraphQL 응답을 브라우저 로컬에서 1ms 미만으로 결정론적 처리합니다. 공식 @grok 보호, 동일 스레드 복붙 답글 차단, 10개 언어 공용 키워드 팩, 오프라인 규칙 팩 및 선택적 기기 동기화를 추가 권한 없이 제공합니다.',
+      'X GraphQL 응답을 브라우저 로컬에서 1ms 미만으로 처리합니다. 우클릭 Quick Peek 및 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 아바타 dHash 사칭 탐지, 개인 사이버 노트를 추가 권한 없이 제공합니다.',
     ctaDownload: 'GitHub 릴리스 (v0.7.1) 다운로드',
     ctaPrimary: 'GitHub 릴리스 (v0.7.1) 다운로드',
     ctaStore: 'Chrome에 추가',
@@ -83,7 +83,7 @@ export const ko: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1이 출시되었습니다! 1ms 미만 로컬 우선 엔진에 공식 @grok 보호, 중복 답글 차단, 10개 언어 공용 키워드 팩을 추가 권한 없이 담았습니다.',
+        'KeepXClean v0.7.1 출시! 우클릭 Quick Peek + 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 사칭 탐지 및 1ms 미만 로컬 정화를 최소 2개 권한 그대로 담았습니다.',
       time: '2시간 전',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const ko: TranslationDictionary = {
   bento: {
     badge: '핵심 기능',
     title: '계정 정보 노출 없이 완벽하게 제어하는 피드',
-    sub: '외부 블랙박스 서버에 의존하지 않는 4가지 로컬 우선 기둥과 v0.2.0 신규 기능.',
+    sub: '4가지 로컬 우선 기둥에 v0.7 우클릭 Quick Peek, 플로팅 분할 시어터, 게시물 X-Ray 및 사칭 레이더를 더해 X 경험을 완전히 업그레이드합니다.',
     sectionTitle: '핵심 기능 둘러보기',
     sectionDesc:
       '10개 언어 공용 키워드 팩(45개 규칙) · 4.5초 정직한 3단계 상태 · 프로필 위험 뱃지 · 언어/미디어 면제 · 오프라인 규칙 팩 및 로컬 리포트.',
@@ -302,6 +302,30 @@ export const ko: TranslationDictionary = {
         desc: '게시 직후 5초 이내 자동 봇 답글과 스레드 간 복붙 스팸을 접고, 답글 하단 "더 찾아보기"·팔로우 추천·Premium 홍보 카드를 GraphQL 단계에서 제거합니다.',
       },
     },
+    v070Highlights: {
+      badge: 'v0.7 핵심 업그레이드 · Quick Peek & 분할 시어터',
+      title: '우클릭 Quick Peek, 0ms 플로팅 분할 영상 및 오작동 없는 즉시 닫기',
+      quickPeek: {
+        tag: '우클릭 Quick Peek',
+        title: '스크롤 위치 손실 없이 그 자리에서 게시물과 정화된 답글 보기',
+        desc: '게시물이나 접힌 바를 우클릭하면 4K 원본 이미지 라이트박스, 시네마 보기, 맥락 스레드, 정화된 답글, 창 내 드릴다운 및 원클릭 스레드 복사를 바로 열 수 있습니다.',
+      },
+      stickySplitTheatre: {
+        tag: '0.0ms 영상 무중단 이어보기',
+        title: '좌측 고정 플로팅 영상 플레이어, 분할 시어터 확장 및 전체화면',
+        desc: '영상 재생 중 답글로 스크롤하면 동일한 <video> 노드가 0.0ms 끊김 없이 좌측으로 부드럽게 이동하며, 독립 컨트롤 독에서 원클릭 분할 시어터 확장과 전체화면을 지원합니다.',
+      },
+      muscleMemoryShield: {
+        tag: '우클릭 닫기 · 음소거 보호',
+        title: '미디어 우클릭 즉시 닫기 & 피드 영상 클릭 관통/음소거 해제 방지',
+        desc: '사진·라이트박스·영상 위 우클릭으로 레이어를 즉시 닫고(Shift+우클릭은 기본 메뉴 유지), 포인터 보호막과 음소거 가드로 닫기 직후 피드 오클릭이나 음소거 해제를 차단합니다.',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · uBOL 완벽 공존',
+        title: '클릭 토글 Post X-Ray(일반 글 0px) 및 uBlock Origin Lite 공존',
+        desc: '호버 자동 팝업을 제거하고 signals_only 기본값으로 전환했으며, 팝오버에 사칭·닉네임 변경 경고를 통합하고 ES6 XMLHttpRequest 서브클래스로 uBlock Origin Lite와 충돌 없이 동작합니다.',
+      },
+    },
   },
   architecture: {
     badge: '로컬 우선 아키텍처',
@@ -445,10 +469,10 @@ export const ko: TranslationDictionary = {
       'KeepXClean은 독립적인 오픈 소스 프로젝트이며 X Corp. 또는 Twitter와 제휴, 보증 또는 관련이 없습니다.',
   },
   promoVideo: {
-    badge: '30초 둘러보기',
-    title: '30초 만에 보는 KeepXClean',
-    sub: '스크롤하는 동안 스팸, 봇, 낚시성 게시물이 자동으로 접히거나 사라집니다. 모두 로컬에서, 게시물당 1ms 미만.',
-    ariaLabel: 'KeepXClean 소개 영상: X의 스팸 답글이 자동으로 필터링되는 모습',
+    badge: '42초 둘러보기 · v0.7',
+    title: '42초 만에 보는 KeepXClean v0.7 핵심 하이라이트',
+    sub: '1ms 미만 스팸·사칭 차단부터 게시물 X-Ray, 48시간 로컬 시그널 레이더, 우클릭 Quick Peek 및 0ms 분할 시어터 영상까지 — 권한은 여전히 2개뿐입니다.',
+    ariaLabel: 'KeepXClean v0.7 42초 소개 영상: 스팸 필터링, 게시물 X-Ray, 우클릭 Quick Peek 및 분할 시어터 영상 데모',
   },
   privacy: {
     backToHome: '홈으로 돌아가기',

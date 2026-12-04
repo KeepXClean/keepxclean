@@ -1,18 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../locales';
 
-const WEBM_SOURCE = '/promo/keepxclean-promo-web.webm';
-const MP4_SOURCE = '/promo/keepxclean-promo-web.mp4';
+const EN_WEBM_SOURCE = '/promo/keepxclean-promo-web.webm';
+const EN_MP4_SOURCE = '/promo/keepxclean-promo-web.mp4';
+const EN_POSTER_SOURCE = '/promo/keepxclean-promo-poster.jpg';
+
+const ZH_WEBM_SOURCE = '/promo/keepxclean-promo-web-zh.webm';
+const ZH_MP4_SOURCE = '/promo/keepxclean-promo-web-zh.mp4';
+const ZH_POSTER_SOURCE = '/promo/keepxclean-promo-poster-zh.jpg';
 
 /**
- * 30-second promo video (source: marketing/promo-video).
+ * 42-second bilingual promo video (source: marketing/promo-video).
+ * Serves native Chinese video for zh-CN / zh-TW and English video for global locales.
  * Muted autoplay loop; respects prefers-reduced-motion by pausing and exposing controls.
  */
 export function PromoVideo() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const copy = t.promoVideo;
+  const isZhVideo = locale === 'zh-CN' || locale === 'zh-TW';
+  const webmSource = isZhVideo ? ZH_WEBM_SOURCE : EN_WEBM_SOURCE;
+  const mp4Source = isZhVideo ? ZH_MP4_SOURCE : EN_MP4_SOURCE;
+  const posterSource = isZhVideo ? ZH_POSTER_SOURCE : EN_POSTER_SOURCE;
+
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [source, setSource] = useState(WEBM_SOURCE);
+  const [failedWebmSource, setFailedWebmSource] = useState<string | null>(null);
+  const source = failedWebmSource === webmSource ? mp4Source : webmSource;
   const [showControls, setShowControls] = useState(false);
 
   useEffect(() => {
@@ -45,9 +57,9 @@ export function PromoVideo() {
 
   const handleMediaError = () => {
     // <source> alternatives do not recover from a decoder error after selection.
-    // Try the independent H.264 encode once; never loop between failing sources.
+    // Try the independent H.264 encode once per locale source; never loop between failing sources.
     setShowControls(true);
-    if (source === WEBM_SOURCE) setSource(MP4_SOURCE);
+    if (source === webmSource) setFailedWebmSource(webmSource);
   };
 
   return (
@@ -68,7 +80,7 @@ export function PromoVideo() {
           loop
           playsInline
           preload="metadata"
-          poster="/promo/keepxclean-promo-poster.jpg"
+          poster={posterSource}
           aria-label={copy.ariaLabel}
           width={1280}
           height={720}

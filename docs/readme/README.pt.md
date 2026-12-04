@@ -28,19 +28,21 @@
 
 ---
 
-**KeepXClean** filtra spam, bots de respostas, perfis falsos que imitam o autor, iscas de engajamento, golpes cripto e anúncios promovidos no X (`x.com`) em menos de **1 ms** diretamente no navegador, com operações opcionais na conta X e mantendo rolagem fluida a 60/120 FPS.
+**KeepXClean** processa localmente o fluxo GraphQL do X (`x.com`) em menos de **1 ms** — unindo bloqueio de spam, bots e impostores, **Post X-Ray com radar local de sinais 48h**, e **Quick Peek com botão direito + vídeo flutuante Split-Theatre em 0ms**, mantendo apenas 2 permissões (`storage` + `alarms`).
 
 <div align="center">
 
 <a href="https://keepxclean.com/?lang=pt#video">
-    <img src="../../apps/web/public/promo/keepxclean-promo-poster.jpg" width="800" alt="Prévia do vídeo promocional de 30 segundos do KeepXClean" />
+    <img src="../assets/keepxclean-demo.gif" width="840" alt="GIF de demonstração do KeepXClean v0.7: Quick Peek com botão direito, vídeo flutuante 0ms e modo Split-Theatre" />
   </a>
-  <p><a href="https://keepxclean.com/?lang=pt#video"><strong>▶ Assistir ao vídeo promocional de 30 segundos em keepxclean.com</strong></a></p>
+  <p><a href="https://keepxclean.com/?lang=pt#video"><strong>▶ Assistir ao vídeo promocional completo de 42 segundos em keepxclean.com</strong></a></p>
 
 </div>
 
 ## Destaques
 
+- **Quick Peek com Botão Direito, Vídeo Flutuante `0.0ms` e Split-Theatre (`v0.7.0` – `v0.7.1`)**: Clique com o botão direito em qualquer post ou barra recolhida (`Shift+botão direito` mantém o menu nativo) para ver o post completo, Lightbox 4K original, respostas purificadas e copiar a thread em 1 clique sem perder o scroll. Ao rolar pelas respostas, o mesmo `<video>` flutua sem interrupção (`0.0ms`) à esquerda com expansão **Split-Theatre** em altura total, tela cheia, fechamento rápido com botão direito em mídia e proteção de mudo/cliques no feed.
+- **Post X-Ray por Clique, Radar Local de Sinais 48h e Limpeza GraphQL (`v0.6.0` – `v0.7.0`)**: Mantém posts comuns com `0px` (`signals_only` por padrão) destacando `🚀 Rising Hit`, `💎 High-Save` e `🎯 High views · Low replies` com métricas de velocidade/salvos, alertas de links de afiliado `?ref=`, checagem de país/renomeações e cofre local de 48h. Também bloqueia bots `< 5s`, copypasta entre fios, remove `"Discover more"` / `"Quem seguir"` / banners Premium e convive perfeitamente com o **uBlock Origin Lite**.
 - **Motor Determinístico Local (`< 1ms`) e Autoverificação de Análise**: Avalia em memória as respostas GraphQL já entregues pelo X ao navegador com zero novas permissões (`storage` + `alarms`), zero login e autoverificação local de saúde GraphQL (resumo diagnóstico sem dados sensíveis, recuperação automática e zero telemetria).
 - **HUD Raio-X, Radar Global Anti-Impostores e Precisão (`v0.5.0`)**: Traz **HUD Raio-X no HoverCard** sem requisições extras, histórico local de trocas de `@handle`, **radar global anti-personificação** (homóglifos + `dHash` de avatar de 64 bits + isenção para paródias declaradas) e **caderno privado de tags em 2 s**, além de bloquear **fazendas Blue pessoais de poucos seguidores**, **respostas duplicadas**, **proteção de threads/sub-respostas**, **janela Snowflake pelo horário real**, **proteção oficial do `@grok` e contas institucionais**, **citações comentadas (`QT`)**, **`crowdBlock` antifraude**, **X Cards**, **pacotes em 10 idiomas (45 regras)**, **`+ palavra de exceção` direta** e **silenciamento temporário (`24h` / `7d` / `30d`)**.
 - **7 Modos por Cena (`Para você`, `Seguindo`, `Listas`, `Comunidades`, `Explorar`, `Respostas`, `Busca`) + Modos Seguros em Itens Salvos e Notificações**: Modos independentes por cena, correção de `/quotes`, Itens salvos e Notificações protegidos (remove apenas anúncios) e ações diretas na barra recolhida.

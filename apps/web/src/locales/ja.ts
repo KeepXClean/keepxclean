@@ -5,7 +5,7 @@ export const ja: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — X (Twitter) 高シグナルタイムライン＆リプライフィルター',
     description:
-      'ローカルファーストのブラウザ拡張機能。透明なルールと共有ブロックリストに基づき、X (Twitter) のインプレゾンビ、AIボット、勧誘スパム、広告をミリ秒単位で除去します。',
+      'X (Twitter) 向けローカルファースト拡張機能。1ms 未満のスパム・ボット除去、右クリック Quick Peek と 0ms 追従分割シアター動画、投稿 X-Ray ＆ローカル信号レーダーを追加権限ゼロで提供。',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const ja: TranslationDictionary = {
     headlinePrefix: '快適で高シグナルな',
     headlineHighlight: 'X のタイムラインとリプライ欄を取り戻す',
     subheadline:
-      'X の GraphQL レスポンスをブラウザ内で 1ms 未満で決定論的に処理。公式 @grok 保護、同一スレッドのコピペ連投対策、10言語パブリック辞書パック、オフラインルールパック、任意の同期機能を追加権限ゼロで提供します。',
+      'X の GraphQL レスポンスをブラウザ内で 1ms 未満で処理。右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、アバター dHash なりすまし検知、プライベートメモを追加権限ゼロで搭載。',
     ctaDownload: 'GitHub リリース版 (v0.7.1) をダウンロード',
     ctaPrimary: 'GitHub リリース版 (v0.7.1) をダウンロード',
     ctaStore: 'Chrome に追加',
@@ -83,7 +83,7 @@ export const ja: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 をリリースしました！ローカルファースト・1ms 未満の決定論的エンジンに、公式 @grok 保護、重複リプライ対策、10言語辞書パックを追加権限ゼロで搭載。',
+        'KeepXClean v0.7.1 リリース！右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、なりすまし検知、1ms 未満のローカル浄化を最小2権限のまま搭載。',
       time: '2時間前',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const ja: TranslationDictionary = {
   bento: {
     badge: 'コア機能',
     title: 'アカウント情報を一切預けず、タイムラインを完全掌握',
-    sub: '外部のブラックボックスに依存しない4つのローカルファースト設計柱と v0.2.0 の新機能。',
+    sub: '4つのローカルファースト設計柱に加え、v0.7 の右クリック Quick Peek・分割シアター動画・投稿 X-Ray・なりすましレーダーで X 体験を一新。',
     sectionTitle: 'コア機能一覧',
     sectionDesc:
       '10言語パブリック辞書パック（45ルール） · 4.5秒の誠実な3フェーズ · プロフィール注意喚起バッジ · 言語・メディア免除 · オフラインルールパックとローカル戦績レポート。',
@@ -302,6 +302,30 @@ export const ja: TranslationDictionary = {
         desc: '投稿直後5秒未満の自動ボット返信やスレッド横断コピペを折りたたみ、スレッド末尾の「もっと見つける」やおすすめ枠・Premium宣伝を GraphQL 層で除去します。',
       },
     },
+    v070Highlights: {
+      badge: 'v0.7 新機能 · Quick Peek＆分割シアター',
+      title: '右クリック Quick Peek、0ms 追従フロート動画＆誤クリック完全遮断',
+      quickPeek: {
+        tag: '右クリック Quick Peek',
+        title: 'スクロール位置を失わず、その場で投稿と浄化済みリプライを閲覧',
+        desc: 'タイムラインや折りたたみバーを右クリックするだけでその場にモーダルを表示。4K 原寸ライトボックス、シネマ表示、文脈ツリー、浄化済みリプライ、ワンクリックでスレッドコピーに対応。',
+      },
+      stickySplitTheatre: {
+        tag: '0.0ms ライブ動画引き継ぎ',
+        title: '左追従フロート動画プレイヤー＆ワンクリック分割シアター展開',
+        desc: '再生中の動画をスクロールしてコメントを読むと、同じ <video> ノードが 0.0ms 無停止で左端に追従フロート。独立ドックから全高分割シアター展開・全画面・ホイール透過操作が可能です。',
+      },
+      muscleMemoryShield: {
+        tag: '右クリック即クローズ＆ミュート保護',
+        title: 'メディア右クリックで即終了＆背面クリック・ミュート解除防止ガード',
+        desc: '画像・ライトボックス・動画上の右クリックで即座にレイヤーを閉じ（Shift+右クリックで標準メニュー）、キャプチャ段階のイベント遮断とミュート監視で背面誤爆をゼロにします。',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · uBOL 共存',
+        title: 'クリック開閉 Post X-Ray（通常投稿 0px）＆ uBlock Origin Lite 共存',
+        desc: 'ホバー自動展開を廃止し signals_only を既定化。ポップオーバー内に偽アカウント・改名警告を統合し、ES6 XMLHttpRequest サブクラス化で uBlock Origin Lite と安全に共存します。',
+      },
+    },
   },
   architecture: {
     badge: 'ローカルファースト設計',
@@ -444,10 +468,10 @@ export const ja: TranslationDictionary = {
       'KeepXClean は独立したオープンソースプロジェクトであり、X Corp. または Twitter と提携、後援、関係はありません。',
   },
   promoVideo: {
-    badge: '30秒ツアー',
-    title: '30秒でわかる KeepXClean',
-    sub: 'スクロール中のスパム、ボット、釣り投稿を自動で折りたたみ・非表示に。すべてローカルで、1件あたり1ms未満。',
-    ariaLabel: 'KeepXClean 紹介動画：X のスパム返信が自動でフィルタリングされる様子',
+    badge: '42秒ツアー · v0.7',
+    title: '42秒でわかる KeepXClean v0.7 の全貌',
+    sub: '1ms 未満のスパム・なりすまし対策から、投稿 X-Ray・48h 信号レーダー・右クリック Quick Peek・0ms 分割シアター動画まで。追加権限はゼロのまま。',
+    ariaLabel: 'KeepXClean v0.7 42秒紹介動画：スパム除去、投稿 X-Ray、右クリック Quick Peek、分割シアター動画のデモ',
   },
   privacy: {
     backToHome: 'トップページに戻る',

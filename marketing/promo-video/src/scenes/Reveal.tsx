@@ -1,20 +1,21 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import { Background, C, Flash, Logo } from '../brand';
+import type { CopyBundle } from '../i18n';
 import { BEAT, CLAMP, pop } from '../timing';
 
 const NAME = 'KeepXClean';
 
-// Bar 2 (2 s): impact → logo slam → wordmark → tagline → zoom-through.
-export const RevealScene: React.FC = () => {
+// Bar 2 (2 s, 60 f): impact → transparent shield-x logo slam → KeepXClean + v0.7 pill → zoom-through.
+export const RevealScene: React.FC<{ copy: CopyBundle }> = ({ copy }) => {
   const frame = useCurrentFrame();
-  const lp = pop(frame, 0, { damping: 10, stiffness: 180, mass: 0.8 });
-  const shine = interpolate(frame, [6, 30], [0, 1], CLAMP);
+  const lp = pop(frame, 0, { damping: 10, stiffness: 185, mass: 0.78 });
+  const pillP = pop(frame, BEAT + 6, { damping: 12, stiffness: 280 });
   const out = interpolate(frame, [BEAT * 3 + 4, BEAT * 4], [0, 1], { ...CLAMP, easing: (t) => t * t * t });
 
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
-      <Background glow={1.2} />
+      <Background glow={1.25} />
       {/* shockwave */}
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
         <div
@@ -23,8 +24,8 @@ export const RevealScene: React.FC = () => {
             height: 300,
             borderRadius: 999,
             border: `6px solid ${C.green}`,
-            opacity: interpolate(frame, [0, 22], [0.5, 0], CLAMP),
-            transform: `scale(${interpolate(frame, [0, 22], [0.6, 6], CLAMP)})`,
+            opacity: interpolate(frame, [0, 22], [0.52, 0], CLAMP),
+            transform: `scale(${interpolate(frame, [0, 22], [0.6, 6.2], CLAMP)})`,
           }}
         />
       </AbsoluteFill>
@@ -32,36 +33,65 @@ export const RevealScene: React.FC = () => {
         style={{
           alignItems: 'center',
           justifyContent: 'center',
-          transform: `scale(${1 + out * 5})`,
-          opacity: 1 - interpolate(out, [0.6, 1], [0, 1], CLAMP),
+          transform: `scale(${1 + out * 4.8})`,
+          opacity: 1 - interpolate(out, [0.58, 1], [0, 1], CLAMP),
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <div style={{ transform: `scale(${0.3 + 0.7 * lp}) rotate(${(1 - lp) * -25}deg)`, filter: 'drop-shadow(0 30px 50px rgba(23,43,36,0.22))' }}>
-            <Logo size={250} shine={shine} />
+          <div style={{ transform: `scale(${0.32 + 0.68 * lp}) rotate(${(1 - lp) * -22}deg)`, filter: 'drop-shadow(0 30px 50px rgba(23,43,36,0.2))' }}>
+            <Logo size={236} />
           </div>
-          <div style={{ display: 'flex', marginTop: 40, fontSize: 132, fontWeight: 850, letterSpacing: '-0.05em', color: C.text, lineHeight: 1 }}>
-            {NAME.split('').map((ch, i) => {
-              const p = pop(frame, BEAT + i * 1, { damping: 14, stiffness: 260 });
-              return (
-                <span key={i} style={{ display: 'inline-block', opacity: Math.min(1, p * 2), transform: `translateY(${(1 - p) * 60}px)`, color: i === 4 ? C.green : C.text }}>
-                  {ch}
-                </span>
-              );
-            })}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginTop: 36 }}>
+            <div style={{ display: 'flex', fontSize: 128, fontWeight: 850, letterSpacing: '-0.05em', color: C.text, lineHeight: 1 }}>
+              {NAME.split('').map((ch, i) => {
+                const p = pop(frame, BEAT + i * 1, { damping: 14, stiffness: 260 });
+                return (
+                  <span
+                    key={i}
+                    style={{
+                      display: 'inline-block',
+                      opacity: Math.min(1, p * 2),
+                      transform: `translateY(${(1 - p) * 56}px)`,
+                      color: i === 4 ? C.green : C.text,
+                    }}
+                  >
+                    {ch}
+                  </span>
+                );
+              })}
+            </div>
+            <div
+              style={{
+                background: C.selected,
+                color: C.greenDeep,
+                border: `2px solid ${C.selectedBorder}`,
+                fontSize: 28,
+                fontWeight: 800,
+                padding: '10px 22px',
+                borderRadius: 999,
+                whiteSpace: 'nowrap',
+                opacity: Math.min(1, pillP * 2),
+                transform: `scale(${0.7 + 0.3 * pillP}) translateY(${(1 - pillP) * 16}px)`,
+              }}
+            >
+              {copy.versionPill}
+            </div>
           </div>
+
           <div
             style={{
               marginTop: 28,
-              fontSize: 44,
-              fontWeight: 600,
+              fontSize: copy.isZh ? 46 : 44,
+              fontWeight: 700,
               color: C.muted,
-              letterSpacing: '-0.01em',
-              opacity: interpolate(frame, [BEAT * 2, BEAT * 2 + 5], [0, 1], CLAMP),
-              transform: `translateY(${interpolate(frame, [BEAT * 2, BEAT * 2 + 8], [20, 0], CLAMP)}px)`,
+              letterSpacing: copy.isZh ? '-0.01em' : '-0.02em',
+              opacity: interpolate(frame, [BEAT * 2 - 2, BEAT * 2 + 5], [0, 1], CLAMP),
+              transform: `translateY(${interpolate(frame, [BEAT * 2 - 2, BEAT * 2 + 8], [22, 0], CLAMP)}px)`,
             }}
           >
-            The local-first spam filter for X.
+            {copy.reveal.taglineTop}{' '}
+            <span style={{ color: C.green, fontWeight: 800 }}>{copy.reveal.taglineAccent}</span>
           </div>
         </div>
       </AbsoluteFill>

@@ -28,19 +28,21 @@
 
 ---
 
-**KeepXClean** filtert Spam, Antwort-Bots, Nachahmer-Konten, Engagement-Köder, Krypto-Shilling und gesponserte Anzeigen auf X (`x.com`) in unter **1 ms** direkt lokal im Browser — mit optionalen X-Kontoaktionen und bei flüssigen 60/120 FPS.
+**KeepXClean** verarbeitet den GraphQL-Stream von X (`x.com`) lokal in unter **1 ms** — und vereint Spam-/Bot-/Imitator-Abwehr, **Post X-Ray mit lokalem 48h-Signal-Radar** sowie **Rechtsklick Quick Peek mit 0ms schwebendem Split-Theatre-Video** bei weiterhin nur 2 Berechtigungen (`storage` + `alarms`).
 
 <div align="center">
 
 <a href="https://keepxclean.com/?lang=de#video">
-    <img src="../../apps/web/public/promo/keepxclean-promo-poster.jpg" width="800" alt="Vorschau des 30-sekündigen KeepXClean-Promovideos" />
+    <img src="../assets/keepxclean-demo.gif" width="840" alt="KeepXClean v0.7 Demo-GIF: Rechtsklick Quick Peek, 0ms schwebendes Video und Split-Theatre-Modus" />
   </a>
-  <p><a href="https://keepxclean.com/?lang=de#video"><strong>▶ 30-Sekunden-Promovideo auf keepxclean.com ansehen</strong></a></p>
+  <p><a href="https://keepxclean.com/?lang=de#video"><strong>▶ Vollständiges 42-Sekunden-Promovideo auf keepxclean.com ansehen</strong></a></p>
 
 </div>
 
 ## Highlights
 
+- **Rechtsklick Quick Peek, `0,0ms` Schwebendes Video & Split-Theatre (`v0.7.0` – `v0.7.1`)**: Rechtsklick auf jeden Beitrag oder jede eingeklappte Zeile (`Umschalt+Rechtsklick` behält das Browsermenü) öffnet den vollständigen Beitrag inkl. 4K-Original-Lightbox, bereinigten Antworten und 1-Klick-Thread-Kopie ohne Scroll-Verlust. Beim Scrollen in die Antworten schwebt derselbe `<video>`-Knoten unterbrechungsfrei (`0,0ms`) nach links mit voller **Split-Theatre**-Ansicht, Vollbild, Rechtsklick-Schließen auf Medien sowie Klick- & Stumm-Schutz für den Feed.
+- **Klick-Post X-Ray, Lokaler 48h-Signal-Radar & Feed-Reiniger (`v0.6.0` – `v0.7.0`)**: Hält normale Beiträge bei `0px` (`signals_only` Standard) und hebt `🚀 Rising Hit`, `💎 High-Save` und `🎯 High views · Low replies` hervor — inklusive Klick-Diagnose, Affiliate-`?ref=`-Aufdeckung, Standort-/Umbenennungsprüfung und lokalem 48h-Tresor. Blockiert zudem `< 5s` Sniper-Bots, Thread-übergreifenden Spam, entfernt `"Discover more"` / `"Wem folgen?"` / Premium-Banner und arbeitet konfliktfrei mit **uBlock Origin Lite**.
 - **Local-First, `< 1ms` Engine & Parse-Gesundheitscheck**: Wertet bereits empfangene X-GraphQL-Antworten ohne neue Berechtigungen (`storage` + `alarms`), ohne Login und mit lokalem GraphQL-Selbstcheck (redigierte Diagnose-Zusammenfassung, automatische Erholung, null Telemetrie) aus.
 - **X-Ray-HUD, Globaler Nachahmer-Radar & Präzision (`v0.5.0`)**: Bietet **HoverCard-X-Ray-HUD** ohne Zusatzanfragen, lokale `@Handle`-Umbenennungsverfolgung, **szenenübergreifenden Imitatorenschutz** (Homoglyphen + 64-Bit-Avatar-`dHash` + Schutz deklarierter Parodien) und **privates 2-Sekunden-Konto-Notizbuch**, kombiniert mit Schutz vor **persönlichen Blue-Reichweitenfarmern**, **Antwort-Duplikaten**, **Thread- & Unterantwortenschutz**, **Snowflake-Echtzeitfenster**, **`@grok`- & Institutions-Schutz**, **kommentierten Zitaten (`QT`)**, **manipulationssicherem `crowdBlock`**, **X-Card-Prüfung**, **10-Sprachen-Paketen (45 Regeln)**, **Inline-`+ Ausnahmewort`** und **Zeit-Stummschaltung (`24h` / `7d` / `30d`)**.
 - **7 Szenenmodi (`Für dich`, `Folge ich`, `Listen`, `Communities`, `Entdecken`, `Antworten`, `Suche`) + Lesezeichen- & Mitteilungen-Schutz**: Eigene Szenenmodi, `/quotes`-Korrektur, geschützte Lesezeichen & Mitteilungen (entfernt nur Werbung) und Direktaktionen in der Klappleiste.

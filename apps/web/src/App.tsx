@@ -25,7 +25,7 @@ function AppContent() {
           <HeroSandbox locale={locale} />
         </section>
 
-        {/* 30-second promo video (marketing/promo-video) */}
+        {/* 42-second bilingual promo video (marketing/promo-video) */}
         <section id="video" className="section-video shell">
           <PromoVideo />
         </section>

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export function encodeWebVideos(input, outputDir) {
+export function encodeWebVideos(input, outputDir, baseName = 'keepxclean-promo-web') {
   mkdirSync(outputDir, { recursive: true });
   // Convert the pixels as well as the metadata. JPEG-derived masters may carry
   // full-range BT.601; merely relabeling them would change the rendered colors.
@@ -19,7 +19,7 @@ export function encodeWebVideos(input, outputDir) {
     ['mp4', 'h264', ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'slow', '-crf', '26', '-movflags', '+faststart']],
   ];
   for (const [extension, codec, options] of outputs) {
-    const output = join(outputDir, `keepxclean-promo-web.${extension}`);
+    const output = join(outputDir, `${baseName}.${extension}`);
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...common, ...options, output], { stdio: 'inherit' });
     const info = JSON.parse(execFileSync('ffprobe', [
       '-v', 'error', '-show_streams', '-of', 'json', output,
@@ -40,6 +40,6 @@ export function encodeWebVideos(input, outputDir) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (!process.argv[2]) throw new Error('Usage: node scripts/encode-web.mjs <approved-master.mp4> [output-directory]');
-  encodeWebVideos(resolve(process.argv[2]), resolve(process.argv[3] ?? 'out'));
+  if (!process.argv[2]) throw new Error('Usage: node scripts/encode-web.mjs <approved-master.mp4> [output-directory] [base-name]');
+  encodeWebVideos(resolve(process.argv[2]), resolve(process.argv[3] ?? 'out'), process.argv[4] ?? 'keepxclean-promo-web');
 }

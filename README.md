@@ -1,7 +1,7 @@
 <div align="center">
   <img src="apps/web/public/logo.svg" width="72" height="72" alt="KeepXClean Logo" />
   <h1>KeepXClean</h1>
-  <p><strong>Local-first, high-signal timeline &amp; reply filter extension for X (Twitter)</strong></p>
+  <p><strong>Local-first, high-signal cockpit for X (Twitter) — &lt;1ms spam filter, Post X-Ray &amp; Right-Click Quick Peek</strong></p>
 
   <p>
     <a href="https://chromewebstore.google.com/detail/keepxclean/plngcinmibjmkjjpfjemhfabjfjjkhhd"><img src="https://img.shields.io/badge/Chrome_Web_Store-Add_to_Chrome-13865F?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome Web Store" /></a>
@@ -28,19 +28,26 @@
 
 ---
 
-**KeepXClean** filters spam, reply bots, lookalike impersonators, engagement bait, crypto shilling, and promoted ads on X (`x.com`) in under **1 ms** — directly inside your browser with local filtering and optional X account actions.
+**KeepXClean** runs directly on X's (`x.com`) existing GraphQL streams in under **1 ms** — combining precision spam/bot/impersonator defense, click-to-toggle **Post X-Ray & 48h Local Top Signal Radar**, and **Right-Click Quick Peek with 0ms Sticky Split-Theatre video**, all locally with zero account login and strictly 2 permissions (`storage` + `alarms`).
 
 <div align="center">
 
 <a href="https://keepxclean.com/#video">
-    <img src="apps/web/public/promo/keepxclean-promo-poster.jpg" width="800" alt="KeepXClean 30-second promo video preview" />
+    <img src="docs/assets/keepxclean-demo.gif" width="840" alt="KeepXClean v0.7 demo: Right-Click Quick Peek, 0ms Sticky Floating Video, and Split-Theatre mode" />
   </a>
-  <p><a href="https://keepxclean.com/#video"><strong>▶ Watch the 30-second promo video on keepxclean.com</strong></a></p>
+  <p><a href="https://keepxclean.com/#video"><strong>▶ Watch the full 42-second promo video on keepxclean.com</strong></a></p>
 
 </div>
 
 ## Highlights
 
+- **Right-Click Quick Peek, `0.0ms` Sticky Floating Video & Split-Theatre (`v0.7.0` – `v0.7.1`)**:
+  - Right-click any post or folded interception bar (`Shift + Right-Click` keeps native browser menus) to inspect full posts in place without losing timeline scroll position — featuring `0.0ms` live `captureStream()` video continuation, `0ms` cached DOM photo reuse with progressive `name=orig` 4K Lightbox, Cinema View, ancestor + author Self-Thread + purified replies, in-window quoted/reply drill-down, and 1-click Copy Thread.
+  - Scrolling past an active playing video automatically floats the exact same `<video>` node (`0.0ms` uninterrupted audio/video, equal-height inline placeholder, wheel-scroll forwarding to comments) into the left viewport with an isolated bottom control dock (**Expand / Restore** full-height **Split-Theatre** view, **Fullscreen**, scroll-back, and dismiss).
+  - Right-click photos, Lightbox, or videos to close layers immediately, backed by a capture-phase trailing pointer shield and feed video mute guardian so closing never accidentally unmutes or clicks through onto X's feed player.
+- **Click-to-Toggle Post X-Ray, 48h Local Top Signal Radar & Feed Clutter Cleaner (`v0.6.0` – `v0.7.0`)**:
+  - Defaults to `signals_only` (`0px` clutter on ordinary posts) while highlighting `🚀 Rising Hit`, `💎 High-Save`, and `🎯 High views · Low replies` gems; clicking the sub-header strip opens `PostXRayPopover` with 2×2 velocity/reach/save metrics, embedded Author X-Ray alerts, unwound destination domains, affiliate `?ref=`/`?via=` disclosures, restricted-reply / necro-quote alerts, Author Content Diet, and 1-click `AboutAccountQuery` verification — caching up to 100 gems strictly on-device for 48h (`kxc_top_signals_v1`, never uploaded or synced).
+  - Adds `< 5s` Snowflake bot sniper blocking, cross-thread copypasta dedup, GraphQL `"Discover more"` / `"Who to follow"` / `"Communities to join"` / Premium upsell stripping, optional right-sidebar & floating Grok declutter toggles, and an ES6 `XMLHttpRequest` subclass coexisting cleanly with **uBlock Origin Lite**.
 - **Local-First, `< 1ms` Engine & Parse Health Self-Check**: Evaluates tweet payloads already delivered to your browser via X's own GraphQL streams with zero new extension permissions (`storage` + `alarms` only), zero account login, zero extra X API polling, smooth 60/120 FPS scrolling, and pure-local X GraphQL parse health self-checks (alerts with redacted diagnostic copy if X changes schemas, auto-recovers, zero telemetry).
 - **X-Ray HUD, Global Impersonation Radar & Zero-Collateral Precision (`v0.5.0`)**:
   - **Zero-overhead X-Ray HoverCard HUD**, local same-UID `@handle` rename tracking, **Full-Scene Global Impersonation Radar** (homoglyph skeletons + scam affixes + 64-bit avatar `dHash` + declared `Parody` exemption), and **Private Cyber Notebook** 2-second account tags (`High-Signal`, `Contrarian`, `AI Matrix`, `Shill`, `Watchlist`) with tweet snapshots and `.kxc-pack.json` sharing.

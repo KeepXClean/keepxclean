@@ -5,7 +5,7 @@ export const es: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — Filtro de alto valor para timeline y respuestas en X',
     description:
-      'Extensión de navegador con prioridad local que filtra spam, bots de respuestas, anzuelos de interacción y anuncios en X (Twitter) con reglas transparentes.',
+      'Extensión local-first para X (Twitter): filtro <1ms de spam y bots, Quick Peek con clic derecho y vídeo flotante Split-Theatre a 0ms, Post X-Ray con radar local y radar de suplantadores por dHash.',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const es: TranslationDictionary = {
     headlinePrefix: 'Recupera un feed limpio y de alto valor en',
     headlineHighlight: 'tu timeline y respuestas de X',
     subheadline:
-      'Filtrado determinista local sobre las respuestas GraphQL de X en < 1ms. Protección oficial de @grok, bloqueo de respuestas repetidas, paquetes públicos en 10 idiomas, paquetes sin conexión y sincronización opcional sin permisos nuevos.',
+      'Cabina local-first sobre GraphQL de X en < 1ms: Quick Peek con clic derecho y vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar local 48h, radar de suplantadores dHash y cuaderno privado — sin permisos nuevos.',
     ctaDownload: 'Descargar versión (v0.7.1)',
     ctaPrimary: 'Descargar versión (v0.7.1)',
     ctaStore: 'Añadir a Chrome',
@@ -83,7 +83,7 @@ export const es: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        '¡KeepXClean v0.7.1 ya está disponible! Motor determinista local en <1ms con protección oficial de @grok, filtro de respuestas repetidas y paquetes públicos en 10 idiomas, sin permisos adicionales.',
+        '¡KeepXClean v0.7.1 ya está aquí! Quick Peek con clic derecho + vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar 48h, radar dHash de suplantadores y filtrado local <1ms con solo 2 permisos.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const es: TranslationDictionary = {
   bento: {
     badge: 'Capacidades principales',
     title: 'Control total de tu timeline sin exponer tus datos',
-    sub: 'Cuatro pilares interactivos de privacidad local y novedades de v0.2.0 para mantener tu feed limpio sin cajas negras externas.',
+    sub: 'Cuatro pilares interactivos de privacidad local más Quick Peek v0.7, vídeo flotante Split-Theatre, Post X-Ray y radar de suplantadores sin cajas negras externas.',
     sectionTitle: 'Panel Bento: 4 capacidades esenciales',
     sectionDesc:
       'Paquetes públicos en 10 idiomas (45 reglas) · Estados en 3 fases · Insignia en perfil · Filtro de idioma · Paquetes sin conexión e informe PNG local.',
@@ -302,6 +302,30 @@ export const es: TranslationDictionary = {
         desc: 'Colapsa respuestas automáticas en menos de 5 segundos y copypasta entre hilos, y elimina módulos "Discover more", "A quién seguir" y promos de Premium en el flujo.',
       },
     },
+    v070Highlights: {
+      badge: 'Nuevo en v0.7 · Quick Peek y Split-Theatre',
+      title: 'Quick Peek con clic derecho, vídeo flotante 0ms y cierre sin clics fantasma',
+      quickPeek: {
+        tag: 'Quick Peek con clic derecho',
+        title: 'Inspecciona publicaciones y respuestas limpias sin perder tu posición',
+        desc: 'Haz clic derecho en cualquier publicación o barra plegada para abrirla en el sitio con visor 4K original, modo Cine, contexto de hilo, respuestas purificadas y copia de hilo en 1 clic.',
+      },
+      stickySplitTheatre: {
+        tag: 'Vídeo en vivo sin corte (0.0ms)',
+        title: 'Reproductor flotante fijo, expansión Split-Theatre y pantalla completa',
+        desc: 'Al desplazarte por las respuestas, el mismo nodo <video> flota suavemente a la izquierda sin interrupción (0.0ms), con barra de control aislada, expansión Split-Theatre a altura completa y pantalla completa.',
+      },
+      muscleMemoryShield: {
+        tag: 'Cierre con clic derecho · Escudo',
+        title: 'Cierre rápido sobre multimedia y guardián de silencio del feed',
+        desc: 'Haz clic derecho sobre fotos, Lightbox o vídeos para cerrar la capa al instante (Shift+clic derecho mantiene el menú nativo), con escudo de puntero y guardián que evita activar el audio del feed.',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · Compatible con uBOL',
+        title: 'Post X-Ray por clic (0px en posts normales) y convivencia con uBlock Origin Lite',
+        desc: 'Establece signals_only por defecto sin ventanas emergentes al pasar el cursor, integra alertas de suplantación/renombre y usa una subclase ES6 de XMLHttpRequest compatible con uBlock Origin Lite.',
+      },
+    },
   },
   architecture: {
     badge: 'Arquitectura local',
@@ -444,10 +468,10 @@ export const es: TranslationDictionary = {
       'KeepXClean es un proyecto independiente de código abierto y no está afiliado, respaldado ni asociado con X Corp. ni Twitter.',
   },
   promoVideo: {
-    badge: 'Tour de 30 segundos',
-    title: 'Conoce KeepXClean en 30 segundos',
-    sub: 'El spam, los bots y los cebos se pliegan o desaparecen mientras haces scroll, de forma local y en menos de 1 ms por publicación.',
-    ariaLabel: 'Vídeo promocional de KeepXClean: respuestas spam en X filtradas automáticamente',
+    badge: 'Tour de 42 segundos · v0.7',
+    title: 'Descubre KeepXClean v0.7 en 42 segundos',
+    sub: 'Desde filtrado local <1ms de bots y suplantadores hasta Post X-Ray, radar de señales 48h, Quick Peek con clic derecho y vídeo flotante Split-Theatre a 0ms — con solo 2 permisos.',
+    ariaLabel: 'Vídeo promocional de 42 segundos de KeepXClean v0.7: filtrado de spam, Post X-Ray, Quick Peek y vídeo flotante Split-Theatre',
   },
   privacy: {
     backToHome: 'Volver al inicio',

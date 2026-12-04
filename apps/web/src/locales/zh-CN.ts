@@ -5,7 +5,7 @@ export const zhCN: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — X (Twitter) 纯净高信噪比时间线与评论区过滤器',
     description:
-      '本地优先浏览器扩展，基于透明规则与可选社区黑名单，毫秒级过滤 X (Twitter) 上的水军、评论区机器人、引流垃圾与推广广告。',
+      '本地优先的 X (Twitter) 刷推驾驶舱：<1ms 水军与高仿号净空、右键速览窗与 0ms 悬浮分屏影院视频、推文 X-Ray 透视与本机信号雷达，零新增扩展权限。',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const zhCN: TranslationDictionary = {
     headlinePrefix: '重获清爽、高信噪比的',
     headlineHighlight: 'X 时间线与评论区',
     subheadline:
-      '直接解析 X 自身 GraphQL 响应，在浏览器本地以 <1ms 确定性执行。新增官方 @grok 保护、同贴复读水军拦截、10 语种公共词库包、离线规则包与可选跨设备同步，零新增扩展权限。',
+      '直接解析 X 自身 GraphQL 响应，<1ms 本地执行：新增右键原地速览与 0ms 悬浮分屏视频、推文 X-Ray 与本机 48h 信号雷达、头像 dHash 高仿雷达及私人赛博记事本，功能翻倍依然仅需 2 项最小权限。',
     ctaDownload: '下载 GitHub 发布版 (v0.7.1)',
     ctaPrimary: '下载 GitHub 发布版 (v0.7.1)',
     ctaStore: '添加至 Chrome',
@@ -83,7 +83,7 @@ export const zhCN: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 正式发布！本地优先架构，<1ms 确定性规则匹配，新增官方 @grok 保护、同贴复读去重与 10 语种公共词库包，零新增权限。',
+        'KeepXClean v0.7.1 正式发布！右键原地速览 + 0ms 悬浮分屏影院视频、推文 X-Ray 与 48h 本机信号雷达、头像 dHash 高仿雷达与 <1ms 本地净空，始终仅需 2 项权限。',
       time: '2小时前',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const zhCN: TranslationDictionary = {
   bento: {
     badge: '核心能力',
     title: '深度掌控推文生态，本地处理账号会话',
-    sub: '四大本地优先交互支柱配合 v0.2.0 全新升级，无需信任黑盒云端，还你清爽推特。',
+    sub: '四大本地优先交互支柱叠加 v0.7 右键速览、悬浮分屏影院、推文 X-Ray 与高仿雷达，无需信任黑盒云端，重造高信噪比 X 体验。',
     sectionTitle: '核心能力展示',
     sectionDesc:
       '10 语种公共词库包（45 条规则）· 4.5 秒诚实三阶段反馈 · 个人主页风险徽章 · 语种与媒体豁免 · 离线规则包与本地净空战报。',
@@ -302,6 +302,30 @@ export const zhCN: TranslationDictionary = {
         desc: '自动折叠毫秒级秒回抢评机器人与跨帖复读水军；在 GraphQL 层无感剥离评论底部「发现更多」、穿插推荐关注与会员促销插卡，并提供右侧栏极简开关。',
       },
     },
+    v070Highlights: {
+      badge: 'v0.7 重磅进化 · 速览与分屏影院',
+      title: '右键原地速览、0ms 悬浮分屏视频与零穿透肌肉记忆关窗',
+      quickPeek: {
+        tag: '右键原地速览窗',
+        title: '右键任意推文原地速览，再也不丢时间线滚动位置',
+        desc: '在时间线或折叠条上右键直接弹出速览窗，内置 4K 原图灯箱、影院宽屏、上下文祖先串与作者自连载、已净化评论区、引用贴窗内钻取及一键复制整串 Thread。',
+      },
+      stickySplitTheatre: {
+        tag: '0.0ms 视频无缝续播',
+        title: '吸顶悬浮画中画、一键分屏影院展开与全屏播放',
+        desc: '视频播放中往下刷评论时，同一 <video> 节点 0.0ms 无中断自动左浮吸顶，配独立底栏控制坞，支持一键全高分屏影院展开、全屏播放与滚轮透传刷评论。',
+      },
+      muscleMemoryShield: {
+        tag: '右键即关 · 静音守护',
+        title: '多媒体右键直接关窗 & 零事件穿透 / 原贴视频静音守护',
+        desc: '在图片、灯箱或悬浮视频上右键直接关闭当前层（Shift+右键保留原生菜单），配捕获期尾随事件护盾与静音守护，关窗绝不误触原时间线或意外取消静音。',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · 兼容 uBOL',
+        title: '点击触发推文 X-Ray（普通帖 0px）& 与 uBlock Origin Lite 完美共存',
+        desc: '取消悬停自动弹窗并默认采用 signals_only 零打扰模式，浮层内联展示作者高仿/改名预警；重构 ES6 XMLHttpRequest 子类，与 uBlock Origin Lite 双向共存无冲突。',
+      },
+    },
   },
   architecture: {
     badge: '本地优先架构',
@@ -444,10 +468,10 @@ export const zhCN: TranslationDictionary = {
       'KeepXClean 是独立开源项目，与 X Corp. 或 Twitter 无任何隶属、认可或关联关系。',
   },
   promoVideo: {
-    badge: '30 秒速览',
-    title: '30 秒看懂 KeepXClean',
-    sub: '刷推时，垃圾回复、机器人和引流内容被自动折叠或清除——全程本地运行，单条判定不到 1ms。',
-    ariaLabel: 'KeepXClean 宣传视频：X 上的垃圾回复被自动过滤',
+    badge: '42 秒全景速览 · v0.7',
+    title: '42 秒看懂 KeepXClean v0.7 全部亮点',
+    sub: '从 <1ms 水军与高仿号拦截，到推文 X-Ray、48h 本机信号雷达、右键原地速览与 0ms 悬浮分屏影院——功能全面进化，权限依然只有 2 项。',
+    ariaLabel: 'KeepXClean v0.7 42 秒宣传视频：精准净空、推文 X-Ray、右键速览与悬浮分屏视频演示',
   },
   privacy: {
     backToHome: '返回首页',

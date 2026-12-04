@@ -5,7 +5,7 @@ export const de: TranslationDictionary = {
   meta: {
     title: 'KeepXClean — High-Signal Timeline- & Antwort-Filter für X',
     description:
-      'Local-First Browser-Erweiterung, die Spam, Antwort-Bots, Engagement-Bait und Werbung auf X (Twitter) mit transparenten Regeln filtert.',
+      'Local-First Browser-Erweiterung für X (Twitter): <1ms Spam- & Bot-Filter, Rechtsklick Quick Peek mit 0ms schwebendem Split-Theatre-Video, Post X-Ray mit lokalem Signal-Radar und dHash-Imitator-Radar.',
   },
   nav: {
     logo: 'KeepXClean',
@@ -31,7 +31,7 @@ export const de: TranslationDictionary = {
     headlinePrefix: 'Gewinnen Sie eine saubere, hochwertige',
     headlineHighlight: 'Timeline und Antworten auf X zurück',
     subheadline:
-      'Deterministische lokale Filterung in < 1ms direkt auf X-GraphQL-Antworten. Offizieller @grok-Schutz, Duplikat-Antwortfilter, öffentliche 10-Sprachen-Pakete, Offline-Regelpakete und optionale Synchronisierung ohne neue Berechtigungen.',
+      'Local-First X-Cockpit in < 1ms direkt auf X-GraphQL: Rechtsklick Quick Peek mit 0ms Split-Theatre-Video, Post X-Ray & lokalem 48h-Signal-Radar, Avatar-dHash-Imitator-Radar und privatem Notizbuch – ohne neue Berechtigungen.',
     ctaDownload: 'Release herunterladen (v0.7.1)',
     ctaPrimary: 'Release herunterladen (v0.7.1)',
     ctaStore: 'Zu Chrome hinzufügen',
@@ -83,7 +83,7 @@ export const de: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 ist live! Lokale < 1ms Engine mit offiziellem @grok-Schutz, Duplikat-Antwortfilter und öffentlichen 10-Sprachen-Paketen – weiterhin ohne neue Berechtigungen.',
+        'KeepXClean v0.7.1 ist live! Rechtsklick Quick Peek + 0ms Split-Theatre-Video, Post X-Ray & 48h-Signal-Radar, dHash-Imitator-Radar und <1ms lokaler Filter – weiterhin nur 2 Berechtigungen.',
       time: '2 Std.',
       replies: '142',
       reposts: '389',
@@ -93,7 +93,7 @@ export const de: TranslationDictionary = {
   bento: {
     badge: 'Kernfunktionen',
     title: 'Volle Kontrolle über Ihren Feed ohne Weitergabe von Kontodaten',
-    sub: 'Vier interaktive Säulen lokaler Privatsphäre plus v0.2.0-Erweiterungen – ganz ohne externe Blackbox.',
+    sub: 'Vier interaktive Säulen lokaler Privatsphäre plus v0.7 Quick Peek, Split-Theatre-Video, Post X-Ray und Imitator-Radar – ganz ohne externe Blackbox.',
     sectionTitle: 'Bento-Gitter: 4 Kernfähigkeiten',
     sectionDesc:
       'Öffentliche 10-Sprachen-Pakete (45 Regeln) · 3-Phasen-Status · Profil-Badge · Sprach- & Medienausnahmen · Offline-Pakete & lokaler PNG-Bericht.',
@@ -302,6 +302,30 @@ export const de: TranslationDictionary = {
         desc: 'Blockiert automatische Antworten unter 5 Sekunden sowie Thread-übergreifenden Spam und entfernt „Discover more“, „Wem folgen?“ und Premium-Banner im GraphQL-Stream.',
       },
     },
+    v070Highlights: {
+      badge: 'Neu in v0.7 · Quick Peek & Split-Theatre',
+      title: 'Rechtsklick Quick Peek, 0ms schwebendes Video & präzises Schließen',
+      quickPeek: {
+        tag: 'Rechtsklick Quick Peek',
+        title: 'Vollständige Posts & gefilterte Antworten ohne Scroll-Verlust öffnen',
+        desc: 'Rechtsklick auf einen Beitrag oder eine eingeklappte Zeile öffnet direkt ein Overlay mit 4K-Original-Lightbox, Cinema-Ansicht, Thread-Kontext, bereinigten Antworten und 1-Klick-Thread-Kopie.',
+      },
+      stickySplitTheatre: {
+        tag: '0,0ms Live-Video-Übergabe',
+        title: 'Schwebender Videoplayer, Split-Theatre-Ansicht & Vollbild',
+        desc: 'Beim Scrollen in die Antworten schwebt derselbe <video>-Knoten ohne Unterbrechung (0,0ms) nach links – mit isolierter Steuerleiste, 1-Klick-Split-Theatre in voller Höhe und Vollbildmodus.',
+      },
+      muscleMemoryShield: {
+        tag: 'Rechtsklick-Schließen · Stumm-Schutz',
+        title: 'Direktes Schließen auf Medien & Schutz vor Feed-Fehlklicks',
+        desc: 'Rechtsklick auf Fotos, Lightbox oder Videos schließt die Ebene sofort (Umschalt+Rechtsklick behält das Browsermenü); Zeiger-Schutzschild und Stumm-Wächter verhindern versehentliches Entstummen.',
+      },
+      cleanStripAndUbol: {
+        tag: 'signals_only · uBOL-kompatibel',
+        title: 'Klick-Toggle Post X-Ray (0px bei normalen Posts) & uBlock Origin Lite',
+        desc: 'Standardmäßig signals_only ohne Hover-Popups, integrierte Imitator-/Umbenennungs-Hinweise im Popover sowie eine ES6-XMLHttpRequest-Unterklasse für konfliktfreien Betrieb mit uBlock Origin Lite.',
+      },
+    },
   },
   architecture: {
     badge: 'Local-First Architektur',
@@ -444,10 +468,10 @@ export const de: TranslationDictionary = {
       'KeepXClean ist ein unabhängiges Open-Source-Projekt und steht in keiner Verbindung zu X Corp. oder Twitter und wird von diesen nicht unterstützt.',
   },
   promoVideo: {
-    badge: '30-Sekunden-Tour',
-    title: 'KeepXClean in 30 Sekunden',
-    sub: 'Spam, Bots und Köder werden beim Scrollen eingeklappt oder entfernt – lokal, in unter 1 ms pro Beitrag.',
-    ariaLabel: 'KeepXClean-Promovideo: Spam-Antworten auf X werden automatisch gefiltert',
+    badge: '42-Sekunden-Tour · v0.7',
+    title: 'KeepXClean v0.7 in 42 Sekunden erleben',
+    sub: 'Von <1ms Spam- & Imitator-Abwehr bis Post X-Ray, lokalem 48h-Signal-Radar, Rechtsklick Quick Peek und 0ms Split-Theatre-Video – weiterhin nur 2 Berechtigungen.',
+    ariaLabel: 'KeepXClean v0.7 42-Sekunden-Promovideo: Spam-Filter, Post X-Ray, Rechtsklick Quick Peek und Split-Theatre-Video',
   },
   privacy: {
     backToHome: 'Zurück zur Startseite',
