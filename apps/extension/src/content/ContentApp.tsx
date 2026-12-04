@@ -1655,6 +1655,26 @@ export function ContentApp({
   const quickPeekHistory = quickPeekNav.history;
 
   useEffect(() => {
+    const isRightClickGesture = (e: MouseEvent): boolean => {
+      if (e.button === 2) return true;
+      return Boolean(
+        e.button === 0 &&
+          e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          typeof navigator !== 'undefined' &&
+          /mac/i.test(navigator.platform || navigator.userAgent)
+      );
+    };
+
+    const onRightClickPointerPhase = (e: MouseEvent) => {
+      if (!isRightClickGesture(e)) return;
+      if (!controller.canInterceptRightClick(e)) return;
+      // Isolate X's timeline video responder from right-click / Mac Ctrl+Click press & release
+      // without calling preventDefault so the browser still dispatches `contextmenu` normally.
+      e.stopPropagation();
+    };
+
     const onContextMenu = (e: MouseEvent) => {
       const target = controller.resolveQuickPeekTarget(e);
       if (!target || !target.postXRay) return;
@@ -1700,8 +1720,20 @@ export function ContentApp({
         };
       });
     };
+    window.addEventListener('pointerdown', onRightClickPointerPhase, true);
+    window.addEventListener('mousedown', onRightClickPointerPhase, true);
+    window.addEventListener('pointerup', onRightClickPointerPhase, true);
+    window.addEventListener('mouseup', onRightClickPointerPhase, true);
+    window.addEventListener('auxclick', onRightClickPointerPhase, true);
     window.addEventListener('contextmenu', onContextMenu, true);
-    return () => window.removeEventListener('contextmenu', onContextMenu, true);
+    return () => {
+      window.removeEventListener('pointerdown', onRightClickPointerPhase, true);
+      window.removeEventListener('mousedown', onRightClickPointerPhase, true);
+      window.removeEventListener('pointerup', onRightClickPointerPhase, true);
+      window.removeEventListener('mouseup', onRightClickPointerPhase, true);
+      window.removeEventListener('auxclick', onRightClickPointerPhase, true);
+      window.removeEventListener('contextmenu', onContextMenu, true);
+    };
   }, [controller]);
 
   useEffect(() => {

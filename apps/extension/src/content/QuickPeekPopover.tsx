@@ -5,13 +5,17 @@ import {
   Ban,
   Bookmark,
   Check,
+  Columns2,
   Copy,
+  CornerUpLeft,
   Download,
   ExternalLink,
   FlaskConical,
   Link2,
+  Maximize,
   Maximize2,
   MessageSquare,
+  Minimize,
   Minimize2,
   MoreHorizontal,
   Pause,
@@ -61,6 +65,8 @@ import {
   type QuickPeekVideoHandoff,
 } from './dom-controller';
 import {
+  armPointerReleaseShield,
+  disarmPointerReleaseShield,
   QuickPeekMediaLightbox,
   type LightboxPhotoSlide,
   type QuickPeekLightboxState,
@@ -505,6 +511,84 @@ async function triggerMediaDownload(
   }
 }
 
+const activeVideoMuteGuards = new WeakMap<HTMLVideoElement, () => void>();
+
+function disarmVideoMuteGuard(el: HTMLVideoElement | undefined): void {
+  if (!el) return;
+  const prev = activeVideoMuteGuards.get(el);
+  if (prev) {
+    activeVideoMuteGuards.delete(el);
+    prev();
+  }
+}
+
+function guardVideoMuteAfterClose(
+  el: HTMLVideoElement,
+  restoreZeroVolume = false,
+  durationMs = 340
+): void {
+  if (typeof window === 'undefined' || !el.isConnected) return;
+  disarmVideoMuteGuard(el);
+  try {
+    el.muted = true;
+    if (restoreZeroVolume) {
+      el.volume = 0;
+    }
+  } catch {
+    return;
+  }
+
+  const nowMs = () =>
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const armedAt = nowMs();
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = () => {
+    if (!active) return;
+    active = false;
+    if (activeVideoMuteGuards.get(el) === cleanup) {
+      activeVideoMuteGuards.delete(el);
+    }
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    el.removeEventListener('volumechange', enforceMute, true);
+    window.removeEventListener('pointerdown', onFreshUserIntent, true);
+    window.removeEventListener('keydown', onFreshUserIntent, true);
+  };
+
+  const enforceMute = () => {
+    if (!active || !el.isConnected) return;
+    if (!el.muted) {
+      try {
+        el.muted = true;
+      } catch {
+        // Ignore read-only media error
+      }
+    }
+    if (restoreZeroVolume && el.volume !== 0) {
+      try {
+        el.volume = 0;
+      } catch {
+        // Ignore read-only media error
+      }
+    }
+  };
+
+  const onFreshUserIntent = (e: Event) => {
+    if (e.isTrusted && nowMs() - armedAt < 70) return;
+    cleanup();
+  };
+
+  activeVideoMuteGuards.set(el, cleanup);
+  el.addEventListener('volumechange', enforceMute, true);
+  window.addEventListener('pointerdown', onFreshUserIntent, true);
+  window.addEventListener('keydown', onFreshUserIntent, true);
+  timer = setTimeout(cleanup, durationMs);
+}
+
 function canLiveCaptureVideo(
   el: HTMLVideoElement | undefined
 ): el is HTMLVideoElement & { captureStream: () => MediaStream } {
@@ -724,7 +808,28 @@ function ExpandedPhotoItem({
   );
 }
 
+interface QuickPeekVideoCoordinator {
+  stickyVideoId: string | null;
+  stickySlotHeight: number;
+  pipLarge: boolean;
+  pipResizing: boolean;
+  togglePipLarge: () => void;
+  forwardWheelToBody: (deltaY: number) => void;
+  registerVideo: (
+    videoId: string,
+    handle: {
+      pause: () => void;
+      getStageEl: () => HTMLElement | null;
+      isPaused: () => boolean;
+    }
+  ) => () => void;
+  notifyVideoPlay: (videoId: string) => void;
+  dismissStickyVideo: (videoId: string) => void;
+  scrollToVideoSlot: (videoId: string) => void;
+}
+
 function ExpandedVideoItem({
+  videoId,
   item,
   index,
   totalCount,
@@ -732,9 +837,11 @@ function ExpandedVideoItem({
   shouldAutoPlay,
   handoff,
   closeOnRightClick = true,
+  videoCoordinator,
   onCinemaChange,
   onSyncExternalTime,
 }: {
+  videoId?: string;
   item: ExtractedMediaItem;
   index: number;
   totalCount: number;
@@ -742,6 +849,7 @@ function ExpandedVideoItem({
   shouldAutoPlay: boolean;
   handoff?: QuickPeekVideoHandoff;
   closeOnRightClick?: boolean;
+  videoCoordinator?: QuickPeekVideoCoordinator;
   onCinemaChange?: (active: boolean, exitFn?: () => void) => void;
   onSyncExternalTime?: (el: HTMLVideoElement, currentTime: number) => void;
 }) {
@@ -760,6 +868,7 @@ function ExpandedVideoItem({
       : 0
   );
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const videoWrapRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const userPausedRef = useRef(false);
@@ -775,6 +884,96 @@ function ExpandedVideoItem({
     (bridgeActive || Boolean(item.videoUrl)) &&
       (shouldAutoPlay || item.type === 'animated_gif')
   );
+  const [fallbackPaused, setFallbackPaused] = useState(() => !effectiveAutoPlay);
+  const [fallbackMuted, setFallbackMuted] = useState(
+    () => !(handoff && !handoff.initialMuted)
+  );
+  const [fallbackTime, setFallbackTime] = useState(
+    () => handoff?.initialTime ?? 0
+  );
+  const [fallbackDuration, setFallbackDuration] = useState(() =>
+    handoff?.element && Number.isFinite(handoff.element.duration)
+      ? handoff.element.duration
+      : 0
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPortraitVideo, setIsPortraitVideo] = useState(() => {
+    if (item.width && item.height && item.width > 0) {
+      return item.height > item.width * 1.08;
+    }
+    const el = handoff?.element;
+    if (el && el.videoWidth > 0 && el.videoHeight > 0) {
+      return el.videoHeight > el.videoWidth * 1.08;
+    }
+    return false;
+  });
+  const playingStateRef = useRef<boolean>(
+    item.type === 'video' && effectiveAutoPlay
+  );
+
+  const canParticipateSticky =
+    item.type === 'video' && Boolean(videoId && videoCoordinator);
+  const isStickyPip = Boolean(
+    canParticipateSticky &&
+      !cinema &&
+      videoCoordinator?.stickyVideoId === videoId
+  );
+  const [justDocked, setJustDocked] = useState(false);
+  const prevStickyRef = useRef(isStickyPip);
+  if (prevStickyRef.current !== isStickyPip) {
+    const wasSticky = prevStickyRef.current;
+    prevStickyRef.current = isStickyPip;
+    if (wasSticky && !isStickyPip) {
+      setJustDocked(true);
+    } else if (isStickyPip && justDocked) {
+      setJustDocked(false);
+    }
+  }
+  useEffect(() => {
+    if (!justDocked) return;
+    const timer = setTimeout(() => setJustDocked(false), 180);
+    return () => clearTimeout(timer);
+  }, [justDocked]);
+  const coordinatorRef = useRef(videoCoordinator);
+  coordinatorRef.current = videoCoordinator;
+  const bridgeActiveRef = useRef(bridgeActive);
+  bridgeActiveRef.current = bridgeActive;
+  const handoffRef = useRef(handoff);
+  handoffRef.current = handoff;
+
+  const notifyCoordinatorPlay = () => {
+    if (item.type !== 'video' || !videoId) return;
+    coordinatorRef.current?.notifyVideoPlay(videoId);
+  };
+  const notifyCoordinatorPlayRef = useRef(notifyCoordinatorPlay);
+  notifyCoordinatorPlayRef.current = notifyCoordinatorPlay;
+
+  useEffect(() => {
+    if (item.type !== 'video' || !videoId || !coordinatorRef.current) return;
+    return coordinatorRef.current.registerVideo(videoId, {
+      pause: () => {
+        userPausedRef.current = true;
+        playingStateRef.current = false;
+        if (bridgeActiveRef.current && handoffRef.current?.element?.isConnected) {
+          setBridgePaused(true);
+          try {
+            handoffRef.current.element.pause();
+          } catch {
+            // Ignore pause error
+          }
+        } else {
+          setFallbackPaused(true);
+          try {
+            videoRef.current?.pause();
+          } catch {
+            // Ignore pause error
+          }
+        }
+      },
+      getStageEl: () => stageRef.current,
+      isPaused: () => !playingStateRef.current,
+    });
+  }, [item.type, videoId]);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -841,6 +1040,10 @@ function ExpandedVideoItem({
         // Ignore play rejection
       }
     }
+    if (effectiveAutoPlay || !srcEl.paused) {
+      playingStateRef.current = true;
+      notifyCoordinatorPlayRef.current();
+    }
 
     const syncFromSource = () => {
       if (!srcEl.isConnected) {
@@ -855,8 +1058,17 @@ function ExpandedVideoItem({
       if (Number.isFinite(srcEl.duration) && srcEl.duration > 0) {
         setBridgeDuration(srcEl.duration);
       }
-      setBridgePaused(srcEl.paused);
+      if (srcEl.videoWidth > 0 && srcEl.videoHeight > 0) {
+        setIsPortraitVideo(srcEl.videoHeight > srcEl.videoWidth * 1.08);
+      }
+      const nextPaused = srcEl.paused;
+      const wasPlaying = playingStateRef.current;
+      playingStateRef.current = !nextPaused;
+      setBridgePaused(nextPaused);
       setBridgeMuted(srcEl.muted || srcEl.volume === 0);
+      if (!nextPaused && !wasPlaying) {
+        notifyCoordinatorPlayRef.current();
+      }
     };
 
     const onSourcePause = () => {
@@ -882,7 +1094,10 @@ function ExpandedVideoItem({
           try {
             const p = srcEl.play();
             if (p && typeof p.catch === 'function') {
-              p.catch(() => setBridgePaused(true));
+              p.catch(() => {
+                playingStateRef.current = false;
+                setBridgePaused(true);
+              });
             }
             return;
           } catch {
@@ -890,6 +1105,7 @@ function ExpandedVideoItem({
           }
         }
       }
+      playingStateRef.current = false;
       setBridgePaused(true);
     };
 
@@ -946,8 +1162,13 @@ function ExpandedVideoItem({
         // Ignore cleanup error
       }
       if (srcEl.isConnected) {
-        if (handoff.initialMuted && !srcEl.muted) {
-          srcEl.muted = true;
+        if (handoff.initialMuted) {
+          if (!srcEl.muted) {
+            srcEl.muted = true;
+          }
+          if (handoff.initialVolume === 0 && srcEl.volume !== 0) {
+            srcEl.volume = 0;
+          }
         }
         if (isMountedRef.current) {
           if (!srcEl.paused) {
@@ -976,6 +1197,7 @@ function ExpandedVideoItem({
     const wantUnmuted = Boolean(handoff && !handoff.initialMuted);
     el.defaultMuted = !wantUnmuted;
     el.muted = !wantUnmuted;
+    setFallbackMuted(!wantUnmuted);
     if (wantUnmuted && handoff) {
       el.volume = handoff.initialVolume;
     }
@@ -991,6 +1213,11 @@ function ExpandedVideoItem({
         // Will retry in onLoadedMetadata once duration is known
       }
     }
+    if (item.type === 'video') {
+      playingStateRef.current = true;
+      setFallbackPaused(false);
+      notifyCoordinatorPlayRef.current();
+    }
     try {
       const p = el.play();
       if (p && typeof p.catch === 'function') {
@@ -998,6 +1225,7 @@ function ExpandedVideoItem({
           if (!el.muted) {
             el.defaultMuted = true;
             el.muted = true;
+            setFallbackMuted(true);
             try {
               void el.play()?.catch?.(() => undefined);
             } catch {
@@ -1009,26 +1237,70 @@ function ExpandedVideoItem({
     } catch {
       // Ignore play rejection in non-media test environments
     }
-  }, [bridgeActive, item.videoUrl, effectiveAutoPlay, handoff]);
+  }, [bridgeActive, item.type, item.videoUrl, effectiveAutoPlay, handoff]);
 
   const toggleBridgePlayPause = () => {
     const srcEl = handoff?.element;
     if (!srcEl || !srcEl.isConnected) return;
     if (srcEl.paused) {
       userPausedRef.current = false;
+      playingStateRef.current = true;
       setBridgePaused(false);
+      notifyCoordinatorPlayRef.current();
       try {
-        void srcEl.play()?.catch?.(() => setBridgePaused(true));
+        void srcEl.play()?.catch?.(() => {
+          playingStateRef.current = false;
+          setBridgePaused(true);
+        });
       } catch {
+        playingStateRef.current = false;
         setBridgePaused(true);
       }
     } else {
       userPausedRef.current = true;
+      playingStateRef.current = false;
       setBridgePaused(true);
       try {
         srcEl.pause();
       } catch {
         // Ignore pause error
+      }
+    }
+  };
+
+  const toggleFallbackPlayPause = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (playingStateRef.current) {
+      userPausedRef.current = true;
+      playingStateRef.current = false;
+      setFallbackPaused(true);
+      try {
+        el.pause();
+      } catch {
+        // Ignore pause error
+      }
+    } else {
+      userPausedRef.current = false;
+      playingStateRef.current = true;
+      setFallbackPaused(false);
+      notifyCoordinatorPlayRef.current();
+      try {
+        void el.play()?.catch?.(() => undefined);
+      } catch {
+        // Ignore play rejection in non-media test environments
+      }
+    }
+  };
+
+  const toggleFallbackMute = () => {
+    const el = videoRef.current;
+    const nextMuted = !fallbackMuted;
+    setFallbackMuted(nextMuted);
+    if (el) {
+      el.muted = nextMuted;
+      if (!nextMuted && el.volume === 0) {
+        el.volume = handoff?.initialVolume || 1;
       }
     }
   };
@@ -1069,259 +1341,636 @@ function ExpandedVideoItem({
     setCinema((v) => !v);
   };
 
+  useEffect(() => {
+    const wrapEl = videoWrapRef.current;
+    if (!wrapEl || typeof document === 'undefined') return;
+    const rootNode = wrapEl.getRootNode?.() as
+      | (Node & { fullscreenElement?: Element | null })
+      | undefined;
+    const resolveIsThisFullscreen = (): boolean => {
+      if (
+        rootNode &&
+        rootNode !== document &&
+        'fullscreenElement' in rootNode &&
+        rootNode.fullscreenElement
+      ) {
+        return rootNode.fullscreenElement === wrapEl;
+      }
+      return document.fullscreenElement === wrapEl;
+    };
+    const onFsChange = () => {
+      setIsFullscreen(resolveIsThisFullscreen());
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    if (rootNode && rootNode !== document) {
+      rootNode.addEventListener('fullscreenchange', onFsChange);
+    }
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (rootNode && rootNode !== document) {
+        rootNode.removeEventListener('fullscreenchange', onFsChange);
+      }
+    };
+  }, [bridgeActive, item.videoUrl]);
+
+  const exitVideoFullscreen = () => {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      if (typeof document.exitFullscreen === 'function') {
+        try {
+          const p = document.exitFullscreen();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => undefined);
+          }
+        } catch {
+          // Ignore exitFullscreen error
+        }
+      }
+    }
+    setIsFullscreen(false);
+  };
+
+  const toggleFullscreen = () => {
+    const wrapEl = videoWrapRef.current;
+    if (!wrapEl) return;
+    if (isFullscreen) {
+      exitVideoFullscreen();
+      return;
+    }
+    if (typeof wrapEl.requestFullscreen === 'function') {
+      try {
+        const req = wrapEl.requestFullscreen();
+        if (req && typeof req.then === 'function') {
+          req.catch(() => {
+            setCinema(true);
+          });
+        }
+        return;
+      } catch {
+        // Fall back to cinema overlay if Fullscreen API throws
+      }
+    }
+    setCinema((v) => !v);
+  };
+
   const posterForFallback =
     handoff?.snapshotPosterUrl ||
     (item.url && item.url !== item.videoUrl ? item.url : undefined);
   const hasBottomVideoControls =
     item.type === 'video' && (bridgeActive || Boolean(item.videoUrl));
 
+  useEffect(() => {
+    if (!isStickyPip || isFullscreen) return;
+    const wrapEl = videoWrapRef.current;
+    if (!wrapEl) return;
+    const onPipWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      coordinatorRef.current?.forwardWheelToBody(e.deltaY);
+    };
+    wrapEl.addEventListener('wheel', onPipWheel, { passive: false });
+    return () => wrapEl.removeEventListener('wheel', onPipWheel);
+  }, [isStickyPip, isFullscreen]);
+
+  const pipLarge = Boolean(videoCoordinator?.pipLarge);
+  const showIsolatedDock =
+    (isStickyPip || isFullscreen) && item.type === 'video';
+  const activePaused = bridgeActive ? bridgePaused : fallbackPaused;
+  const activeMuted = bridgeActive ? bridgeMuted : fallbackMuted;
+  const activeTime = bridgeActive ? bridgeTime : fallbackTime;
+  const activeDuration = bridgeActive ? bridgeDuration : fallbackDuration;
+
+  const pipDockPanel = showIsolatedDock && (
+    <div
+      className="kxc-qp-pip-dock"
+      data-kxc-qp-pip-dock="true"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <input
+        type="range"
+        className="kxc-qp-pip-scrubber"
+        data-kxc-qp-bridge-action="seek"
+        aria-label="Seek video"
+        min={0}
+        max={activeDuration > 0 ? activeDuration : 1}
+        step={0.05}
+        value={activeDuration > 0 ? Math.min(activeTime, activeDuration) : 0}
+        onChange={(e) => {
+          const nextTime = Number.parseFloat(e.currentTarget.value);
+          if (!Number.isFinite(nextTime)) return;
+          if (bridgeActive && handoff?.element?.isConnected) {
+            handoff.element.currentTime = nextTime;
+            setBridgeTime(nextTime);
+          } else if (videoRef.current) {
+            try {
+              videoRef.current.currentTime = nextTime;
+            } catch {
+              // Ignore seek range error
+            }
+            setFallbackTime(nextTime);
+            if (handoff?.element && nextTime > 0) {
+              onSyncExternalTimeRef.current?.(handoff.element, nextTime);
+            }
+          }
+        }}
+      />
+      <div className="kxc-qp-pip-dock-row">
+        <div className="kxc-qp-pip-dock-left">
+          <button
+            type="button"
+            className="kxc-qp-pip-icon-btn"
+            data-kxc-qp-bridge-action="play-pause"
+            aria-label={activePaused ? 'Play' : 'Pause'}
+            onClick={
+              bridgeActive ? toggleBridgePlayPause : toggleFallbackPlayPause
+            }
+          >
+            {activePaused ? <Play size={13.5} /> : <Pause size={13.5} />}
+          </button>
+          <button
+            type="button"
+            className="kxc-qp-pip-icon-btn"
+            data-kxc-qp-bridge-action="mute"
+            aria-label={activeMuted ? 'Unmute' : 'Mute'}
+            onClick={bridgeActive ? toggleBridgeMute : toggleFallbackMute}
+          >
+            {activeMuted ? <VolumeX size={13.5} /> : <Volume2 size={13.5} />}
+          </button>
+          <span className="kxc-qp-bridge-time">
+            {formatMediaClock(activeTime)}
+            {activeDuration > 0 ? ` / ${formatMediaClock(activeDuration)}` : ''}
+          </span>
+        </div>
+        <div className="kxc-qp-pip-dock-right">
+          {isStickyPip && !isFullscreen && videoCoordinator && (
+            <button
+              type="button"
+              className="kxc-qp-pip-chip-btn"
+              data-kxc-qp-pip-action="toggle-size"
+              aria-pressed={pipLarge}
+              title={pipLarge ? qp.pipShrinkSize : qp.pipExpandSize}
+              aria-label={pipLarge ? qp.pipShrinkSize : qp.pipExpandSize}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                videoCoordinator.togglePipLarge();
+              }}
+            >
+              {pipLarge ? <Minimize2 size={12.5} /> : <Columns2 size={12.5} />}
+              <span>{pipLarge ? qp.pipShrinkShort : qp.pipExpandShort}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="kxc-qp-pip-icon-btn"
+            data-kxc-qp-pip-action="fullscreen"
+            title={isFullscreen ? qp.pipExitFullscreen : qp.pipFullscreen}
+            aria-label={isFullscreen ? qp.pipExitFullscreen : qp.pipFullscreen}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleFullscreen();
+            }}
+          >
+            {isFullscreen ? <Minimize size={13.5} /> : <Maximize size={13.5} />}
+          </button>
+          {isStickyPip && !isFullscreen && videoId && videoCoordinator && (
+            <button
+              type="button"
+              className="kxc-qp-pip-icon-btn"
+              data-kxc-qp-pip-action="scroll-back"
+              title={qp.pipScrollBack}
+              aria-label={qp.pipScrollBack}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                videoCoordinator.scrollToVideoSlot(videoId);
+              }}
+            >
+              <CornerUpLeft size={13.5} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="kxc-qp-pip-icon-btn"
+            data-kxc-qp-pip-action="dismiss"
+            title={isFullscreen ? qp.pipExitFullscreen : qp.pipDismiss}
+            aria-label={isFullscreen ? qp.pipExitFullscreen : qp.pipDismiss}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (isFullscreen) {
+                exitVideoFullscreen();
+              } else if (videoId && videoCoordinator) {
+                videoCoordinator.dismissStickyVideo(videoId);
+              }
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const slotPlaceholderHeight = videoCoordinator?.stickySlotHeight || 240;
+
   return (
     <div className="kxc-qp-media-item" data-kxc-qp-media-kind={item.type}>
-      <div className="kxc-qp-media-stage video">
+      <div
+        ref={stageRef}
+        className={`kxc-qp-media-stage video${isStickyPip ? ' sticky-pip-active' : ''}`}
+        style={
+          isStickyPip
+            ? {
+                height: `${slotPlaceholderHeight}px`,
+                minHeight: `${slotPlaceholderHeight}px`,
+              }
+            : undefined
+        }
+      >
+        {isStickyPip && videoId && videoCoordinator && (
+          <div
+            className="kxc-qp-pip-placeholder"
+            data-kxc-qp-pip-placeholder="true"
+          >
+            <span>📺 {qp.pipPlayingHere}</span>
+            <button
+              type="button"
+              className="kxc-qp-pip-dock-link"
+              onClick={() => videoCoordinator.dismissStickyVideo(videoId)}
+            >
+              {qp.pipDismiss}
+            </button>
+          </div>
+        )}
         {bridgeActive ? (
           <div
             ref={videoWrapRef}
-            className={`kxc-qp-video-wrap${cinema ? ' cinema' : ''}`}
+            className={`kxc-qp-video-wrap${cinema ? ' cinema' : ''}${isStickyPip ? ' sticky-pip' : ''}${justDocked && !cinema ? ' dock-settle' : ''}`}
             data-kxc-qp-video-bridge="true"
             data-kxc-qp-cinema={String(cinema)}
+            data-kxc-qp-pip={isStickyPip ? 'true' : undefined}
+            data-pip-fullscreen={isFullscreen ? 'true' : undefined}
+            data-pip-portrait={isStickyPip ? String(isPortraitVideo) : undefined}
+            data-pip-resizing={
+              isStickyPip && videoCoordinator?.pipResizing ? 'true' : undefined
+            }
+            data-pip-size={
+              isStickyPip ? (pipLarge ? 'large' : 'standard') : undefined
+            }
             onClick={(e) => {
-              if (cinema && e.target === e.currentTarget) {
+              const t = e.target as HTMLElement | null;
+              if (
+                cinema &&
+                (e.target === e.currentTarget ||
+                  t?.classList?.contains('kxc-qp-video-screen'))
+              ) {
                 e.stopPropagation();
+                armPointerReleaseShield(220, 40);
                 setCinema(false);
               }
             }}
             onContextMenu={(e) => {
-              if (!cinema) return;
+              if (!cinema && !isFullscreen) return;
               e.stopPropagation();
               const t = e.target as HTMLElement | null;
-              if (t?.closest?.('video, a[href], input')) return;
-              if (t?.closest?.('button')) {
+              if (t?.closest?.('a[href]')) return;
+              if (
+                t?.closest?.(
+                  'button, [data-kxc-qp-pip-dock="true"], [data-kxc-qp-bridge-controls="true"]'
+                )
+              ) {
                 e.preventDefault();
                 return;
               }
               if (!closeOnRightClick || e.shiftKey) return;
               e.preventDefault();
-              setCinema(false);
+              armPointerReleaseShield(280, 50);
+              if (isFullscreen) {
+                exitVideoFullscreen();
+              } else {
+                setCinema(false);
+              }
             }}
           >
-            {cinema && (
-              <button
-                type="button"
-                className="kxc-qp-cinema-close"
-                data-kxc-qp-cinema-exit="true"
-                title={qp.cinemaExit}
-                aria-label={qp.cinemaExit}
+            <div className="kxc-qp-video-screen">
+              {cinema && (
+                <button
+                  type="button"
+                  className="kxc-qp-cinema-close"
+                  data-kxc-qp-cinema-exit="true"
+                  title={qp.cinemaExit}
+                  aria-label={qp.cinemaExit}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCinema(false);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              )}
+              <video
+                ref={videoRef}
+                key="live-stream-bridge"
+                autoPlay
+                muted
+                playsInline
+                className="kxc-qp-video"
+                style={{ cursor: 'pointer' }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setCinema(false);
-                }}
-              >
-                <X size={18} />
-              </button>
-            )}
-            <video
-              ref={videoRef}
-              key="live-stream-bridge"
-              autoPlay
-              muted
-              playsInline
-              className="kxc-qp-video"
-              style={{ cursor: 'pointer' }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (item.type === 'video') {
-                  toggleBridgePlayPause();
-                } else {
-                  toggleCinema();
-                }
-              }}
-              onDoubleClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleCinema();
-              }}
-            />
-            {item.type === 'animated_gif' && (
-              <span className="kxc-qp-gif-badge">{qp.gifBadge}</span>
-            )}
-            {item.type === 'video' && (
-              <div
-                className="kxc-qp-bridge-controls"
-                data-kxc-qp-bridge-controls="true"
-                onClick={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  className="kxc-qp-bridge-btn"
-                  data-kxc-qp-bridge-action="play-pause"
-                  aria-label={bridgePaused ? 'Play' : 'Pause'}
-                  onClick={toggleBridgePlayPause}
-                >
-                  {bridgePaused ? <Play size={14} /> : <Pause size={14} />}
-                </button>
-                <span className="kxc-qp-bridge-time">
-                  {formatMediaClock(bridgeTime)}
-                  {bridgeDuration > 0
-                    ? ` / ${formatMediaClock(bridgeDuration)}`
-                    : ''}
-                </span>
-                <input
-                  type="range"
-                  className="kxc-qp-bridge-scrubber"
-                  data-kxc-qp-bridge-action="seek"
-                  aria-label="Seek video"
-                  min={0}
-                  max={bridgeDuration > 0 ? bridgeDuration : 1}
-                  step={0.05}
-                  value={
-                    bridgeDuration > 0
-                      ? Math.min(bridgeTime, bridgeDuration)
-                      : 0
+                  if (item.type === 'video') {
+                    toggleBridgePlayPause();
+                  } else {
+                    toggleCinema();
                   }
-                  onChange={(e) => {
-                    const nextTime = Number.parseFloat(e.currentTarget.value);
-                    if (
-                      Number.isFinite(nextTime) &&
-                      handoff?.element?.isConnected
-                    ) {
-                      handoff.element.currentTime = nextTime;
-                      setBridgeTime(nextTime);
+                }}
+                onDoubleClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (
+                    item.type === 'video' &&
+                    (isStickyPip || isFullscreen)
+                  ) {
+                    toggleFullscreen();
+                  } else {
+                    toggleCinema();
+                  }
+                }}
+              />
+              {item.type === 'animated_gif' && (
+                <span className="kxc-qp-gif-badge">{qp.gifBadge}</span>
+              )}
+              {item.type === 'video' && !showIsolatedDock && (
+                <div
+                  className="kxc-qp-bridge-controls"
+                  data-kxc-qp-bridge-controls="true"
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="kxc-qp-bridge-btn"
+                    data-kxc-qp-bridge-action="play-pause"
+                    aria-label={bridgePaused ? 'Play' : 'Pause'}
+                    onClick={toggleBridgePlayPause}
+                  >
+                    {bridgePaused ? <Play size={14} /> : <Pause size={14} />}
+                  </button>
+                  <span className="kxc-qp-bridge-time">
+                    {formatMediaClock(bridgeTime)}
+                    {bridgeDuration > 0
+                      ? ` / ${formatMediaClock(bridgeDuration)}`
+                      : ''}
+                  </span>
+                  <input
+                    type="range"
+                    className="kxc-qp-bridge-scrubber"
+                    data-kxc-qp-bridge-action="seek"
+                    aria-label="Seek video"
+                    min={0}
+                    max={bridgeDuration > 0 ? bridgeDuration : 1}
+                    step={0.05}
+                    value={
+                      bridgeDuration > 0
+                        ? Math.min(bridgeTime, bridgeDuration)
+                        : 0
                     }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="kxc-qp-bridge-btn"
-                  data-kxc-qp-bridge-action="mute"
-                  aria-label={bridgeMuted ? 'Unmute' : 'Mute'}
-                  onClick={toggleBridgeMute}
-                >
-                  {bridgeMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                </button>
-                <button
-                  type="button"
-                  className="kxc-qp-bridge-btn"
-                  data-kxc-qp-bridge-action="cinema"
-                  title={cinema ? qp.cinemaExit : qp.cinemaExpand}
-                  aria-label={cinema ? qp.cinemaExit : qp.cinemaExpand}
-                  onClick={toggleCinema}
-                >
-                  {cinema ? (
-                    <Minimize2 size={13.5} />
-                  ) : (
-                    <Maximize2 size={13.5} />
-                  )}
-                </button>
-              </div>
-            )}
+                    onChange={(e) => {
+                      const nextTime = Number.parseFloat(e.currentTarget.value);
+                      if (
+                        Number.isFinite(nextTime) &&
+                        handoff?.element?.isConnected
+                      ) {
+                        handoff.element.currentTime = nextTime;
+                        setBridgeTime(nextTime);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="kxc-qp-bridge-btn"
+                    data-kxc-qp-bridge-action="mute"
+                    aria-label={bridgeMuted ? 'Unmute' : 'Mute'}
+                    onClick={toggleBridgeMute}
+                  >
+                    {bridgeMuted ? (
+                      <VolumeX size={14} />
+                    ) : (
+                      <Volume2 size={14} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="kxc-qp-bridge-btn"
+                    data-kxc-qp-bridge-action="cinema"
+                    title={cinema ? qp.cinemaExit : qp.cinemaExpand}
+                    aria-label={cinema ? qp.cinemaExit : qp.cinemaExpand}
+                    onClick={toggleCinema}
+                  >
+                    {cinema ? (
+                      <Minimize2 size={13.5} />
+                    ) : (
+                      <Maximize2 size={13.5} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="kxc-qp-bridge-btn"
+                    data-kxc-qp-pip-action="fullscreen"
+                    title={isFullscreen ? qp.pipExitFullscreen : qp.pipFullscreen}
+                    aria-label={
+                      isFullscreen ? qp.pipExitFullscreen : qp.pipFullscreen
+                    }
+                    onClick={toggleFullscreen}
+                  >
+                    <Maximize size={13.5} />
+                  </button>
+                </div>
+              )}
+            </div>
+            {pipDockPanel}
           </div>
         ) : item.videoUrl ? (
           <div
             ref={videoWrapRef}
-            className={`kxc-qp-video-wrap${cinema ? ' cinema' : ''}`}
+            className={`kxc-qp-video-wrap${cinema ? ' cinema' : ''}${isStickyPip ? ' sticky-pip' : ''}${justDocked && !cinema ? ' dock-settle' : ''}`}
             data-kxc-qp-cinema={String(cinema)}
+            data-kxc-qp-pip={isStickyPip ? 'true' : undefined}
+            data-pip-fullscreen={isFullscreen ? 'true' : undefined}
+            data-pip-portrait={isStickyPip ? String(isPortraitVideo) : undefined}
+            data-pip-resizing={
+              isStickyPip && videoCoordinator?.pipResizing ? 'true' : undefined
+            }
+            data-pip-size={
+              isStickyPip ? (pipLarge ? 'large' : 'standard') : undefined
+            }
             onClick={(e) => {
-              if (cinema && e.target === e.currentTarget) {
+              const t = e.target as HTMLElement | null;
+              if (
+                cinema &&
+                (e.target === e.currentTarget ||
+                  t?.classList?.contains('kxc-qp-video-screen'))
+              ) {
                 e.stopPropagation();
+                armPointerReleaseShield(220, 40);
                 setCinema(false);
               }
             }}
             onContextMenu={(e) => {
-              if (!cinema) return;
+              if (!cinema && !isFullscreen) return;
               e.stopPropagation();
               const t = e.target as HTMLElement | null;
-              if (t?.closest?.('video, a[href], input')) return;
-              if (t?.closest?.('button')) {
+              if (t?.closest?.('a[href]')) return;
+              if (
+                t?.closest?.(
+                  'button, [data-kxc-qp-pip-dock="true"], [data-kxc-qp-bridge-controls="true"]'
+                )
+              ) {
                 e.preventDefault();
                 return;
               }
               if (!closeOnRightClick || e.shiftKey) return;
               e.preventDefault();
-              setCinema(false);
+              armPointerReleaseShield(280, 50);
+              if (isFullscreen) {
+                exitVideoFullscreen();
+              } else {
+                setCinema(false);
+              }
             }}
           >
-            {cinema ? (
-              <button
-                type="button"
-                className="kxc-qp-cinema-close"
-                data-kxc-qp-cinema-exit="true"
-                title={qp.cinemaExit}
-                aria-label={qp.cinemaExit}
+            <div className="kxc-qp-video-screen">
+              {cinema ? (
+                <button
+                  type="button"
+                  className="kxc-qp-cinema-close"
+                  data-kxc-qp-cinema-exit="true"
+                  title={qp.cinemaExit}
+                  aria-label={qp.cinemaExit}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCinema(false);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              ) : !showIsolatedDock ? (
+                <button
+                  type="button"
+                  className="kxc-qp-video-cinema-btn"
+                  data-kxc-qp-video-cinema-btn="true"
+                  title={qp.cinemaExpand}
+                  aria-label={qp.cinemaExpand}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCinema(true);
+                  }}
+                >
+                  <Maximize2 size={13.5} />
+                </button>
+              ) : null}
+              <video
+                ref={videoRef}
+                key={item.videoUrl}
+                src={item.videoUrl}
+                poster={posterForFallback}
+                controls={!showIsolatedDock && item.type === 'video'}
+                autoPlay={effectiveAutoPlay}
+                loop
+                muted={fallbackMuted}
+                playsInline
+                preload={effectiveAutoPlay ? 'auto' : 'metadata'}
+                className="kxc-qp-video"
+                style={showIsolatedDock ? { cursor: 'pointer' } : undefined}
                 onClick={(e) => {
-                  e.stopPropagation();
-                  setCinema(false);
+                  if (item.type === 'animated_gif') {
+                    e.stopPropagation();
+                    toggleCinema();
+                  } else if (showIsolatedDock) {
+                    e.stopPropagation();
+                    toggleFallbackPlayPause();
+                  }
                 }}
-              >
-                <X size={18} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="kxc-qp-video-cinema-btn"
-                data-kxc-qp-video-cinema-btn="true"
-                title={qp.cinemaExpand}
-                aria-label={qp.cinemaExpand}
-                onClick={(e) => {
+                onDoubleClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setCinema(true);
-                }}
-              >
-                <Maximize2 size={13.5} />
-              </button>
-            )}
-            <video
-              ref={videoRef}
-              key={item.videoUrl}
-              src={item.videoUrl}
-              poster={posterForFallback}
-              controls={item.type === 'video'}
-              autoPlay={effectiveAutoPlay}
-              loop
-              muted={!(handoff && !handoff.initialMuted)}
-              playsInline
-              preload={effectiveAutoPlay ? 'auto' : 'metadata'}
-              className="kxc-qp-video"
-              onClick={(e) => {
-                if (item.type === 'animated_gif') {
-                  e.stopPropagation();
-                  toggleCinema();
-                }
-              }}
-              onDoubleClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleCinema();
-              }}
-              onLoadedMetadata={(e) => {
-                const el = e.currentTarget;
-                const startAt =
-                  fallbackStartTimeRef.current ?? handoff?.initialTime ?? 0;
-                if (!appliedInitialSeekRef.current && startAt > 0.08) {
                   if (
-                    !Number.isFinite(el.duration) ||
-                    startAt < el.duration - 0.15
+                    item.type === 'video' &&
+                    (isStickyPip || isFullscreen)
                   ) {
-                    try {
-                      el.currentTime = startAt;
-                    } catch {
-                      // Ignore seek range error
-                    }
+                    toggleFullscreen();
+                  } else {
+                    toggleCinema();
                   }
-                  appliedInitialSeekRef.current = true;
-                }
-              }}
-              onTimeUpdate={(e) => {
-                const t = e.currentTarget.currentTime;
-                if (handoff?.element && Number.isFinite(t) && t > 0) {
-                  onSyncExternalTimeRef.current?.(handoff.element, t);
-                }
-              }}
-            />
-            {item.type === 'animated_gif' && (
-              <span className="kxc-qp-gif-badge">{qp.gifBadge}</span>
-            )}
+                }}
+                onPlay={() => {
+                  if (item.type !== 'video') return;
+                  userPausedRef.current = false;
+                  playingStateRef.current = true;
+                  setFallbackPaused(false);
+                  notifyCoordinatorPlayRef.current();
+                }}
+                onPause={(e) => {
+                  if (item.type !== 'video') return;
+                  if (!e.currentTarget.ended) {
+                    playingStateRef.current = false;
+                    setFallbackPaused(true);
+                  }
+                }}
+                onVolumeChange={(e) => {
+                  setFallbackMuted(
+                    e.currentTarget.muted || e.currentTarget.volume === 0
+                  );
+                }}
+                onDurationChange={(e) => {
+                  const d = e.currentTarget.duration;
+                  if (Number.isFinite(d) && d > 0) {
+                    setFallbackDuration(d);
+                  }
+                }}
+                onLoadedMetadata={(e) => {
+                  const el = e.currentTarget;
+                  if (el.videoWidth > 0 && el.videoHeight > 0) {
+                    setIsPortraitVideo(el.videoHeight > el.videoWidth * 1.08);
+                  }
+                  if (Number.isFinite(el.duration) && el.duration > 0) {
+                    setFallbackDuration(el.duration);
+                  }
+                  const startAt =
+                    fallbackStartTimeRef.current ?? handoff?.initialTime ?? 0;
+                  if (!appliedInitialSeekRef.current && startAt > 0.08) {
+                    if (
+                      !Number.isFinite(el.duration) ||
+                      startAt < el.duration - 0.15
+                    ) {
+                      try {
+                        el.currentTime = startAt;
+                        setFallbackTime(startAt);
+                      } catch {
+                        // Ignore seek range error
+                      }
+                    }
+                    appliedInitialSeekRef.current = true;
+                  }
+                }}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  if (Number.isFinite(t)) {
+                    setFallbackTime(t);
+                  }
+                  if (handoff?.element && Number.isFinite(t) && t > 0) {
+                    onSyncExternalTimeRef.current?.(handoff.element, t);
+                  }
+                }}
+              />
+              {item.type === 'animated_gif' && (
+                <span className="kxc-qp-gif-badge">{qp.gifBadge}</span>
+              )}
+            </div>
+            {pipDockPanel}
           </div>
         ) : item.url ? (
           <img
@@ -1331,7 +1980,7 @@ function ExpandedVideoItem({
             className="kxc-qp-photo"
           />
         ) : null}
-        {totalCount > 1 && (
+        {!isStickyPip && totalCount > 1 && (
           <span
             className={`kxc-qp-media-counter${hasBottomVideoControls ? ' above-controls' : ''}`}
           >
@@ -1345,6 +1994,7 @@ function ExpandedVideoItem({
 }
 
 function MediaGallery({
+  scopeKey,
   items,
   qp,
   autoPlayMedia = false,
@@ -1353,11 +2003,13 @@ function MediaGallery({
   videoHandoffs,
   downloadPrefix,
   closeOnRightClick = true,
+  videoCoordinator,
   onDownloadToast,
   onOpenLightbox,
   onCinemaChange,
   onSyncExternalTime,
 }: {
+  scopeKey?: string;
   items: ExtractedMediaItem[];
   qp: ReturnType<typeof useQuickPeekUiI18n>;
   autoPlayMedia?: boolean;
@@ -1366,6 +2018,7 @@ function MediaGallery({
   videoHandoffs?: QuickPeekVideoHandoff[];
   downloadPrefix?: string;
   closeOnRightClick?: boolean;
+  videoCoordinator?: QuickPeekVideoCoordinator;
   onDownloadToast?: () => void;
   onOpenLightbox?: (state: QuickPeekLightboxState) => void;
   onCinemaChange?: (active: boolean, exitFn?: () => void) => void;
@@ -1467,9 +2120,14 @@ function MediaGallery({
           (item.type === 'animated_gif' ||
             curVideoOrd === preferredAutoPlayOrd);
 
+        const itemVideoId = scopeKey
+          ? `${scopeKey}:video:${idx}:${item.videoUrl || item.url}`
+          : undefined;
+
         return (
           <ExpandedVideoItem
             key={`video-${idx}-${item.videoUrl || item.url}`}
+            videoId={itemVideoId}
             item={item}
             index={idx}
             totalCount={items.length}
@@ -1477,6 +2135,7 @@ function MediaGallery({
             shouldAutoPlay={shouldAutoPlayItem}
             handoff={matchedVideoHandoff}
             closeOnRightClick={closeOnRightClick}
+            videoCoordinator={videoCoordinator}
             onCinemaChange={onCinemaChange}
             onSyncExternalTime={onSyncExternalTime}
           />
@@ -1535,6 +2194,39 @@ export function QuickPeekPopover({
   const [lightbox, setLightbox] = useState<QuickPeekLightboxState | null>(null);
   const [cinemaActive, setCinemaActive] = useState(false);
   const cinemaExitRef = useRef<(() => void) | null>(null);
+  const [stickyVideoId, setStickyVideoId] = useState<string | null>(null);
+  const [stickySlotHeight, setStickySlotHeight] = useState<number>(240);
+  const [pipLarge, setPipLarge] = useState(false);
+  const [pipResizing, setPipResizing] = useState(false);
+  const [popSettled, setPopSettled] = useState(false);
+  const pipResizeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+  useEffect(() => {
+    const t = setTimeout(() => setPopSettled(true), 160);
+    return () => {
+      clearTimeout(t);
+      if (pipResizeTimerRef.current !== undefined) {
+        clearTimeout(pipResizeTimerRef.current);
+      }
+    };
+  }, []);
+  const stickyVideoIdRef = useRef<string | null>(null);
+  const activePlayingVideoIdRef = useRef<string | null>(null);
+  const dismissedStickyVideoIdRef = useRef<string | null>(null);
+  const seenVideosInViewRef = useRef<Set<string>>(new Set());
+  const lastVideoRelTopRef = useRef<Map<string, number>>(new Map());
+  const programmaticScrollRef = useRef(0);
+  const videoRegistryRef = useRef(
+    new Map<
+      string,
+      {
+        pause: () => void;
+        getStageEl: () => HTMLElement | null;
+        isPaused: () => boolean;
+      }
+    >()
+  );
   const [threadResult, setThreadResult] =
     useState<QuickPeekThreadResult | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -1569,6 +2261,20 @@ export function QuickPeekPopover({
     }
   };
 
+  const pipLargeRef = useRef(pipLarge);
+  pipLargeRef.current = pipLarge;
+
+  const startPipLayoutTransition = () => {
+    if (pipResizeTimerRef.current !== undefined) {
+      clearTimeout(pipResizeTimerRef.current);
+    }
+    setPipResizing(true);
+    pipResizeTimerRef.current = setTimeout(() => {
+      pipResizeTimerRef.current = undefined;
+      setPipResizing(false);
+    }, 240);
+  };
+
   // Reset per-tweet thread state and invalidate in-flight requests when switching to a different tweet
   const baseTweetId = request.tweet.tweetId;
   const prevTweetIdRef = useRef(baseTweetId);
@@ -1585,7 +2291,219 @@ export function QuickPeekPopover({
     setLightbox(null);
     setCinemaActive(false);
     cinemaExitRef.current = null;
+    stickyVideoIdRef.current = null;
+    activePlayingVideoIdRef.current = null;
+    dismissedStickyVideoIdRef.current = null;
+    seenVideosInViewRef.current.clear();
+    lastVideoRelTopRef.current.clear();
+    programmaticScrollRef.current = 0;
+    pipLargeRef.current = false;
+    setStickyVideoId(null);
+    setPipLarge(false);
+    setPipResizing(false);
   }
+
+  const cinemaActiveRef = useRef(cinemaActive);
+  cinemaActiveRef.current = cinemaActive;
+  const lightboxOpenRef = useRef(Boolean(lightbox));
+  lightboxOpenRef.current = Boolean(lightbox);
+
+  const setStickyVideoIfChanged = (
+    nextId: string | null,
+    measuredHeight?: number
+  ) => {
+    if (measuredHeight && measuredHeight > 40) {
+      setStickySlotHeight(Math.round(measuredHeight));
+    }
+    if (stickyVideoIdRef.current !== nextId) {
+      stickyVideoIdRef.current = nextId;
+      setStickyVideoId(nextId);
+    }
+  };
+
+  const evaluateStickyVideoRef = useRef<(allowEnter?: boolean) => void>(
+    () => undefined
+  );
+  evaluateStickyVideoRef.current = (allowEnter = false) => {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      return;
+    }
+    const bodyEl = bodyRef.current;
+    if (!bodyEl || cinemaActiveRef.current || lightboxOpenRef.current) {
+      setStickyVideoIfChanged(null);
+      return;
+    }
+
+    const curStickyId = stickyVideoIdRef.current;
+    if (curStickyId) {
+      const curHandle = videoRegistryRef.current.get(curStickyId);
+      const stageEl = curHandle?.getStageEl();
+      if (!curHandle || !stageEl) {
+        setStickyVideoIfChanged(null);
+      }
+      // Once floating, latch steadily so scrolling up or down never auto-docks or flickers.
+      return;
+    }
+
+    const activeId = activePlayingVideoIdRef.current;
+    if (!activeId) return;
+    const handle = videoRegistryRef.current.get(activeId);
+    const stageEl = handle?.getStageEl();
+    if (!handle || !stageEl) return;
+
+    const bodyRect = bodyEl.getBoundingClientRect();
+    const stageRect = stageEl.getBoundingClientRect();
+    if (stageRect.height <= 0 || bodyRect.height <= 0) return;
+
+    const relTop = stageRect.top - bodyRect.top;
+    const prevRelTop = lastVideoRelTopRef.current.get(activeId);
+    lastVideoRelTopRef.current.set(activeId, relTop);
+
+    const visiblePx = Math.max(
+      0,
+      Math.min(stageRect.bottom, bodyRect.bottom) -
+        Math.max(stageRect.top, bodyRect.top)
+    );
+    const visibleRatio = visiblePx / stageRect.height;
+
+    if (visibleRatio >= 0.22 || visiblePx >= 72) {
+      seenVideosInViewRef.current.add(activeId);
+    }
+
+    if (visibleRatio >= 0.55 && dismissedStickyVideoIdRef.current === activeId) {
+      dismissedStickyVideoIdRef.current = null;
+    }
+
+    if (!allowEnter || handle.isPaused()) return;
+    if (dismissedStickyVideoIdRef.current === activeId) return;
+
+    const wasInViewBefore =
+      seenVideosInViewRef.current.has(activeId) ||
+      (prevRelTop !== undefined &&
+        prevRelTop >= -24 &&
+        prevRelTop < bodyRect.height - 24);
+    if (!wasInViewBefore) return;
+
+    const scrollingDown =
+      prevRelTop !== undefined && relTop < prevRelTop - 0.5;
+    if (!scrollingDown) return;
+
+    // Float promptly once >32% of the video has scrolled ABOVE the top edge of .kxc-qp-body
+    // (still strictly top-edge only — never triggers when the video is below the fold).
+    const belowTopPx = Math.max(0, stageRect.bottom - bodyRect.top);
+    const belowTopRatio = belowTopPx / stageRect.height;
+    if (relTop < -24 && belowTopRatio < 0.68) {
+      setStickyVideoIfChanged(activeId, stageRect.height);
+    }
+  };
+
+  useEffect(() => {
+    const bodyEl = bodyRef.current;
+    if (!bodyEl) return;
+    const onBodyScroll = () => {
+      if (programmaticScrollRef.current > 0) {
+        programmaticScrollRef.current = Math.max(
+          0,
+          programmaticScrollRef.current - 1
+        );
+        evaluateStickyVideoRef.current(false);
+        return;
+      }
+      evaluateStickyVideoRef.current(true);
+    };
+    const onWindowResize = () => {
+      evaluateStickyVideoRef.current(false);
+    };
+    bodyEl.addEventListener('scroll', onBodyScroll, { passive: true });
+    window.addEventListener('resize', onWindowResize);
+    evaluateStickyVideoRef.current(false);
+    return () => {
+      bodyEl.removeEventListener('scroll', onBodyScroll);
+      window.removeEventListener('resize', onWindowResize);
+    };
+  }, [baseTweetId, cinemaActive, lightbox]);
+
+  const videoCoordinator: QuickPeekVideoCoordinator = useMemo(
+    () => ({
+      stickyVideoId,
+      stickySlotHeight,
+      pipLarge,
+      pipResizing,
+      togglePipLarge: () => {
+        const nextLarge = !pipLargeRef.current;
+        pipLargeRef.current = nextLarge;
+        startPipLayoutTransition();
+        setPipLarge(nextLarge);
+      },
+      forwardWheelToBody: (deltaY) => {
+        if (bodyRef.current) {
+          bodyRef.current.scrollTop += deltaY;
+        }
+      },
+      registerVideo: (videoId, handle) => {
+        videoRegistryRef.current.set(videoId, handle);
+        return () => {
+          videoRegistryRef.current.delete(videoId);
+          if (activePlayingVideoIdRef.current === videoId) {
+            activePlayingVideoIdRef.current = null;
+          }
+          if (stickyVideoIdRef.current === videoId) {
+            stickyVideoIdRef.current = null;
+            setStickyVideoId(null);
+          }
+        };
+      },
+      notifyVideoPlay: (videoId) => {
+        for (const [otherId, handle] of videoRegistryRef.current.entries()) {
+          if (otherId !== videoId) {
+            handle.pause();
+          }
+        }
+        const prevActive = activePlayingVideoIdRef.current;
+        activePlayingVideoIdRef.current = videoId;
+        if (prevActive !== videoId) {
+          dismissedStickyVideoIdRef.current = null;
+          if (stickyVideoIdRef.current && stickyVideoIdRef.current !== videoId) {
+            if (pipLargeRef.current) {
+              startPipLayoutTransition();
+            }
+            stickyVideoIdRef.current = null;
+            setStickyVideoId(null);
+          }
+        } else if (dismissedStickyVideoIdRef.current === videoId) {
+          dismissedStickyVideoIdRef.current = null;
+        }
+        evaluateStickyVideoRef.current(false);
+      },
+      dismissStickyVideo: (videoId) => {
+        dismissedStickyVideoIdRef.current = videoId;
+        if (pipLargeRef.current) {
+          pipLargeRef.current = false;
+          startPipLayoutTransition();
+          setPipLarge(false);
+        }
+        if (stickyVideoIdRef.current === videoId) {
+          stickyVideoIdRef.current = null;
+          setStickyVideoId(null);
+        }
+      },
+      scrollToVideoSlot: (videoId) => {
+        const handle = videoRegistryRef.current.get(videoId);
+        const stageEl = handle?.getStageEl();
+        if (pipLargeRef.current) {
+          pipLargeRef.current = false;
+          startPipLayoutTransition();
+          setPipLarge(false);
+        }
+        if (stickyVideoIdRef.current === videoId) {
+          stickyVideoIdRef.current = null;
+          setStickyVideoId(null);
+        }
+        stageEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      },
+    }),
+    [stickyVideoId, stickySlotHeight, pipLarge, pipResizing]
+  );
 
   const baseEffectiveTweetId =
     request.tweet.retweetedText !== undefined && request.tweet.retweetedTweetId
@@ -1682,6 +2600,10 @@ export function QuickPeekPopover({
       window.location.pathname
     );
 
+  useEffect(() => {
+    disarmPointerReleaseShield();
+  }, [request.openSeq]);
+
   useEffect(() => clearMouseLeaveTimer, []);
 
   // Detect whether cursor started inside centered window for closeOnMouseLeave
@@ -1738,6 +2660,9 @@ export function QuickPeekPopover({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (typeof document !== 'undefined' && document.fullscreenElement) {
+          return;
+        }
         e.stopPropagation();
         if (hasSubPopover && onDismissSubRef.current) {
           e.preventDefault();
@@ -1875,46 +2800,45 @@ export function QuickPeekPopover({
   const mainHasAnyVideo = mediaItems.some(
     (it) => it.type === 'video' || it.type === 'animated_gif'
   );
-  const quotedHasAnyVideo = Boolean(
-    liveTweet.quotedMediaItems?.some(
-      (it) => it.type === 'video' || it.type === 'animated_gif'
-    )
+
+  const allHandoffs = useMemo(
+    () => [
+      ...(request.videoHandoffs ??
+        (request.videoHandoff ? [request.videoHandoff] : [])),
+      ...(request.quotedVideoHandoffs ??
+        (request.quotedVideoHandoff ? [request.quotedVideoHandoff] : [])),
+    ],
+    [
+      request.videoHandoff,
+      request.videoHandoffs,
+      request.quotedVideoHandoff,
+      request.quotedVideoHandoffs,
+    ]
   );
 
   const bridgedSourceEls = useMemo(() => {
     const out = new Set<HTMLVideoElement>();
-    if (mainHasAnyVideo) {
-      const candidates = request.videoHandoffs?.length
-        ? request.videoHandoffs
-        : request.videoHandoff
-          ? [request.videoHandoff]
-          : [];
-      for (const h of candidates) {
-        if (canLiveCaptureVideo(h.element)) {
-          out.add(h.element);
-        }
-      }
-    } else if (quotedHasAnyVideo) {
-      const candidates = request.quotedVideoHandoffs?.length
-        ? request.quotedVideoHandoffs
-        : request.quotedVideoHandoff
-          ? [request.quotedVideoHandoff]
-          : [];
-      for (const h of candidates) {
-        if (canLiveCaptureVideo(h.element)) {
-          out.add(h.element);
-        }
+    for (const h of allHandoffs) {
+      if (canLiveCaptureVideo(h.element)) {
+        out.add(h.element);
       }
     }
     return out;
-  }, [
-    mainHasAnyVideo,
-    quotedHasAnyVideo,
-    request.videoHandoff,
-    request.videoHandoffs,
-    request.quotedVideoHandoff,
-    request.quotedVideoHandoffs,
-  ]);
+  }, [allHandoffs]);
+
+  useEffect(() => {
+    const capturedHandoffs = allHandoffs;
+    for (const h of capturedHandoffs) {
+      disarmVideoMuteGuard(h.element);
+    }
+    return () => {
+      for (const h of capturedHandoffs) {
+        if (h.initialMuted && h.element?.isConnected) {
+          guardVideoMuteAfterClose(h.element, h.initialVolume === 0);
+        }
+      }
+    };
+  }, [request.openSeq, allHandoffs]);
 
   // Pause all other playing external X page videos while Quick Peek is open (leaving our live-bridged sources active), and resume them on close
   useEffect(() => {
@@ -2141,8 +3065,17 @@ export function QuickPeekPopover({
   ]);
 
   useEffect(() => {
-    if (bodyRef.current) {
-      bodyRef.current.scrollTop = request.savedScrollTop ?? 0;
+    const bodyEl = bodyRef.current;
+    if (!bodyEl) return;
+    const targetTop = request.savedScrollTop ?? 0;
+    if (Math.abs(bodyEl.scrollTop - targetTop) > 1) {
+      programmaticScrollRef.current += 1;
+      bodyEl.scrollTop = targetTop;
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = 0;
+      });
+    } else {
+      evaluateStickyVideoRef.current(false);
     }
   }, [baseTweetId, request.savedScrollTop]);
 
@@ -2154,28 +3087,37 @@ export function QuickPeekPopover({
     if (!bodyEl || !focalEl) return;
     const offsetTop = focalEl.offsetTop;
     if (bodyEl.clientHeight > 0 && offsetTop > bodyEl.clientHeight * 0.55) {
-      bodyEl.scrollTop = Math.max(
+      const nextTop = Math.max(
         0,
         offsetTop - Math.round(bodyEl.clientHeight * 0.34)
       );
+      if (Math.abs(bodyEl.scrollTop - nextTop) > 1) {
+        programmaticScrollRef.current += 1;
+        bodyEl.scrollTop = nextTop;
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = 0;
+        });
+      }
     }
   }, [ancestors.length, effectiveTweetId, request.savedScrollTop]);
 
-  // Fixed viewport-centered Quick Look layout (fixed 756px width × fixed 85vh / 920px height — zero resize jump)
+  const isPipSplit = Boolean(stickyVideoId && pipLarge && !cinemaActive);
+
+  // Fixed viewport-centered Quick Look layout (fixed 756px width × fixed 85vh / 920px height — shifts right cleanly in Split-Theatre mode)
   const popoverStyle = (() => {
     const width = 756;
     if (typeof window === 'undefined') {
       return {
-        width: `${width}px`,
+        width: isPipSplit ? 'var(--kxc-qp-split-w)' : `${width}px`,
         height: '860px',
       } as const;
     }
     const vw = window.innerWidth || 1440;
     const vh = window.innerHeight || 900;
-    const actualW = Math.min(width, vw - 32);
+    const actualW = Math.min(width, vw - 40);
     const fixedH = Math.min(Math.round(vh * 0.85), 920);
     return {
-      width: `${actualW}px`,
+      width: isPipSplit ? 'var(--kxc-qp-split-w)' : `${actualW}px`,
       height: `${fixedH}px`,
     } as const;
   })();
@@ -2514,24 +3456,36 @@ export function QuickPeekPopover({
           className="kxc-qp-backdrop"
           data-kxc-qp-backdrop="true"
           onPointerDown={(e) => {
-            if (e.button === 2) return;
-            e.preventDefault();
             e.stopPropagation();
-            onClose();
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
           }}
           onMouseDown={(e) => {
-            if (e.button === 2) return;
             e.preventDefault();
+            e.stopPropagation();
+          }}
+          onMouseUp={(e) => {
             e.stopPropagation();
           }}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            armPointerReleaseShield(220, 40);
             onClose();
+          }}
+          onAuxClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (closeOnMidOrDblClick && e.button === 1) {
+              armPointerReleaseShield(280, 50);
+              onClose();
+            }
           }}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            armPointerReleaseShield(340, 70);
             onClose();
           }}
         />
@@ -2544,6 +3498,10 @@ export function QuickPeekPopover({
           data-kxc-quick-peek="true"
           data-pinned={String(pinned)}
           data-cinema={String(cinemaActive)}
+          data-pip={String(Boolean(stickyVideoId))}
+          data-pip-split={String(isPipSplit)}
+          data-pip-resizing={pipResizing ? 'true' : undefined}
+          data-pop-settled={String(popSettled)}
           role="dialog"
           aria-label={qp.windowTitle}
           style={popoverStyle}
@@ -2560,6 +3518,9 @@ export function QuickPeekPopover({
               hasSubPopover ||
               Boolean(lightbox) ||
               cinemaActive ||
+              Boolean(
+                typeof document !== 'undefined' && document.fullscreenElement
+              ) ||
               !hasEnteredWinRef.current ||
               Boolean(rel?.closest?.('.toast-region, .kxc-quick-tag-popover'))
             ) {
@@ -2584,16 +3545,27 @@ export function QuickPeekPopover({
               const t = e.target as HTMLElement | null;
               if (!t?.closest?.('a, button, video, input, textarea, select')) {
                 e.preventDefault();
-                onClose();
               }
             }
           }}
+          onPointerUp={(e) => e.stopPropagation()}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if (closeOnMidOrDblClick && e.button === 1) {
+              const t = e.target as HTMLElement | null;
+              if (!t?.closest?.('a, button, video, input, textarea, select')) {
+                e.preventDefault();
+              }
+            }
+          }}
+          onMouseUp={(e) => e.stopPropagation()}
           onAuxClick={(e) => {
+            e.stopPropagation();
             if (!closeOnMidOrDblClick || e.button !== 1) return;
             const t = e.target as HTMLElement | null;
             if (!t?.closest?.('a, button, video, input, textarea, select')) {
               e.preventDefault();
-              e.stopPropagation();
+              armPointerReleaseShield(280, 50);
               onClose();
             }
           }}
@@ -2610,6 +3582,7 @@ export function QuickPeekPopover({
             e.preventDefault();
             e.stopPropagation();
             window.getSelection?.()?.removeAllRanges?.();
+            armPointerReleaseShield(240, 40);
             onClose();
           }}
           onClick={(e) => e.stopPropagation()}
@@ -2623,7 +3596,7 @@ export function QuickPeekPopover({
               t &&
               typeof t.closest === 'function' &&
               t.closest(
-                'a[href], img, video, audio, canvas, input, textarea, select, [contenteditable="true"]'
+                'a[href]:not(.kxc-qp-photo-link), input:not([type="range"]), textarea, select, [contenteditable="true"]'
               )
             ) {
               return;
@@ -2632,7 +3605,7 @@ export function QuickPeekPopover({
               t &&
               typeof t.closest === 'function' &&
               t.closest(
-                'button, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]'
+                'button, [data-kxc-qp-pip-dock="true"], [role="button"], [role="menuitem"], [role="menuitemcheckbox"]'
               )
             ) {
               e.preventDefault();
@@ -2640,6 +3613,7 @@ export function QuickPeekPopover({
             }
             if (!closeOnRightClick) return;
             e.preventDefault();
+            armPointerReleaseShield(340, 70);
             onClose();
           }}
         >
@@ -3127,7 +4101,8 @@ export function QuickPeekPopover({
           </div>
         )}
 
-        {/* 3. Contained Scrollable Content Body */}
+        {/* 3. Contained Scrollable Content Body (wrapped in positioned shell for 0ms sticky video PiP) */}
+        <div className="kxc-qp-body-shell">
         <div ref={bodyRef} className="kxc-qp-body">
           {/* Intercepted / CollapseBar Diagnostics Banner */}
           {request.decision?.blocked && request.decision.reasonText && (
@@ -3301,10 +4276,12 @@ export function QuickPeekPopover({
                       )}
                       {anc.mediaItems && anc.mediaItems.length > 0 && (
                         <MediaGallery
+                          scopeKey={`anc-${anc.tweetId}`}
                           items={anc.mediaItems}
                           qp={qp}
                           downloadPrefix={`${anc.author.screenName || 'x'}-${anc.tweetId}`}
                           closeOnRightClick={closeOnRightClick}
+                          videoCoordinator={videoCoordinator}
                           onDownloadToast={() =>
                             onToast('success', qp.downloadingToast)
                           }
@@ -3385,6 +4362,7 @@ export function QuickPeekPopover({
           {mediaItems.length > 0 && (
             <MediaGallery
               key={effectiveTweetId}
+              scopeKey={`focal-${effectiveTweetId}`}
               items={mediaItems}
               qp={qp}
               autoPlayMedia
@@ -3393,6 +4371,7 @@ export function QuickPeekPopover({
               videoHandoffs={request.videoHandoffs}
               downloadPrefix={`${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}`}
               closeOnRightClick={closeOnRightClick}
+              videoCoordinator={videoCoordinator}
               onDownloadToast={() => onToast('success', qp.downloadingToast)}
               onOpenLightbox={setLightbox}
               onCinemaChange={handleCinemaChange}
@@ -3519,6 +4498,7 @@ export function QuickPeekPopover({
                 liveTweet.quotedMediaItems.length > 0 && (
                   <MediaGallery
                     key={`quote-${liveTweet.quotedTweetId || effectiveTweetId}`}
+                    scopeKey={`quote-${liveTweet.quotedTweetId || effectiveTweetId}`}
                     items={liveTweet.quotedMediaItems}
                     qp={qp}
                     autoPlayMedia={!mainHasAnyVideo}
@@ -3527,6 +4507,7 @@ export function QuickPeekPopover({
                     videoHandoffs={request.quotedVideoHandoffs}
                     downloadPrefix={`${liveTweet.quotedAuthor?.screenName || 'quote'}-${liveTweet.quotedTweetId || effectiveTweetId}`}
                     closeOnRightClick={closeOnRightClick}
+                    videoCoordinator={videoCoordinator}
                     onDownloadToast={() =>
                       onToast('success', qp.downloadingToast)
                     }
@@ -3651,10 +4632,12 @@ export function QuickPeekPopover({
                             </div>
                             {st.mediaItems && st.mediaItems.length > 0 && (
                               <MediaGallery
+                                scopeKey={`self-${st.tweetId}`}
                                 items={st.mediaItems}
                                 qp={qp}
                                 downloadPrefix={`${st.author.screenName || 'x'}-${st.tweetId}`}
                                 closeOnRightClick={closeOnRightClick}
+                                videoCoordinator={videoCoordinator}
                                 onDownloadToast={() =>
                                   onToast('success', qp.downloadingToast)
                                 }
@@ -3763,10 +4746,12 @@ export function QuickPeekPopover({
                             </div>
                             {rep.mediaItems && rep.mediaItems.length > 0 && (
                               <MediaGallery
+                                scopeKey={`reply-${rep.tweetId}`}
                                 items={rep.mediaItems}
                                 qp={qp}
                                 downloadPrefix={`${rep.author.screenName || 'x'}-${rep.tweetId}`}
                                 closeOnRightClick={closeOnRightClick}
+                                videoCoordinator={videoCoordinator}
                                 onDownloadToast={() =>
                                   onToast('success', qp.downloadingToast)
                                 }
@@ -3838,6 +4823,7 @@ export function QuickPeekPopover({
               )}
             </div>
           )}
+        </div>
         </div>
 
         {/* 4. Active Close Shortcuts & Native Menu Escape Hint Footer */}

@@ -16,7 +16,7 @@ export const es: TranslationDictionary = {
     faq: 'Preguntas',
     privacy: 'Privacidad',
     github: 'GitHub',
-    downloadCta: 'Obtener v0.7.0',
+    downloadCta: 'Obtener v0.7.1',
     addToChrome: 'Añadir a Chrome',
     cwsBadge: 'En revisión en Chrome Web Store',
     cwsReviewBadge: 'En revisión en Chrome Web Store',
@@ -32,8 +32,8 @@ export const es: TranslationDictionary = {
     headlineHighlight: 'tu timeline y respuestas de X',
     subheadline:
       'Filtrado determinista local sobre las respuestas GraphQL de X en < 1ms. Protección oficial de @grok, bloqueo de respuestas repetidas, paquetes públicos en 10 idiomas, paquetes sin conexión y sincronización opcional sin permisos nuevos.',
-    ctaDownload: 'Descargar versión (v0.7.0)',
-    ctaPrimary: 'Descargar versión (v0.7.0)',
+    ctaDownload: 'Descargar versión (v0.7.1)',
+    ctaPrimary: 'Descargar versión (v0.7.1)',
     ctaStore: 'Añadir a Chrome',
     ctaSecondary: 'Ver código en GitHub',
     ctaGitHub: 'Ver código en GitHub',
@@ -83,7 +83,7 @@ export const es: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        '¡KeepXClean v0.7.0 ya está disponible! Motor determinista local en <1ms con protección oficial de @grok, filtro de respuestas repetidas y paquetes públicos en 10 idiomas, sin permisos adicionales.',
+        '¡KeepXClean v0.7.1 ya está disponible! Motor determinista local en <1ms con protección oficial de @grok, filtro de respuestas repetidas y paquetes públicos en 10 idiomas, sin permisos adicionales.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -360,10 +360,10 @@ export const es: TranslationDictionary = {
     sectionDesc:
       'Descargar archivo ZIP · Descomprimir · Activar modo de desarrollador y cargar carpeta.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.7.0 · Listo para limpiar',
+    readyStatus: 'KeepXClean v0.7.1 · Listo para limpiar',
     step1Title: 'Paso 1: Descarga el archivo (.zip)',
     step1Desc:
-      'Descarga la última versión de keepxclean (v0.7.0) desde GitHub Releases y descomprímela en una carpeta.',
+      'Descarga la última versión de keepxclean (v0.7.1) desde GitHub Releases y descomprímela en una carpeta.',
     step1Action: 'Descargar archivo ZIP',
     step2Title: 'Paso 2: Activa el modo de desarrollador',
     step2Desc:
@@ -432,7 +432,7 @@ export const es: TranslationDictionary = {
     install: 'Guía de instalación',
     faq: 'Preguntas frecuentes',
     githubRepo: 'Repositorio en GitHub',
-    releaseZip: 'Versión v0.7.0 (.zip)',
+    releaseZip: 'Versión v0.7.1 (.zip)',
     statsApi: 'API de estadísticas comunitarias',
     issues: 'Notificar problemas',
     privacyPolicy: 'Política de privacidad (Bilingüe)',

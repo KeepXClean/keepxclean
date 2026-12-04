@@ -100,10 +100,10 @@ function captureDomVideoHandoff(
     Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0
       ? videoEl.currentTime
       : 0;
-  const initialMuted = Boolean(videoEl.muted);
   const initialVolume = Number.isFinite(videoEl.volume)
     ? Math.min(1, Math.max(0, videoEl.volume))
     : 1;
+  const initialMuted = Boolean(videoEl.muted || initialVolume === 0);
   const initialPlaybackRate =
     Number.isFinite(videoEl.playbackRate) && videoEl.playbackRate > 0
       ? videoEl.playbackRate
@@ -1713,6 +1713,78 @@ export class DomController {
     while (this.tweets.size > MAX_CACHED_TWEETS) {
       this.tweets.delete(this.tweets.keys().next().value!);
     }
+  }
+  canInterceptRightClick(event: MouseEvent): boolean {
+    if (!this.config?.enabled || this.config.quickPeek?.enabled === false) {
+      return false;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      /\/status\/\d+(?:\/|$)/i.test(window.location.pathname)
+    ) {
+      return false;
+    }
+    if (event.shiftKey) {
+      return false;
+    }
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (sel && sel.toString().trim().length > 0) {
+      return false;
+    }
+    const rawPath =
+      typeof event.composedPath === 'function'
+        ? event.composedPath()
+        : event.target
+          ? [event.target]
+          : [];
+    let matchedCard = false;
+    for (const node of rawPath) {
+      if (!node || typeof node !== 'object' || !('tagName' in node)) continue;
+      const el = node as HTMLElement;
+      const tag = el.tagName?.toLowerCase?.() ?? '';
+      if (
+        tag === 'kxc-main-ui' ||
+        el.dataset?.kxcQuickPeek === 'true' ||
+        el.dataset?.kxcQpBackdrop === 'true'
+      ) {
+        return false;
+      }
+      if (
+        tag === 'a' &&
+        isExternalTimelineAnchor(el as HTMLAnchorElement)
+      ) {
+        return false;
+      }
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        el.isContentEditable ||
+        el.getAttribute?.('contenteditable') === 'true' ||
+        el.getAttribute?.('role') === 'textbox'
+      ) {
+        return false;
+      }
+      if (
+        (tag === 'kxc-inline' && el.dataset?.kxcKind === 'collapse') ||
+        (tag === 'article' &&
+          (el.getAttribute?.('data-testid') === 'tweet' ||
+            el.getAttribute?.('data-testid') === 'notification'))
+      ) {
+        matchedCard = true;
+      }
+    }
+    if (!matchedCard && event.target instanceof Element) {
+      matchedCard = Boolean(
+        event.target.closest(
+          'article[data-testid="tweet"], article[data-testid="notification"]'
+        )
+      );
+    }
+    return matchedCard;
   }
   resolveQuickPeekTarget(event: MouseEvent): QuickPeekTargetInfo | null {
     if (!this.config?.enabled || this.config.quickPeek?.enabled === false) {

@@ -4,6 +4,17 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-04
+
+### Added
+- **Sticky Floating Video Player, Split-Theatre Expand & Fullscreen inside Quick Peek (`@keepxclean/extension`, 10 locales)**: Scrolling down past an active playing video (`> 32%` scrolled above the top edge; strictly top-exit only and latched steadily once floating with zero scroll bounce) automatically floats the exact same `<video>` node (`0.0ms` uninterrupted audio/video, equal-height inline placeholder, wheel-scroll forwarding to comments, single-instance handoff across multi-video/quoted posts, GIF exclusion) to utilize the available left viewport space; includes a physically isolated bottom control dock (scrubber, play/pause, mute, clock, **Expand / Restore** shifting Quick Peek right for full-height Split-Theatre viewing, **Fullscreen** compatible with Shadow DOM & `captureStream()` live bridges, scroll-back, and dismiss).
+
+### Changed
+- **Right-Click-to-Close Muscle Memory on Multimedia (`@keepxclean/extension`)**: Right-clicking directly on photos, Lightbox slides, Cinema View, Fullscreen, or inline/floating videos inside Quick Peek now closes the current overlay layer immediately by default (`Shift + Right-Click`, text selection, and external `a[href]` links continue to open the native browser context menu).
+
+### Fixed
+- **Zero Post-Close Pointer Bleed-Through & Feed Video Mute Guardian (`@keepxclean/extension`)**: Isolated right-click / macOS `Ctrl + Click` press & release phases on timeline cards, moved backdrop left-click dismissal from `pointerdown` to `click`, added a window capture-phase trailing pointer/release shield (`pointerup` / `mouseup` / `click` / `auxclick` / `touchend`), and added `volume === 0` initial-mute detection plus post-close `volumechange` enforcement so closing Quick Peek over a timeline video never accidentally unmutes or clicks through onto X's feed player.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

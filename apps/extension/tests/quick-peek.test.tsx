@@ -1782,7 +1782,7 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     expect(qpDiffRow!.textContent).toContain('Spacebar');
   });
 
-  it('passes through timeline external links, keeps Quick Peek open when right-clicking links/media/buttons inside, and supports 1-click disable from the first-run tip', async () => {
+  it('passes through timeline external links, keeps Quick Peek open on links/buttons, closes directly when right-clicking media (Shift+Right-click for native menu), and supports 1-click disable from the first-run tip', async () => {
     const { snapshot } = await setupHarness();
 
     const controller = new DomController('', () => true);
@@ -1893,17 +1893,39 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     ).not.toBeNull();
 
     const insidePhoto = win!.querySelector<HTMLImageElement>('img.kxc-qp-photo')!;
-    const photoCtxEv = new MouseEvent('contextmenu', {
+    // Shift + Right-Click on photo still yields to native browser image menu
+    const shiftPhotoCtxEv = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true,
+    });
+    await act(async () => {
+      insidePhoto.dispatchEvent(shiftPhotoCtxEv);
+    });
+    expect(shiftPhotoCtxEv.defaultPrevented).toBe(false);
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).not.toBeNull();
+
+    // Opening Lightbox and right-clicking directly on the Lightbox image closes Lightbox back to Quick Peek
+    await clickEl(insidePhoto);
+    await flushUi();
+    const lbImg = appView.container.querySelector<HTMLImageElement>(
+      '[data-kxc-qp-lb-img="true"]'
+    )!;
+    expect(lbImg).not.toBeNull();
+    const lbPhotoCtxEv = new MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,
     });
     await act(async () => {
-      insidePhoto.dispatchEvent(photoCtxEv);
+      lbImg.dispatchEvent(lbPhotoCtxEv);
     });
-    expect(photoCtxEv.defaultPrevented).toBe(false);
+    await flushUi();
+    expect(lbPhotoCtxEv.defaultPrevented).toBe(true);
     expect(
-      appView.container.querySelector('[data-kxc-quick-peek="true"]')
-    ).not.toBeNull();
+      appView.container.querySelector('[data-kxc-qp-lightbox="true"]')
+    ).toBeNull();
 
     const toolbarBtn = win!.querySelector<HTMLButtonElement>(
       '[data-kxc-qp-action="copy-url"]'
@@ -1919,20 +1941,56 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       appView.container.querySelector('[data-kxc-quick-peek="true"]')
     ).not.toBeNull();
 
+    // Plain Right-Click directly on photo inside Quick Peek immediately closes Quick Peek (preserving muscle memory), then re-open to test intro tip & 1-click disable
+    const photoCtxEv = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      win!
+        .querySelector<HTMLImageElement>('img.kxc-qp-photo')!
+        .dispatchEvent(photoCtxEv);
+    });
+    await flushUi();
+    expect(photoCtxEv.defaultPrevented).toBe(true);
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+
+    await act(async () => {
+      article.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 220,
+          clientY: 200,
+        })
+      );
+    });
+    await flushUi();
+    const reopenedWin = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(reopenedWin).not.toBeNull();
+
     // 4. First-run lightweight intro tip is visible; clicking "Got it" hides it without cloud sync bloat
     expect(
-      win!.querySelector('[data-kxc-qp-intro-tip="true"]')
+      reopenedWin.querySelector('[data-kxc-qp-intro-tip="true"]')
     ).not.toBeNull();
-    await clickEl(win!.querySelector('[data-kxc-qp-action="dismiss-intro"]'));
+    await clickEl(
+      reopenedWin.querySelector('[data-kxc-qp-action="dismiss-intro"]')
+    );
     await flushUi();
-    expect(win!.querySelector('[data-kxc-qp-intro-tip="true"]')).toBeNull();
+    expect(
+      reopenedWin.querySelector('[data-kxc-qp-intro-tip="true"]')
+    ).toBeNull();
     expect('quickPeek' in extractSyncedPayload(await readConfig())).toBe(false);
 
     // 5. Clicking "Turn off Quick Peek" in the More menu disables Quick Peek in 1 click and closes window
-    await clickEl(win!.querySelector('[data-kxc-qp-action="more-menu"]'));
+    await clickEl(reopenedWin.querySelector('[data-kxc-qp-action="more-menu"]'));
     await flushUi();
     await clickEl(
-      win!.querySelector('[data-kxc-qp-action="disable-quick-peek-menu"]')
+      reopenedWin.querySelector('[data-kxc-qp-action="disable-quick-peek-menu"]')
     );
     await flushUi();
     expect(
@@ -2173,5 +2231,616 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     } finally {
       document.elementsFromPoint = origElementsFromPoint;
     }
+  });
+
+  it('floats the single active playing video in top-left Sticky PiP on scroll (preserving exact <video> DOM node), auto-pauses & hands off across multiple videos, excludes GIFs, and supports dismiss/scroll-back/right-click close', async () => {
+    const { snapshot } = await setupHarness();
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+
+    const author = makeAuthor('97001', 'video_creator', {
+      name: 'Video Creator',
+    });
+    const quoteAuthor = makeAuthor('97002', 'quote_filmmaker', {
+      name: 'Quote Filmmaker',
+    });
+
+    const multiVideoTweet = makeTweet(
+      '980001',
+      author,
+      'Comparing two codecs plus a reaction GIF and quoted clip',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/980001/pu/img/v1.jpg',
+            videoUrl: 'https://video.twimg.com/ext_tw_video/980001/pu/vid/v1.mp4',
+          },
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/980001/pu/img/v2.jpg',
+            videoUrl: 'https://video.twimg.com/ext_tw_video/980001/pu/vid/v2.mp4',
+          },
+          {
+            type: 'animated_gif',
+            url: 'https://pbs.twimg.com/tweet_video_thumb/gif1.jpg',
+            videoUrl: 'https://video.twimg.com/tweet_video/gif1.mp4',
+          },
+        ],
+        quotedTweetId: '980002',
+        quotedAuthor: quoteAuthor,
+        quotedText: 'Original benchmark clip',
+        quotedMediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/980002/pu/img/qv.jpg',
+            videoUrl: 'https://video.twimg.com/ext_tw_video/980002/pu/vid/qv.mp4',
+          },
+        ],
+      }
+    );
+
+    const { article } = mountTweetCardDom(
+      '980001',
+      'video_creator',
+      multiVideoTweet.text
+    );
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        { '980001': { tweet: multiVideoTweet } },
+        { video_creator: { author } }
+      );
+    });
+
+    const appView = await renderMounted(<ContentApp controller={controller} />);
+
+    await act(async () => {
+      article.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 240,
+          clientY: 200,
+        })
+      );
+    });
+    await flushUi();
+
+    const win = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win).not.toBeNull();
+
+    const bodyEl = win.querySelector<HTMLElement>('.kxc-qp-body')!;
+    const allStages = Array.from(
+      win.querySelectorAll<HTMLElement>('.kxc-qp-media-stage.video')
+    );
+    expect(allStages).toHaveLength(4); // v1, v2, gif1, quoted qv
+    const [stageV1, stageV2, stageGif, stageQuote] = allStages as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+
+    const videoElV1 = stageV1.querySelector<HTMLVideoElement>('video')!;
+    const videoElQuote = stageQuote.querySelector<HTMLVideoElement>('video')!;
+    const v1PauseSpy = vi
+      .spyOn(videoElV1, 'pause')
+      .mockImplementation(() => undefined);
+    const quoteScrollSpy = vi.fn();
+    stageQuote.scrollIntoView = quoteScrollSpy;
+
+    // Mock realistic scroll geometry on bodyEl (top: 100..600) and stages based on scrollY variable
+    let currentScrollY = 0;
+    vi.spyOn(bodyEl, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 100,
+          bottom: 600,
+          left: 0,
+          right: 640,
+          width: 640,
+          height: 500,
+          x: 0,
+          y: 100,
+          toJSON: () => ({}),
+        }) as DOMRect
+    );
+    const mockStageRect = (el: HTMLElement, offsetTop: number, h: number) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            top: 100 + offsetTop - currentScrollY,
+            bottom: 100 + offsetTop + h - currentScrollY,
+            left: 20,
+            right: 600,
+            width: 580,
+            height: h,
+            x: 20,
+            y: 100 + offsetTop - currentScrollY,
+            toJSON: () => ({}),
+          }) as DOMRect
+      );
+    };
+    // Place V1 initially BELOW the fold (540..800 vs body 0..500) to verify zero premature open/bottom-edge triggers!
+    mockStageRect(stageV1, 540, 260); // 540..800
+    mockStageRect(stageV2, 820, 240); // 820..1060
+    mockStageRect(stageGif, 1080, 180); // 1080..1260
+    mockStageRect(stageQuote, 1300, 250); // 1300..1550
+
+    // 0a. On open / resize at y = 0 (V1 completely below fold) and y = 80 (V1 peeking 15% at BOTTOM edge) -> MUST NEVER float!
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await flushUi();
+    expect(stageV1.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    currentScrollY = 80; // V1 is at 460..720 inside 0..500 (only 40px = 15.3% peeking at BOTTOM!)
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageV1.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    // 0b. Scroll down TO V1 (y = 420 -> V1 centered at 120..380, 100% visible) -> stays inline!
+    currentScrollY = 420;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageV1.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    // 1. Scroll DOWN so ~36% of V1 exits above the TOP edge (y = 635 -> 95px off top, 165px/260px = 63.5% < 68% left) -> V1 promptly enters Sticky PiP!
+    currentScrollY = 635;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+
+    expect(
+      stageV1.querySelector('[data-kxc-qp-pip="true"]')
+    ).not.toBeNull();
+    expect(win.getAttribute('data-pip')).toBe('true');
+    expect(win.getAttribute('data-pip-split')).toBe('false');
+
+    // 1a. Latch stability: scrolling back UP to V1's inline slot (y = 420) or top (y = 0) NEVER auto-closes or flickers Sticky PiP!
+    currentScrollY = 420;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    currentScrollY = 0;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    currentScrollY = 635;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(
+      stageV1.querySelector('[data-kxc-qp-pip="true"]')
+    ).not.toBeNull();
+    const pipWrapV1 = stageV1.querySelector<HTMLElement>(
+      '[data-kxc-qp-pip="true"]'
+    )!;
+    expect(pipWrapV1.getAttribute('data-pip-size')).toBe('standard');
+    expect(pipWrapV1.getAttribute('data-pip-resizing')).toBeNull();
+    // Isolated bottom control panel sits below .kxc-qp-video-screen (zero action buttons overlaid inside video screen!)
+    const videoScreenV1 = pipWrapV1.querySelector<HTMLElement>(
+      '.kxc-qp-video-screen'
+    )!;
+    const pipDockV1 = pipWrapV1.querySelector<HTMLElement>(
+      '[data-kxc-qp-pip-dock="true"]'
+    )!;
+    expect(videoScreenV1).not.toBeNull();
+    expect(pipDockV1).not.toBeNull();
+    expect(videoScreenV1.nextElementSibling).toBe(pipDockV1);
+    expect(videoScreenV1.querySelector('button')).toBeNull();
+    expect(
+      pipDockV1.querySelector('[data-kxc-qp-bridge-action="seek"]')
+    ).not.toBeNull();
+    expect(
+      pipDockV1.querySelector('[data-kxc-qp-pip-action="fullscreen"]')
+    ).not.toBeNull();
+    expect(
+      stageV1.querySelector('[data-kxc-qp-pip-placeholder="true"]')?.textContent
+    ).toContain('top-left');
+
+    // 1b. Clicking Expand ("扩大") shifts Quick Peek right (data-pip-split="true", width: var(--kxc-qp-split-w)) and expands left theatre (data-pip-size="large")!
+    await clickEl(pipDockV1.querySelector('[data-kxc-qp-pip-action="toggle-size"]'));
+    await flushUi();
+    expect(pipWrapV1.getAttribute('data-pip-size')).toBe('large');
+    expect(pipWrapV1.getAttribute('data-pip-resizing')).toBe('true');
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(win.style.width).toBe('var(--kxc-qp-split-w)');
+
+    // 1c. Fullscreen button calls requestFullscreen() on the video wrapper and Escape while fullscreen does NOT close Quick Peek!
+    let mockFsEl: Element | null = null;
+    const origFsDesc = Object.getOwnPropertyDescriptor(
+      document,
+      'fullscreenElement'
+    );
+    const origExitFs = document.exitFullscreen;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => mockFsEl,
+    });
+    const reqFsSpy = vi.fn().mockImplementation(async () => {
+      mockFsEl = pipWrapV1;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    const exitFsSpy = vi.fn().mockImplementation(async () => {
+      mockFsEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    pipWrapV1.requestFullscreen = reqFsSpy;
+    document.exitFullscreen = exitFsSpy;
+    try {
+      await clickEl(
+        pipDockV1.querySelector('[data-kxc-qp-pip-action="fullscreen"]')
+      );
+      await flushUi();
+      expect(reqFsSpy).toHaveBeenCalledTimes(1);
+      expect(pipWrapV1.getAttribute('data-pip-fullscreen')).toBe('true');
+
+      // Pressing Escape while in OS Fullscreen must NOT close Quick Peek
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      await flushUi();
+      expect(
+        appView.container.querySelector('[data-kxc-quick-peek="true"]')
+      ).not.toBeNull();
+
+      // Clicking fullscreen button again exits OS Fullscreen cleanly
+      await clickEl(
+        pipDockV1.querySelector('[data-kxc-qp-pip-action="fullscreen"]')
+      );
+      await flushUi();
+      expect(exitFsSpy).toHaveBeenCalledTimes(1);
+      expect(pipWrapV1.getAttribute('data-pip-fullscreen')).toBeNull();
+    } finally {
+      if (origFsDesc) {
+        Object.defineProperty(document, 'fullscreenElement', origFsDesc);
+      } else {
+        delete (document as { fullscreenElement?: Element | null })
+          .fullscreenElement;
+      }
+      document.exitFullscreen = origExitFs;
+    }
+
+    bodyEl.scrollTop = 100;
+    await act(async () => {
+      stageV1
+        .querySelector('[data-kxc-qp-pip="true"]')!
+        .dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: 85,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+    });
+    expect(bodyEl.scrollTop).toBe(185);
+    // Exact same <video> DOM node preserved (0ms uninterrupted stream, zero remount!)
+    expect(stageV1.querySelector('video')).toBe(videoElV1);
+    // Equal-height placeholder preserves 260px layout height
+    expect(stageV1.style.height).toBe('260px');
+    expect(
+      stageV1.querySelector('[data-kxc-qp-pip-placeholder="true"]')
+    ).not.toBeNull();
+    // Idle V2 and GIF never enter Sticky PiP even if scrolled past
+    expect(stageV2.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+    expect(stageGif.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    // 2. Scroll further down (y = 1150) so GIF is also scrolled past -> V1 stays the sole Sticky PiP; GIF never steals it
+    currentScrollY = 1150;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageGif.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+    expect(stageV1.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+
+    // 3. User plays Quoted Video (980002) -> automatically pauses V1, docks V1, and hands active focus to Quoted Video!
+    await act(async () => {
+      videoElQuote.dispatchEvent(new Event('play'));
+    });
+    await flushUi();
+    expect(v1PauseSpy).toHaveBeenCalled();
+    expect(stageV1.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+    // Quoted video is currently visible at y = 1150 (1300..1550 vs 1150..1650), so not sticky yet
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    // Scroll down into replies (y = 1520) -> Quoted video exits >72% above top (30/250 = 12% left) -> Quoted video enters Sticky PiP!
+    currentScrollY = 1520;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+
+    // 4. Clicking `×` (dismiss) closes Sticky PiP while keeping scroll position; scrolling further down stays dismissed until re-viewed
+    await clickEl(
+      stageQuote.querySelector('[data-kxc-qp-pip-action="dismiss"]')
+    );
+    await flushUi();
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    currentScrollY = 1600;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    currentScrollY = 1250; // Quoted video > 55% visible -> re-arms!
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    currentScrollY = 1530;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+
+    // 5. Clicking `↖` (scroll-back) scrolls back to video slot & docks; scrolling down past it again re-enters Sticky PiP, and right-clicking Mini PiP video closes Quick Peek!
+    await clickEl(
+      stageQuote.querySelector('[data-kxc-qp-pip-action="scroll-back"]')
+    );
+    await flushUi();
+    expect(quoteScrollSpy).toHaveBeenCalledTimes(1);
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    currentScrollY = 1250;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    currentScrollY = 1535;
+    await act(async () => {
+      bodyEl.dispatchEvent(new Event('scroll'));
+    });
+    await flushUi();
+    expect(stageQuote.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+
+    const pipRightClick = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      videoElQuote.dispatchEvent(pipRightClick);
+    });
+    await flushUi();
+    expect(pipRightClick.defaultPrevented).toBe(true);
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+  });
+
+  it('prevents feed video from unmuting when right-clicking video to open and right-clicking modal video/backdrop to return to feed (blocking trailing pointerup/mouseup/click bleed-through & guarding volume=0 mute state)', async () => {
+    const { snapshot } = await setupHarness();
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+
+    const author = makeAuthor('99101', 'feed_filmmaker', {
+      name: 'Feed Filmmaker',
+    });
+    const vidTweet = makeTweet('991001', author, 'Silent autoplay feed clip', {
+      hasMedia: true,
+      mediaItems: [
+        {
+          type: 'video',
+          url: 'https://pbs.twimg.com/ext_tw_video_thumb/991001/pu/img/f1.jpg',
+          videoUrl:
+            'https://video.twimg.com/ext_tw_video/991001/pu/vid/f1.mp4',
+        },
+      ],
+    });
+
+    const { article } = mountTweetCardDom(
+      '991001',
+      'feed_filmmaker',
+      vidTweet.text
+    );
+    const playerOverlay = document.createElement('div');
+    playerOverlay.setAttribute('data-testid', 'videoPlayer');
+    const feedVideo = document.createElement('video');
+    feedVideo.src = 'blob:https://x.com/feed-stream-991001';
+    feedVideo.muted = true;
+    feedVideo.volume = 1;
+    Object.defineProperty(feedVideo, 'readyState', {
+      configurable: true,
+      value: 4,
+    });
+    Object.defineProperty(feedVideo, 'videoWidth', {
+      configurable: true,
+      value: 1280,
+    });
+    Object.defineProperty(feedVideo, 'videoHeight', {
+      configurable: true,
+      value: 720,
+    });
+    Object.defineProperty(feedVideo, 'paused', {
+      configurable: true,
+      get: () => false,
+    });
+    (
+      feedVideo as HTMLVideoElement & { captureStream?: () => MediaStream }
+    ).captureStream = () =>
+      ({
+        getVideoTracks: () => [
+          {
+            readyState: 'live',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        ],
+      }) as unknown as MediaStream;
+    playerOverlay.appendChild(feedVideo);
+    article.appendChild(playerOverlay);
+
+    // Simulate X's timeline video player responder: ANY unshielded pointerup / mouseup / click / auxclick on the feed player toggles mute!
+    const feedUnmuteResponder = vi.fn(() => {
+      feedVideo.muted = false;
+      feedVideo.dispatchEvent(new Event('volumechange'));
+    });
+    playerOverlay.addEventListener('pointerup', feedUnmuteResponder);
+    playerOverlay.addEventListener('mouseup', feedUnmuteResponder);
+    playerOverlay.addEventListener('click', feedUnmuteResponder);
+    playerOverlay.addEventListener('auxclick', feedUnmuteResponder);
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        { '991001': { tweet: vidTweet } },
+        { feed_filmmaker: { author } }
+      );
+    });
+
+    const appView = await renderMounted(<ContentApp controller={controller} />);
+
+    // 1. Right-click directly on X's feed video (press + contextmenu) -> X's feed responder NEVER sees right-button press/release!
+    await act(async () => {
+      feedVideo.dispatchEvent(
+        new MouseEvent('mousedown', { button: 2, bubbles: true })
+      );
+      feedVideo.dispatchEvent(
+        new MouseEvent('mouseup', { button: 2, bubbles: true })
+      );
+      feedVideo.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+          clientX: 300,
+          clientY: 260,
+        })
+      );
+    });
+    await flushUi();
+    expect(feedUnmuteResponder).not.toHaveBeenCalled();
+    expect(feedVideo.muted).toBe(true);
+
+    // 2. Right-click on the video INSIDE Quick Peek (macOS fires contextmenu on press -> Quick Peek unmounts -> finger release lands on feedVideo underneath!)
+    const modalVideo = appView.container.querySelector<HTMLVideoElement>(
+      '[data-kxc-quick-peek="true"] video.kxc-qp-video'
+    )!;
+    expect(modalVideo).not.toBeNull();
+
+    await act(async () => {
+      modalVideo.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+
+    // Finger lifts 40ms later directly over X's feed video player -> ALL trailing release events are swallowed!
+    await act(async () => {
+      playerOverlay.dispatchEvent(
+        new MouseEvent('pointerup', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      playerOverlay.dispatchEvent(
+        new MouseEvent('mouseup', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      playerOverlay.dispatchEvent(
+        new MouseEvent('auxclick', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      playerOverlay.dispatchEvent(
+        new MouseEvent('click', {
+          button: 0,
+          detail: 1,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(feedUnmuteResponder).not.toHaveBeenCalled();
+    expect(feedVideo.muted).toBe(true);
+
+    // 3. Silent-via-zero-volume feed video (`muted: false, volume: 0`): unmuting inside Quick Peek and closing via right-click restores `muted: true` & `volume: 0`, and guards against async X state flips!
+    feedVideo.muted = false;
+    feedVideo.volume = 0;
+
+    await act(async () => {
+      feedVideo.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+          clientX: 300,
+          clientY: 260,
+        })
+      );
+    });
+    await flushUi();
+
+    const muteBtn = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-qp-bridge-action="mute"]'
+    )!;
+    await clickEl(muteBtn);
+    expect(feedVideo.muted).toBe(false);
+    expect(feedVideo.volume).toBe(1);
+
+    const backdrop = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-qp-backdrop="true"]'
+    )!;
+    await act(async () => {
+      backdrop.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+
+    expect(feedVideo.muted).toBe(true);
+    expect(feedVideo.volume).toBe(0);
+
+    // Even if X's async reconciler tries to flip `feedVideo.muted = false` right after close, the close mute guardian snaps it back!
+    await act(async () => {
+      feedVideo.muted = false;
+      feedVideo.dispatchEvent(new Event('volumechange'));
+    });
+    expect(feedVideo.muted).toBe(true);
+    expect(feedVideo.volume).toBe(0);
+
+    // 4. Once the user intentionally starts a fresh click (`pointerdown` -> `click`) on X's feed player, the shield disarms immediately and X's player works normally!
+    await act(async () => {
+      playerOverlay.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, bubbles: true })
+      );
+      playerOverlay.dispatchEvent(
+        new MouseEvent('click', { button: 0, bubbles: true })
+      );
+    });
+    expect(feedUnmuteResponder).toHaveBeenCalledTimes(1);
+    expect(feedVideo.muted).toBe(false);
   });
 });

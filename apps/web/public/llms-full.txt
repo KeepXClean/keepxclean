@@ -1,4 +1,4 @@
-# KeepXClean — Comprehensive Technical & Product Reference (`v0.7.0`)
+# KeepXClean — Comprehensive Technical & Product Reference (`v0.7.1`)
 
 > KeepXClean is an open-source (MIT), local-first Manifest V3 browser extension for X (`x.com` / `twitter.com`) that deterministically filters spam, reply bots, personal Blue-verified impression farmers, full-scene lookalike impersonators, external scam link cards, engagement bait, and promoted ads in under 1 ms per post — while adding a zero-overhead X-Ray HoverCard HUD and Private Cyber Notebook with zero account registration, zero cloud AI calls, and zero telemetry.
 

@@ -32,6 +32,90 @@ export interface QuickPeekLightboxState {
   downloadPrefix?: string;
 }
 
+let activePointerShieldCleanup: (() => void) | null = null;
+
+export function disarmPointerReleaseShield(): void {
+  activePointerShieldCleanup?.();
+}
+
+/**
+ * Absorbs trailing pointer/mouse/click/auxclick/touchend events after an overlay
+ * closes synchronously during `contextmenu`, `dblclick`, or `auxclick`, preventing
+ * finger-release events (on macOS trackpad / right-click / Ctrl+click) from bleeding
+ * through onto X's underlying feed video player (which would toggle mute or navigate).
+ */
+export function armPointerReleaseShield(
+  windowMs = 340,
+  graceLockMs = 70
+): void {
+  if (typeof window === 'undefined') return;
+  activePointerShieldCleanup?.();
+
+  const nowMs = () =>
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const armedAt = nowMs();
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = () => {
+    if (!active) return;
+    active = false;
+    if (activePointerShieldCleanup === cleanup) {
+      activePointerShieldCleanup = null;
+    }
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    window.removeEventListener('pointerdown', onPressStart, true);
+    window.removeEventListener('mousedown', onPressStart, true);
+    window.removeEventListener('touchstart', onPressStart, true);
+    window.removeEventListener('pointerup', onReleaseOrClick, true);
+    window.removeEventListener('mouseup', onReleaseOrClick, true);
+    window.removeEventListener('click', onReleaseOrClick, true);
+    window.removeEventListener('auxclick', onReleaseOrClick, true);
+    window.removeEventListener('touchend', onReleaseOrClick, true);
+  };
+
+  const onPressStart = (e: Event) => {
+    if (!active) return;
+    if (graceLockMs > 0 && e.isTrusted && nowMs() - armedAt < graceLockMs) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return;
+    }
+    cleanup();
+  };
+
+  const onReleaseOrClick = (e: Event) => {
+    if (!active) return;
+    // Allow synthetic programmatic `.click()` calls (`!isTrusted && detail === 0`) on unrelated UI
+    if (
+      !e.isTrusted &&
+      e.type === 'click' &&
+      (e as MouseEvent).button === 0 &&
+      (e as MouseEvent).detail === 0
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  };
+
+  activePointerShieldCleanup = cleanup;
+  window.addEventListener('pointerdown', onPressStart, true);
+  window.addEventListener('mousedown', onPressStart, true);
+  window.addEventListener('touchstart', onPressStart, true);
+  window.addEventListener('pointerup', onReleaseOrClick, true);
+  window.addEventListener('mouseup', onReleaseOrClick, true);
+  window.addEventListener('click', onReleaseOrClick, true);
+  window.addEventListener('auxclick', onReleaseOrClick, true);
+  window.addEventListener('touchend', onReleaseOrClick, true);
+  timer = setTimeout(cleanup, windowMs);
+}
+
 async function copyImageUrlToClipboard(urls: string[]): Promise<void> {
   if (
     typeof navigator === 'undefined' ||
@@ -320,6 +404,10 @@ export function QuickPeekMediaLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={qp.viewOrigImage}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         if (suppressBackdropClickRef.current) {
@@ -327,6 +415,7 @@ export function QuickPeekMediaLightbox({
           return;
         }
         if (e.target === e.currentTarget || e.target === stageRef.current) {
+          armPointerReleaseShield(220, 40);
           onClose();
         }
       }}
@@ -336,6 +425,7 @@ export function QuickPeekMediaLightbox({
           const t = e.target as HTMLElement | null;
           if (!t?.closest?.('button, a')) {
             e.preventDefault();
+            armPointerReleaseShield(280, 50);
             onClose();
           }
         }
@@ -343,13 +433,14 @@ export function QuickPeekMediaLightbox({
       onContextMenu={(e) => {
         e.stopPropagation();
         const t = e.target as HTMLElement | null;
-        if (t?.closest?.('img, a[href]')) return;
+        if (t?.closest?.('a[href]')) return;
         if (t?.closest?.('button')) {
           e.preventDefault();
           return;
         }
         if (!closeOnRightClick || e.shiftKey) return;
         e.preventDefault();
+        armPointerReleaseShield(340, 70);
         onClose();
       }}
     >
