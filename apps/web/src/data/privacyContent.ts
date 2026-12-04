@@ -75,9 +75,9 @@ export const PRIVACY_CONTENT: Record<'en' | 'zh-CN', PrivacyLocaleContent> = {
     ],
     sec3ReportNote:
       'Standard transient IP-based sliding-window rate-limiting is applied on the server solely to prevent automated abuse.',
-    sec3NativeTitle: 'Optional Native X Block Sync:',
+    sec3NativeTitle: 'User-Triggered Native X Operations:',
     sec3NativeDesc:
-      'Native X Sync (nativeXSyncMode: local-only, X Mute, or X Block) defaults to local-only on fresh installs. When you explicitly request account lookup, import your existing X blocked or muted accounts, or opt in to native X mute/block sync, the requested operations run directly between your open X tab and x.com using the existing X session, including its CSRF cookie and web-client authorization header. KeepXClean servers never receive or proxy these cookies or authorization values.',
+      'Native X Sync (nativeXSyncMode: local-only, X Mute, or X Block) defaults to local-only on fresh installs. When you explicitly request account lookup, import your existing X blocked or muted accounts, opt in to native X mute/block sync, or click Like/Bookmark/Repost/Follow inside Quick Peek, each single user-triggered operation runs directly between your open X tab and x.com using the existing X session, including its CSRF cookie and web-client authorization header. KeepXClean servers never receive or proxy these cookies or authorization values.',
     sec4Title: '4. Browser Permissions Justification',
     sec4Headers: ['Permission', 'Single-Purpose Reason'],
     sec4Rows: [
@@ -170,9 +170,9 @@ export const PRIVACY_CONTENT: Record<'en' | 'zh-CN', PrivacyLocaleContent> = {
     ],
     sec3ReportNote:
       '服务端仅使用请求 IP 进行短期滑动窗口限流，以防止恶意刷票；不请求设备定位。',
-    sec3NativeTitle: '可选的同步 X 原生拉黑：',
+    sec3NativeTitle: '用户主动触发的 X 原生操作：',
     sec3NativeDesc:
-      '原生 X 同步（nativeXSyncMode：仅本地 / 同步 X 静音 / 同步 X 拉黑）全新安装默认为仅本地。当您主动查询账号、导入 X 已拉黑或已静音名单，或显式开启原生 X 静音/拉黑同步时，对应请求在您的 X 标签页内使用现有 X 会话（包括 CSRF Cookie 与网页客户端授权请求头）直接发往 x.com。KeepXClean 服务器不会接收或中转这些 Cookie 或授权值。',
+      '原生 X 同步（nativeXSyncMode：仅本地 / 同步 X 静音 / 同步 X 拉黑）全新安装默认为仅本地。当您主动查询账号、导入 X 已拉黑或已静音名单、显式开启原生 X 静音/拉黑同步，或在 Quick Peek 内主动点击点赞、书签、转推、关注时，每次单点操作均在您当前打开的 X 标签页内使用现有 X 会话（包括 CSRF Cookie 与网页客户端授权请求头）直接发往 x.com。KeepXClean 服务器绝不接收或中转这些 Cookie 或授权值。',
     sec4Title: '4. 浏览器权限用途说明',
     sec4Headers: ['权限名称', '单一用途说明'],
     sec4Rows: [

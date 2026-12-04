@@ -16,7 +16,7 @@ export const fr: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Confidentialité',
     github: 'GitHub',
-    downloadCta: 'Obtenir v0.7.1',
+    downloadCta: 'Obtenir v0.8.0',
     addToChrome: 'Ajouter à Chrome',
     cwsBadge: 'En cours d’examen sur Chrome Web Store',
     cwsReviewBadge: 'En cours d’examen sur Chrome Web Store',
@@ -32,8 +32,8 @@ export const fr: TranslationDictionary = {
     headlineHighlight: 'dans vos réponses et timeline sur X',
     subheadline:
       'Cockpit local-first en < 1ms sur le GraphQL de X : Quick Peek par clic droit et vidéo flottante Split-Theatre 0ms, Post X-Ray et radar local 48h, radar d’usurpateurs dHash et carnet privé — sans nouvelle permission.',
-    ctaDownload: 'Télécharger la version (v0.7.1)',
-    ctaPrimary: 'Télécharger la version (v0.7.1)',
+    ctaDownload: 'Télécharger la version (v0.8.0)',
+    ctaPrimary: 'Télécharger la version (v0.8.0)',
     ctaStore: 'Ajouter à Chrome',
     ctaSecondary: 'Voir le code sur GitHub',
     ctaGitHub: 'Voir le code sur GitHub',
@@ -83,7 +83,7 @@ export const fr: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 est disponible ! Quick Peek par clic droit + vidéo flottante Split-Theatre 0ms, Post X-Ray et radar 48h, radar dHash d’usurpateurs et filtrage local <1ms avec toujours 2 permissions.',
+        'KeepXClean v0.8.0 est disponible ! Quick Peek par clic droit + vidéo flottante Split-Theatre 0ms, Post X-Ray et radar 48h, radar dHash d’usurpateurs et filtrage local <1ms avec toujours 2 permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const fr: TranslationDictionary = {
         desc: 'Mode signals_only par défaut sans survol intrusif, alertes d’usurpation/renommage intégrées au panneau et sous-classe ES6 XMLHttpRequest cohabitant parfaitement avec uBlock Origin Lite.',
       },
     },
+    v080Highlights: {
+      badge: 'Nouveau en v0.8 · Quick Peek 2.0',
+      title: 'Interactions natives, défilement J/K, articles X complets et export Markdown',
+      nativeActions: {
+        tag: 'Actions natives double canal',
+        title: 'Aimer, Signet X, Reposter, Suivre et Répondre sans quitter votre fil',
+        desc: 'Interagissez dans Quick Peek via proxy DOM du post d’origine (synchronisation immédiate, zéro risque) avec secours GraphQL/REST et ouverture sur place de la fenêtre de réponse native X.',
+      },
+      continuousStepping: {
+        tag: 'Lecture continue J / K',
+        title: 'Enchaînez les posts propres sans fermer Quick Peek',
+        desc: 'Utilisez J / K ou les flèches d’en-tête pour passer au post précédent/suivant en sautant automatiquement les éléments filtrés, sans aucun raccourci global une fois la fenêtre fermée.',
+      },
+      articleReader: {
+        tag: 'Lecteur d’articles X',
+        title: 'Articles longs X complets sur place avec mode large et Lightbox 4K',
+        desc: 'Charge et affiche de façon déclarative titres, listes, citations, blocs de code, liens sûrs et images cliquables en Lightbox 4K — sans jamais injecter de HTML brut.',
+      },
+      markdownExport: {
+        tag: 'Export Markdown en 1 clic',
+        title: 'Exportez posts, articles X, citations et fils d’auteur en Markdown propre',
+        desc: 'Copiez en Markdown structuré (liens déroulés, titres, code, citations et médias originaux) ou en texte brut, avec format par défaut synchronisable sans conflit.',
+      },
+    },
   },
   architecture: {
     badge: 'Architecture Local-First',
@@ -384,10 +408,10 @@ export const fr: TranslationDictionary = {
     sectionDesc:
       'Télécharger l’archive ZIP · Extraire le dossier · Activer le mode développeur Chrome et charger.',
     copyTooltip: 'Copier chrome://extensions',
-    readyStatus: 'KeepXClean v0.7.1 · Prêt à nettoyer',
+    readyStatus: 'KeepXClean v0.8.0 · Prêt à nettoyer',
     step1Title: 'Étape 1 : Télécharger l’archive (.zip)',
     step1Desc:
-      'Téléchargez la dernière archive keepxclean (v0.7.1) depuis les versions GitHub et extrayez-la dans un dossier.',
+      'Téléchargez la dernière archive keepxclean (v0.8.0) depuis les versions GitHub et extrayez-la dans un dossier.',
     step1Action: 'Télécharger le fichier ZIP',
     step2Title: 'Étape 2 : Activer le mode développeur',
     step2Desc:
@@ -456,7 +480,7 @@ export const fr: TranslationDictionary = {
     install: 'Guide d’installation',
     faq: 'FAQ',
     githubRepo: 'Dépôt GitHub',
-    releaseZip: 'Version v0.7.1 (.zip)',
+    releaseZip: 'Version v0.8.0 (.zip)',
     statsApi: 'API Statistiques',
     issues: 'Suivi des Problèmes',
     privacyPolicy: 'Politique de Confidentialité (Bilingue)',

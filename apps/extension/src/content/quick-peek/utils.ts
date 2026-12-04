@@ -1,0 +1,434 @@
+import type { ExtractedMediaItem } from '@keepxclean/shared';
+import { command } from '../../services/client';
+import type { QuickPeekPhotoCacheEntry } from '../dom-controller';
+
+export function isSafeHttpsAvatarUrl(raw: string | undefined): raw is string {
+  if (!raw || typeof raw !== 'string' || raw.length > 2048) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeHttpUrl(raw: string | undefined): raw is string {
+  if (!raw || typeof raw !== 'string' || raw.length > 2048) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function hasNonEmptyTextSelection(contextNode?: Node | null): boolean {
+  if (typeof window === 'undefined') return false;
+
+  const root = contextNode?.getRootNode?.();
+  if (
+    root &&
+    typeof ShadowRoot !== 'undefined' &&
+    root instanceof ShadowRoot
+  ) {
+    const srSel = (
+      root as ShadowRoot & { getSelection?: () => Selection | null }
+    ).getSelection?.();
+    if (srSel && !srSel.isCollapsed && srSel.toString().trim().length > 0) {
+      return true;
+    }
+  }
+
+  // In Chromium Shadow DOM, window.getSelection().isCollapsed is true (clamped to shadow host)
+  // even when window.getSelection().toString() contains the selected shadow text!
+  const winSel =
+    typeof window.getSelection === 'function' ? window.getSelection() : null;
+  if (!winSel) return false;
+  if (winSel.toString().trim().length > 0) {
+    return true;
+  }
+
+  if (
+    root &&
+    typeof ShadowRoot !== 'undefined' &&
+    root instanceof ShadowRoot &&
+    typeof (
+      winSel as Selection & {
+        getComposedRanges?: (opts: {
+          shadowRoots: ShadowRoot[];
+        }) => StaticRange[];
+      }
+    ).getComposedRanges === 'function'
+  ) {
+    try {
+      const ranges = (
+        winSel as Selection & {
+          getComposedRanges: (opts: {
+            shadowRoots: ShadowRoot[];
+          }) => StaticRange[];
+        }
+      ).getComposedRanges({ shadowRoots: [root] });
+      if (ranges.some((r) => !r.collapsed)) {
+        return true;
+      }
+    } catch {
+      // Ignore signature mismatch
+    }
+  }
+
+  return false;
+}
+
+export function toCrispAvatarUrl(raw: string): string {
+  if (raw.includes('pbs.twimg.com/profile_images/')) {
+    return raw.replace(/_normal(\.[a-zA-Z0-9]+(?:\?.*)?)$/, '_bigger$1');
+  }
+  return raw;
+}
+
+export function formatAgeShort(ageMinutes: number, locale: string): string {
+  const isCjk =
+    locale.startsWith('zh') || locale === 'ja' || locale === 'ko';
+  if (!Number.isFinite(ageMinutes) || ageMinutes < 1) {
+    return isCjk ? '1分钟' : '1m';
+  }
+  if (ageMinutes < 60) {
+    const m = Math.round(ageMinutes);
+    return isCjk ? `${m}分钟` : `${m}m`;
+  }
+  const hours = ageMinutes / 60;
+  if (hours < 24) {
+    const h = Math.round(hours * 10) / 10;
+    const hStr =
+      h >= 10 ? String(Math.round(h)) : String(h).replace(/\.0$/, '');
+    return isCjk ? `${hStr}小时` : `${hStr}h`;
+  }
+  const days = Math.round(hours / 24);
+  if (days < 365) {
+    return isCjk ? `${days}天` : `${days}d`;
+  }
+  const years = (days / 365).toFixed(1).replace(/\.0$/, '');
+  return isCjk ? `${years}年` : `${years}y`;
+}
+
+export function formatTimestampAge(
+  createdAtMs: number | undefined,
+  locale: string
+): string {
+  if (!createdAtMs || !Number.isFinite(createdAtMs)) return '';
+  const ageMin = Math.max(0.5, (Date.now() - createdAtMs) / 60_000);
+  return formatAgeShort(ageMin, locale);
+}
+
+export function lookupTcoInMap(
+  tcoUrl: string,
+  urlMap?: Record<string, string>
+): string | undefined {
+  if (!urlMap) return undefined;
+  if (Object.prototype.hasOwnProperty.call(urlMap, tcoUrl)) {
+    return urlMap[tcoUrl];
+  }
+  const httpsVariant = tcoUrl.replace(/^http:\/\//i, 'https://');
+  if (Object.prototype.hasOwnProperty.call(urlMap, httpsVariant)) {
+    return urlMap[httpsVariant];
+  }
+  const httpVariant = tcoUrl.replace(/^https:\/\//i, 'http://');
+  if (Object.prototype.hasOwnProperty.call(urlMap, httpVariant)) {
+    return urlMap[httpVariant];
+  }
+  return undefined;
+}
+
+export function splitBalancedTrailingPunctuation(rawUrl: string): {
+  cleanUrl: string;
+  trailing: string;
+} {
+  let clean = rawUrl;
+  let trailing = '';
+  const closingPairs: Record<string, string> = {
+    ')': '(',
+    ']': '[',
+    '}': '{',
+  };
+  while (clean.length > 0) {
+    const last = clean[clean.length - 1]!;
+    if (/[.,;:!?'"”’`~，。！？；：、（）【】《》「」『』]/.test(last)) {
+      trailing = last + trailing;
+      clean = clean.slice(0, -1);
+      continue;
+    }
+    const opener = closingPairs[last];
+    if (opener) {
+      let openCount = 0;
+      let closeCount = 0;
+      for (const ch of clean) {
+        if (ch === opener) openCount += 1;
+        else if (ch === last) closeCount += 1;
+      }
+      if (closeCount > openCount) {
+        trailing = last + trailing;
+        clean = clean.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { cleanUrl: clean, trailing };
+}
+
+export function stripTrailingTcoNoise(
+  rawText: string,
+  hasMediaOrQuoteOrArticle: boolean,
+  urlMap?: Record<string, string>,
+  hiddenTcoUrls?: string[]
+): string {
+  if (!rawText) return '';
+  let cleaned = rawText;
+
+  if (hiddenTcoUrls && hiddenTcoUrls.length > 0) {
+    const hiddenSet = new Set(
+      hiddenTcoUrls.map((u) => u.replace(/^http:\/\//i, 'https://'))
+    );
+    cleaned = cleaned.replace(
+      /\s*https?:\/\/t\.co\/[a-zA-Z0-9]+/gi,
+      (match) => {
+        const bare = match.trim().replace(/^http:\/\//i, 'https://');
+        return hiddenSet.has(bare) ? '' : match;
+      }
+    );
+  } else if (hasMediaOrQuoteOrArticle) {
+    // Strip only trailing t.co placeholders that are NOT mapped to real external links in urlMap
+    let prev: string;
+    do {
+      prev = cleaned;
+      cleaned = cleaned.replace(
+        /\s*(https?:\/\/t\.co\/[a-zA-Z0-9]+)\s*$/i,
+        (full, tco: string) => (lookupTcoInMap(tco, urlMap) ? full : '')
+      );
+    } while (cleaned !== prev);
+  }
+
+  return cleaned.trim() || rawText.trim();
+}
+
+export function buildCleanTweetUrl(
+  screenName: string | undefined,
+  tweetId: string
+): string {
+  const safeHandle =
+    screenName && /^[a-zA-Z0-9_]{1,15}$/.test(screenName)
+      ? screenName
+      : 'i';
+  return `https://x.com/${safeHandle}/status/${tweetId}`;
+}
+
+export function formatReadableUrlLabel(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    if (host.toLowerCase() === 't.co') return rawUrl;
+    const pathAndQuery =
+      (parsed.pathname === '/' ? '' : parsed.pathname) +
+      (parsed.search ? parsed.search : '');
+    const compact = `${host}${pathAndQuery}`;
+    return compact.length > 46 ? `${compact.slice(0, 44)}…` : compact;
+  } catch {
+    return rawUrl.length > 48 ? `${rawUrl.slice(0, 46)}…` : rawUrl;
+  }
+}
+
+export async function triggerMediaDownload(
+  url: string,
+  filename: string
+): Promise<void> {
+  try {
+    const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.rel = 'noopener noreferrer';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
+  } catch {
+    await command({ type: 'tabs.openBackground', url }).catch(() => {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  }
+}
+
+const activeVideoMuteGuards = new WeakMap<HTMLVideoElement, () => void>();
+
+export function disarmVideoMuteGuard(el: HTMLVideoElement | undefined): void {
+  if (!el) return;
+  const prev = activeVideoMuteGuards.get(el);
+  if (prev) {
+    activeVideoMuteGuards.delete(el);
+    prev();
+  }
+}
+
+export function guardVideoMuteAfterClose(
+  el: HTMLVideoElement,
+  restoreZeroVolume = false,
+  durationMs = 340
+): void {
+  if (typeof window === 'undefined' || !el.isConnected) return;
+  disarmVideoMuteGuard(el);
+  try {
+    el.muted = true;
+    if (restoreZeroVolume) {
+      el.volume = 0;
+    }
+  } catch {
+    return;
+  }
+
+  const nowMs = () =>
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const armedAt = nowMs();
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = () => {
+    if (!active) return;
+    active = false;
+    if (activeVideoMuteGuards.get(el) === cleanup) {
+      activeVideoMuteGuards.delete(el);
+    }
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    el.removeEventListener('volumechange', enforceMute, true);
+    window.removeEventListener('pointerdown', onFreshUserIntent, true);
+    window.removeEventListener('keydown', onFreshUserIntent, true);
+  };
+
+  const enforceMute = () => {
+    if (!active || !el.isConnected) return;
+    if (!el.muted) {
+      try {
+        el.muted = true;
+      } catch {
+        // Ignore read-only media error
+      }
+    }
+    if (restoreZeroVolume && el.volume !== 0) {
+      try {
+        el.volume = 0;
+      } catch {
+        // Ignore read-only media error
+      }
+    }
+  };
+
+  const onFreshUserIntent = (e: Event) => {
+    if (e.isTrusted && nowMs() - armedAt < 70) return;
+    cleanup();
+  };
+
+  activeVideoMuteGuards.set(el, cleanup);
+  el.addEventListener('volumechange', enforceMute, true);
+  window.addEventListener('pointerdown', onFreshUserIntent, true);
+  window.addEventListener('keydown', onFreshUserIntent, true);
+  timer = setTimeout(cleanup, durationMs);
+}
+
+export function canLiveCaptureVideo(
+  el: HTMLVideoElement | undefined
+): el is HTMLVideoElement & { captureStream: () => MediaStream } {
+  if (!el || !el.isConnected) return false;
+  const cap = (el as HTMLVideoElement & { captureStream?: unknown })
+    .captureStream;
+  if (typeof cap !== 'function') return false;
+  if (el.readyState < 2 || el.videoWidth <= 0) return false;
+  const rawSrc = el.currentSrc || el.src || '';
+  if (rawSrc && !rawSrc.startsWith('blob:') && !el.crossOrigin) {
+    try {
+      const parsed = new URL(
+        rawSrc,
+        typeof window !== 'undefined' ? window.location.href : 'https://x.com'
+      );
+      if (
+        typeof window !== 'undefined' &&
+        parsed.origin !== window.location.origin
+      ) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function formatMediaClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${secs}`;
+  }
+  return `${mins}:${secs}`;
+}
+
+export function mergeStableMediaItems(
+  initial: ExtractedMediaItem[] | undefined,
+  hydrated: ExtractedMediaItem[] | undefined
+): ExtractedMediaItem[] | undefined {
+  if (!hydrated || hydrated.length === 0) return initial;
+  if (!initial || initial.length === 0) return hydrated;
+  return hydrated.map((item, idx) => {
+    const prev = initial[idx];
+    if (prev && prev.videoUrl && item.videoUrl && prev.type === item.type) {
+      return {
+        ...item,
+        videoUrl: prev.videoUrl,
+      };
+    }
+    return item;
+  });
+}
+
+export function buildProgressiveHdPhotoUrl(
+  cachedEntry: QuickPeekPhotoCacheEntry | undefined,
+  fallbackUrl: string
+): string | null {
+  if (!cachedEntry?.cachedUrl) return null;
+  if (
+    cachedEntry.naturalWidth !== undefined &&
+    cachedEntry.naturalWidth >= 1200
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(cachedEntry.cachedUrl);
+    if (parsed.hostname.toLowerCase() === 'pbs.twimg.com') {
+      const curName = (parsed.searchParams.get('name') ?? '').toLowerCase();
+      if (
+        curName === 'large' ||
+        curName === 'orig' ||
+        curName === '4096x4096'
+      ) {
+        return null;
+      }
+      parsed.searchParams.set('name', 'large');
+      const upgraded = parsed.toString();
+      return upgraded !== cachedEntry.cachedUrl ? upgraded : null;
+    }
+  } catch {
+    // Fall back to GraphQL preview URL
+  }
+  return fallbackUrl && fallbackUrl !== cachedEntry.cachedUrl
+    ? fallbackUrl
+    : null;
+}

@@ -333,7 +333,7 @@ Object.defineProperty(window, 'chrome', {
     runtime: {
       id: 'kxc-ui-test',
       getURL: (path: string) => `/${path}`,
-      getManifest: () => ({ version: '0.7.1' }),
+      getManifest: () => ({ version: '0.8.0' }),
       async sendMessage(message: { action: Command }) {
         try {
           const data = await dispatch(message.action);

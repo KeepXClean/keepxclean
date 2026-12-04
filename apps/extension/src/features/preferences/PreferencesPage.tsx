@@ -13,6 +13,7 @@ import {
   type NativeXSyncMode,
   type PostXRayConfig,
   type QuickPeekConfig,
+  type QuickPeekCopyFormat,
   type QuickPeekReplyLoadMode,
   type UICleanConfig,
   type UILocaleSetting,
@@ -177,6 +178,7 @@ function normalizeQuickPeekForDiff(
   return {
     enabled: Boolean(merged.enabled),
     replyLoadMode: merged.replyLoadMode === 'on_demand' ? 'on_demand' : 'auto',
+    copyFormat: merged.copyFormat === 'plain' ? 'plain' : 'markdown',
     closeOnRightClick: merged.closeOnRightClick ?? true,
     closeOnSpace: Boolean(merged.closeOnSpace),
     closeOnMidOrDblClick: Boolean(merged.closeOnMidOrDblClick),
@@ -195,6 +197,8 @@ function formatQuickPeekDiffSummary(
     qp.replyLoadMode === 'auto'
       ? qpr.prefReplyModeAuto
       : qpr.prefReplyModeOnDemand;
+  const copyLabel =
+    qp.copyFormat === 'plain' ? qpr.prefCopyFormatPlain : 'Markdown';
   const activeCloseLabels = [
     qp.closeOnRightClick ? qpr.closeSchemeRightClick : '',
     qp.closeOnSpace ? qpr.closeSchemeSpace : '',
@@ -202,8 +206,8 @@ function formatQuickPeekDiffSummary(
     qp.closeOnMouseLeave ? qpr.closeSchemeMouseLeave : '',
   ].filter(Boolean);
   return activeCloseLabels.length
-    ? `${onLabel} · ${modeLabel} (${activeCloseLabels.join(' / ')})`
-    : `${onLabel} · ${modeLabel}`;
+    ? `${onLabel} · ${modeLabel} · ${copyLabel} (${activeCloseLabels.join(' / ')})`
+    : `${onLabel} · ${modeLabel} · ${copyLabel}`;
 }
 
 function normalizeUiCleanForDiff(ui?: UICleanConfig): UICleanConfig {
@@ -1134,6 +1138,22 @@ export function PreferencesPage() {
               perform({
                 type: 'config.patch',
                 patch: { quickPeek: { ...quickPeek, replyLoadMode } },
+              })
+            }
+          />
+        </Setting>
+        <Setting title={qpr.prefCopyFormatLabel}>
+          <Segmented<QuickPeekCopyFormat>
+            label={qpr.prefCopyFormatLabel}
+            value={quickPeek.copyFormat ?? 'markdown'}
+            options={[
+              { value: 'markdown', label: qpr.prefCopyFormatMarkdown },
+              { value: 'plain', label: qpr.prefCopyFormatPlain },
+            ]}
+            onChange={(copyFormat) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, copyFormat } },
               })
             }
           />

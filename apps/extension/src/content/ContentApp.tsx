@@ -24,6 +24,7 @@ import {
   type ImpersonatedTargetInfo,
   type InterceptionDecision,
   type MatchedTarget,
+  type NativeTweetActionKind,
   type QuickPeekThreadResult,
   type SupportedLocale,
   type TriggeredRuleId,
@@ -1614,6 +1615,9 @@ export function ContentApp({
   controller,
   onQueryAboutAccount,
   onQueryTweetDetail,
+  onNativeTweetAction,
+  onNativeFollowUser,
+  onTriggerNativeReply,
 }: {
   controller: DomController;
   onQueryAboutAccount?: (author: ExtractedAuthor) => Promise<AboutAccountRecord>;
@@ -1622,6 +1626,18 @@ export function ContentApp({
     loadMode: 'auto' | 'manual',
     screenName?: string
   ) => Promise<QuickPeekThreadResult>;
+  onNativeTweetAction?: (
+    tweetId: string,
+    action: NativeTweetActionKind
+  ) => Promise<
+    | { ok: true; channel: 'dom' | 'api' }
+    | { ok: false; code?: string; error: string }
+  >;
+  onNativeFollowUser?: (
+    targetUid: string,
+    follow: boolean
+  ) => Promise<{ ok: true } | { ok: false; code?: string; error: string }>;
+  onTriggerNativeReply?: (tweetId: string) => 'modal' | 'intent';
 }) {
   const state = useApp();
   const { m } = useI18n();
@@ -1653,6 +1669,99 @@ export function ContentApp({
     } | null>(null);
   const quickPeekReq = quickPeekNav.current;
   const quickPeekHistory = quickPeekNav.history;
+  const quickPeekRootTweetId =
+    quickPeekHistory[0]?.tweet.tweetId ?? quickPeekReq?.tweet.tweetId ?? '';
+  const quickPeekNeighbors = quickPeekRootTweetId
+    ? controller.getQuickPeekNeighborsInfo(quickPeekRootTweetId)
+    : { hasPrev: false, hasNext: false };
+
+  function handleStepQuickPeek(direction: 'prev' | 'next'): boolean {
+    if (!quickPeekRootTweetId) return false;
+    const stepped = controller.resolveAdjacentQuickPeekTarget(
+      quickPeekRootTweetId,
+      direction
+    );
+    if (!stepped || !stepped.target.postXRay) return false;
+    const t = stepped.target;
+    setQuickTagReq(null);
+    setQuickPeekNav((prevNav) => {
+      const prev = prevNav.current;
+      return {
+        history: [],
+        current: {
+          openSeq: (prev?.openSeq ?? 0) + 1,
+          cursorX: prev?.cursorX ?? 0,
+          cursorY: prev?.cursorY ?? 0,
+          tweet: t.tweet,
+          author: t.author,
+          decision: t.decision,
+          xray: t.xray,
+          postXRay: t.postXRay!,
+          isSelf: t.isSelf,
+          isCollapsedBar: t.isCollapsedBar,
+          ...(t.cachedAvatarUrl ? { cachedAvatarUrl: t.cachedAvatarUrl } : {}),
+          ...(t.photoCache ? { photoCache: t.photoCache } : {}),
+          ...(t.quotedPhotoCache ? { quotedPhotoCache: t.quotedPhotoCache } : {}),
+          ...(t.videoHandoff ? { videoHandoff: t.videoHandoff } : {}),
+          ...(t.videoHandoffs ? { videoHandoffs: t.videoHandoffs } : {}),
+          ...(t.quotedVideoHandoff
+            ? { quotedVideoHandoff: t.quotedVideoHandoff }
+            : {}),
+          ...(t.quotedVideoHandoffs
+            ? { quotedVideoHandoffs: t.quotedVideoHandoffs }
+            : {}),
+        },
+      };
+    });
+    return true;
+  }
+
+  async function handleQuickPeekTweetAction(
+    tweetId: string,
+    action: NativeTweetActionKind
+  ): Promise<
+    | { ok: true; channel: 'dom' | 'api' }
+    | { ok: false; code?: string; error: string }
+  > {
+    if (onNativeTweetAction) {
+      return onNativeTweetAction(tweetId, action);
+    }
+    const domHandled = await controller
+      .tryNativeDomTweetAction(tweetId, action)
+      .catch(() => false);
+    if (domHandled) {
+      return { ok: true, channel: 'dom' };
+    }
+    return { ok: false, code: 'UNAVAILABLE', error: 'Action unavailable' };
+  }
+
+  async function handleQuickPeekFollowUser(
+    targetUid: string,
+    follow: boolean
+  ): Promise<{ ok: true } | { ok: false; code?: string; error: string }> {
+    if (onNativeFollowUser) {
+      return onNativeFollowUser(targetUid, follow);
+    }
+    return { ok: false, code: 'UNAVAILABLE', error: 'Follow unavailable' };
+  }
+
+  function handleQuickPeekReply(tweetId: string): 'modal' | 'intent' {
+    if (onTriggerNativeReply) {
+      return onTriggerNativeReply(tweetId);
+    }
+    if (controller.tryTriggerNativeReplyModal(tweetId)) {
+      return 'modal';
+    }
+    const intentUrl = `https://x.com/intent/post?in_reply_to=${encodeURIComponent(tweetId)}`;
+    void mutate({
+      type: 'tabs.openBackground',
+      url: intentUrl,
+      active: true,
+    }).catch(() => {
+      window.open(intentUrl, '_blank', 'noopener,noreferrer');
+    });
+    return 'intent';
+  }
 
   useEffect(() => {
     const isRightClickGesture = (e: MouseEvent): boolean => {
@@ -1875,8 +1984,20 @@ export function ContentApp({
           <QuickPeekPopover
             request={quickPeekReq}
             canGoBack={quickPeekHistory.length > 0}
+            canStepPrev={quickPeekNeighbors.hasPrev}
+            canStepNext={quickPeekNeighbors.hasNext}
             hasSubPopover={Boolean(quickTagReq)}
             onDismissSubPopover={() => setQuickTagReq(null)}
+            onStepTimeline={handleStepQuickPeek}
+            onNativeTweetAction={handleQuickPeekTweetAction}
+            onNativeFollowUser={handleQuickPeekFollowUser}
+            onTriggerNativeReply={handleQuickPeekReply}
+            onSyncTweetInteraction={(tweetId, patch) => {
+              controller.applySessionTweetInteraction(tweetId, patch);
+            }}
+            onSyncAuthorFollow={(uid, following) => {
+              controller.applySessionAuthorFollow(uid, following);
+            }}
             onGoBack={() => {
               setQuickTagReq(null);
               setQuickPeekNav((prevNav) => {

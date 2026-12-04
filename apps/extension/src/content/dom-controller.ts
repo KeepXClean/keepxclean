@@ -25,6 +25,7 @@ import {
   type FocalTweetAuthor,
   type HandleHistoryRecord,
   type InterceptionDecision,
+  type NativeTweetActionKind,
   type PostXRayReport,
   type ProtectedAnchor,
   type TopSignalEntry,
@@ -1898,7 +1899,17 @@ export class DomController {
 
     const targetArticle = record?.article ?? articleEl;
     if (!targetArticle) return null;
-
+    return this.buildQuickPeekTargetFromArticle(
+      targetArticle,
+      record,
+      isCollapsedBar
+    );
+  }
+  private buildQuickPeekTargetFromArticle(
+    targetArticle: HTMLElement,
+    record?: ArticleRecord,
+    isCollapsedBar = false
+  ): QuickPeekTargetInfo | null {
     const statusLink =
       [
         ...targetArticle.querySelectorAll<HTMLAnchorElement>(
@@ -1956,7 +1967,83 @@ export class DomController {
 
     if (!tweet) {
       const textEl = targetArticle.querySelector('[data-testid="tweetText"]');
-      const domText = textEl?.textContent ?? '';
+      const domUrls: string[] = [];
+      const domUrlMap: Record<string, string> = {};
+      const extractDomTextAndUrls = (root: Element | null): string => {
+        if (!root) return '';
+        let buf = '';
+        const walk = (node: Node) => {
+          if (node.nodeType === Node.TEXT_NODE) {
+            buf += node.textContent ?? '';
+            return;
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const el = node as HTMLElement;
+          const tag = el.tagName.toLowerCase();
+          if (tag === 'img') {
+            const alt = el.getAttribute('alt');
+            if (alt) buf += alt;
+            return;
+          }
+          if (tag === 'br') {
+            buf += '\n';
+            return;
+          }
+          if (tag === 'a') {
+            const visibleText = (el.textContent ?? '').trim();
+            const rawHref = (el.getAttribute('href') ?? '').trim();
+            // Keep @mentions, #hashtags, $cashtags verbatim for RichTweetText
+            if (
+              visibleText.startsWith('@') ||
+              visibleText.startsWith('#') ||
+              visibleText.startsWith('$')
+            ) {
+              buf += el.textContent ?? '';
+              return;
+            }
+            if (/^https?:\/\//i.test(rawHref) && rawHref.length <= 2048) {
+              if (/^https?:\/\/t\.co\/[a-zA-Z0-9]+$/i.test(rawHref)) {
+                const candidate = visibleText.replace(/…$/, '').trim();
+                const isTruncated = visibleText.endsWith('…') || visibleText.endsWith('...');
+                if (
+                  !isTruncated &&
+                  /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(
+                    candidate
+                  )
+                ) {
+                  const full = /^https?:\/\//i.test(candidate)
+                    ? candidate
+                    : `https://${candidate}`;
+                  try {
+                    const parsed = new URL(full);
+                    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                      domUrlMap[rawHref] = parsed.toString();
+                      if (!domUrls.includes(parsed.toString())) {
+                        domUrls.push(parsed.toString());
+                      }
+                    }
+                  } catch {
+                    // Ignore malformed display URL
+                  }
+                }
+                buf += rawHref;
+                return;
+              }
+              if (!domUrls.includes(rawHref)) {
+                domUrls.push(rawHref);
+              }
+              buf += rawHref;
+              return;
+            }
+          }
+          for (const child of Array.from(el.childNodes)) {
+            walk(child);
+          }
+        };
+        walk(root);
+        return buf;
+      };
+      const domText = extractDomTextAndUrls(textEl);
       const timeEl = targetArticle.querySelector('time[datetime]');
       const parsedTime = timeEl?.getAttribute('datetime')
         ? Date.parse(timeEl.getAttribute('datetime')!)
@@ -2016,7 +2103,8 @@ export class DomController {
         ...(domPhotos.length > 0
           ? { hasMedia: true, mediaItems: domPhotos }
           : {}),
-        urls: [],
+        urls: domUrls,
+        ...(Object.keys(domUrlMap).length > 0 ? { urlMap: domUrlMap } : {}),
         hashtagCount: 0,
         cashtagCount: 0,
         isPromoted: false,
@@ -2059,6 +2147,48 @@ export class DomController {
           ],
         };
       }
+    }
+
+    const domLiked = Boolean(targetArticle.querySelector('[data-testid="unlike"]'));
+    const domUnliked = Boolean(targetArticle.querySelector('[data-testid="like"]'));
+    const domBookmarked = Boolean(
+      targetArticle.querySelector('[data-testid="removeBookmark"]')
+    );
+    const domUnbookmarked = Boolean(
+      targetArticle.querySelector('[data-testid="bookmark"]')
+    );
+    const domRetweeted = Boolean(
+      targetArticle.querySelector('[data-testid="unretweet"]')
+    );
+    const domUnretweeted = Boolean(
+      targetArticle.querySelector('[data-testid="retweet"]')
+    );
+    if (
+      domLiked ||
+      domUnliked ||
+      domBookmarked ||
+      domUnbookmarked ||
+      domRetweeted ||
+      domUnretweeted
+    ) {
+      tweet = {
+        ...tweet,
+        ...(domLiked
+          ? { viewerFavorited: true }
+          : domUnliked
+            ? { viewerFavorited: false }
+            : {}),
+        ...(domBookmarked
+          ? { viewerBookmarked: true }
+          : domUnbookmarked
+            ? { viewerBookmarked: false }
+            : {}),
+        ...(domRetweeted
+          ? { viewerRetweeted: true }
+          : domUnretweeted
+            ? { viewerRetweeted: false }
+            : {}),
+      };
     }
 
     const domAvatarEl = targetArticle.querySelector<HTMLImageElement>(
@@ -2105,7 +2235,7 @@ export class DomController {
 
     const decision =
       record?.collapse?.decision ??
-      (this.tweets.has(tweetId)
+      (this.config && this.tweets.has(tweetId)
         ? evaluateTweet(
             tweet,
             this.config,
@@ -2143,6 +2273,391 @@ export class DomController {
       ...(quotedVideoHandoff ? { quotedVideoHandoff } : {}),
       ...(quotedVideoHandoffs.length > 0 ? { quotedVideoHandoffs } : {}),
     };
+  }
+  private extractArticleTweetId(
+    article: HTMLElement,
+    record?: ArticleRecord
+  ): string | undefined {
+    if (record?.tweetId && /^\d{1,30}$/.test(record.tweetId)) {
+      return record.tweetId;
+    }
+    const statusLink =
+      [
+        ...article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
+      ].find((a) => Boolean(a.querySelector('time'))) ||
+      article.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
+    const match = statusLink
+      ?.getAttribute('href')
+      ?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
+    return match?.[2];
+  }
+  private isArticleVisiblyNavigable(
+    article: HTMLElement,
+    record?: ArticleRecord
+  ): boolean {
+    if (!article.isConnected) return false;
+    if (
+      article.getAttribute('data-kxc-hidden') === 'true' ||
+      article.closest('[data-kxc-hidden="true"]')
+    ) {
+      return false;
+    }
+    if (record?.collapse && !record.expanded) return false;
+    const tweetId = this.extractArticleTweetId(article, record);
+    if (!tweetId) return false;
+    if (record?.collapse) return false;
+    const cachedTweet = this.tweets.get(tweetId);
+    if (cachedTweet?.isPromoted) return false;
+    return true;
+  }
+  private listNavigableQuickPeekArticles(): Array<{
+    article: HTMLElement;
+    record?: ArticleRecord;
+    tweetId: string;
+    effectiveTweetId: string;
+  }> {
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
+    );
+    const seen = new Set<string>();
+    const list: Array<{
+      article: HTMLElement;
+      record?: ArticleRecord;
+      tweetId: string;
+      effectiveTweetId: string;
+    }> = [];
+    for (const el of nodes) {
+      if (!this.articles.has(el)) {
+        this.process(el);
+      }
+      const record = this.articles.get(el);
+      if (!this.isArticleVisiblyNavigable(el, record)) continue;
+      const tweetId = this.extractArticleTweetId(el, record);
+      if (!tweetId || seen.has(tweetId)) continue;
+      seen.add(tweetId);
+      const cached = this.tweets.get(tweetId);
+      const effectiveTweetId = cached?.retweetedTweetId || tweetId;
+      list.push({ article: el, record, tweetId, effectiveTweetId });
+    }
+    return list;
+  }
+  getQuickPeekNeighborsInfo(currentTweetId: string): {
+    hasPrev: boolean;
+    hasNext: boolean;
+  } {
+    if (!currentTweetId) return { hasPrev: false, hasNext: false };
+    const list = this.listNavigableQuickPeekArticles();
+    const idx = list.findIndex(
+      (item) =>
+        item.tweetId === currentTweetId ||
+        item.effectiveTweetId === currentTweetId
+    );
+    if (idx < 0) return { hasPrev: false, hasNext: false };
+    return {
+      hasPrev: idx > 0,
+      hasNext: idx < list.length - 1,
+    };
+  }
+  resolveAdjacentQuickPeekTarget(
+    currentTweetId: string,
+    direction: 'next' | 'prev'
+  ): {
+    target: QuickPeekTargetInfo;
+    hasPrev: boolean;
+    hasNext: boolean;
+  } | null {
+    if (!currentTweetId) return null;
+    const list = this.listNavigableQuickPeekArticles();
+    const idx = list.findIndex(
+      (item) =>
+        item.tweetId === currentTweetId ||
+        item.effectiveTweetId === currentTweetId
+    );
+    if (idx < 0) return null;
+    const nextIdx = direction === 'next' ? idx + 1 : idx - 1;
+    const entry = list[nextIdx];
+    if (!entry) return null;
+    try {
+      entry.article.scrollIntoView?.({
+        block: 'center',
+        behavior: 'instant',
+      });
+    } catch {
+      try {
+        entry.article.scrollIntoView?.({ block: 'center' });
+      } catch {
+        // Ignore jsdom / unsupported scrollIntoView options
+      }
+    }
+    const target = this.buildQuickPeekTargetFromArticle(
+      entry.article,
+      entry.record,
+      false
+    );
+    if (!target) return null;
+    return {
+      target,
+      hasPrev: nextIdx > 0,
+      hasNext: nextIdx < list.length - 1,
+    };
+  }
+  findConnectedArticleByTweetId(tweetId: string): HTMLElement | null {
+    if (!tweetId || !/^\d{1,30}$/.test(tweetId)) return null;
+    for (const [article, record] of this.articles.entries()) {
+      if (
+        !article.isConnected ||
+        article.getAttribute('data-kxc-hidden') === 'true'
+      ) {
+        continue;
+      }
+      const recTweet = record.tweetId
+        ? this.tweets.get(record.tweetId)
+        : undefined;
+      if (
+        record.tweetId === tweetId ||
+        recTweet?.retweetedTweetId === tweetId
+      ) {
+        return article;
+      }
+    }
+    for (const el of Array.from(
+      document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
+    )) {
+      if (
+        !el.isConnected ||
+        el.getAttribute('data-kxc-hidden') === 'true'
+      ) {
+        continue;
+      }
+      const extractedId = this.extractArticleTweetId(el);
+      if (extractedId === tweetId) {
+        return el;
+      }
+    }
+    return null;
+  }
+  async tryNativeDomTweetAction(
+    tweetId: string,
+    action: NativeTweetActionKind
+  ): Promise<boolean> {
+    const article = this.findConnectedArticleByTweetId(tweetId);
+    if (!article) return false;
+    const isBtnEnabled = (el: HTMLElement | null): el is HTMLElement =>
+      Boolean(
+        el &&
+          el.isConnected &&
+          el.getAttribute('aria-disabled') !== 'true' &&
+          !(el as HTMLButtonElement).disabled
+      );
+
+    if (action === 'favorite' || action === 'unfavorite') {
+      const targetSel =
+        action === 'favorite'
+          ? '[data-testid="like"]'
+          : '[data-testid="unlike"]';
+      const alreadySel =
+        action === 'favorite'
+          ? '[data-testid="unlike"]'
+          : '[data-testid="like"]';
+      const btn = article.querySelector<HTMLElement>(targetSel);
+      if (isBtnEnabled(btn)) {
+        btn.click();
+        return true;
+      }
+      return Boolean(article.querySelector(alreadySel));
+    }
+
+    if (action === 'bookmark' || action === 'unbookmark') {
+      const targetSel =
+        action === 'bookmark'
+          ? '[data-testid="bookmark"]'
+          : '[data-testid="removeBookmark"]';
+      const alreadySel =
+        action === 'bookmark'
+          ? '[data-testid="removeBookmark"]'
+          : '[data-testid="bookmark"]';
+      const btn = article.querySelector<HTMLElement>(targetSel);
+      if (isBtnEnabled(btn)) {
+        btn.click();
+        return true;
+      }
+      return Boolean(article.querySelector(alreadySel));
+    }
+
+    if (action === 'retweet' || action === 'unretweet') {
+      const targetSel =
+        action === 'retweet'
+          ? '[data-testid="retweet"]'
+          : '[data-testid="unretweet"]';
+      const alreadySel =
+        action === 'retweet'
+          ? '[data-testid="unretweet"]'
+          : '[data-testid="retweet"]';
+      const confirmSel =
+        action === 'retweet'
+          ? '[data-testid="retweetConfirm"]'
+          : '[data-testid="unretweetConfirm"]';
+      const btn = article.querySelector<HTMLElement>(targetSel);
+      if (!isBtnEnabled(btn)) {
+        return Boolean(article.querySelector(alreadySel));
+      }
+      btn.click();
+      const deadline = Date.now() + 360;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 24));
+        const confirmBtn = document.querySelector<HTMLElement>(confirmSel);
+        if (isBtnEnabled(confirmBtn)) {
+          confirmBtn.click();
+          return true;
+        }
+      }
+      // Clean up any open retweet dropdown menu before falling back to Channel 2
+      if (article.isConnected) {
+        try {
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+          );
+        } catch {
+          // Ignore synthetic key event errors
+        }
+      }
+      return false;
+    }
+
+    return false;
+  }
+  tryTriggerNativeReplyModal(tweetId: string): boolean {
+    const article = this.findConnectedArticleByTweetId(tweetId);
+    if (!article) return false;
+    const replyBtn = article.querySelector<HTMLElement>('[data-testid="reply"]');
+    if (
+      !replyBtn ||
+      !replyBtn.isConnected ||
+      replyBtn.getAttribute('aria-disabled') === 'true' ||
+      (replyBtn as HTMLButtonElement).disabled
+    ) {
+      return false;
+    }
+    replyBtn.click();
+    return true;
+  }
+  applySessionTweetInteraction(
+    tweetId: string,
+    patch: {
+      favorited?: boolean;
+      bookmarked?: boolean;
+      retweeted?: boolean;
+      favDelta?: number;
+      rtDelta?: number;
+      bmDelta?: number;
+    }
+  ): void {
+    const applyTo = (tw: ExtractedTweet): ExtractedTweet => {
+      const isRtMatch = tw.retweetedTweetId === tweetId;
+      return {
+        ...tw,
+        ...(patch.favorited !== undefined
+          ? { viewerFavorited: patch.favorited }
+          : {}),
+        ...(patch.bookmarked !== undefined
+          ? { viewerBookmarked: patch.bookmarked }
+          : {}),
+        ...(patch.retweeted !== undefined
+          ? { viewerRetweeted: patch.retweeted }
+          : {}),
+        ...(patch.favDelta
+          ? isRtMatch
+            ? {
+                retweetedFavoriteCount: Math.max(
+                  0,
+                  (tw.retweetedFavoriteCount ?? tw.favoriteCount ?? 0) +
+                    patch.favDelta
+                ),
+              }
+            : {
+                favoriteCount: Math.max(
+                  0,
+                  (tw.favoriteCount ?? 0) + patch.favDelta
+                ),
+              }
+          : {}),
+        ...(patch.rtDelta
+          ? isRtMatch
+            ? {
+                retweetedRetweetCount: Math.max(
+                  0,
+                  (tw.retweetedRetweetCount ?? tw.retweetCount ?? 0) +
+                    patch.rtDelta
+                ),
+              }
+            : {
+                retweetCount: Math.max(
+                  0,
+                  (tw.retweetCount ?? 0) + patch.rtDelta
+                ),
+              }
+          : {}),
+        ...(patch.bmDelta
+          ? isRtMatch
+            ? {
+                retweetedBookmarkCount: Math.max(
+                  0,
+                  (tw.retweetedBookmarkCount ?? tw.bookmarkCount ?? 0) +
+                    patch.bmDelta
+                ),
+              }
+            : {
+                bookmarkCount: Math.max(
+                  0,
+                  (tw.bookmarkCount ?? 0) + patch.bmDelta
+                ),
+              }
+          : {}),
+      };
+    };
+    const direct = this.tweets.get(tweetId);
+    if (direct) {
+      this.tweets.set(tweetId, applyTo(direct));
+    }
+    for (const [key, tw] of this.tweets.entries()) {
+      if (tw.retweetedTweetId === tweetId) {
+        this.tweets.set(key, applyTo(tw));
+      }
+    }
+  }
+  applySessionAuthorFollow(uid: string, following: boolean): void {
+    if (!uid) return;
+    for (const [handle, author] of this.authors.entries()) {
+      if (author.restId === uid) {
+        this.authors.set(handle, { ...author, following });
+      }
+    }
+    for (const [id, tw] of this.tweets.entries()) {
+      let changed = false;
+      let next = tw;
+      if (tw.author?.restId === uid && tw.author.following !== following) {
+        next = { ...next, author: { ...tw.author, following } };
+        changed = true;
+      }
+      if (
+        tw.retweetedAuthor?.restId === uid &&
+        tw.retweetedAuthor.following !== following
+      ) {
+        next = {
+          ...next,
+          retweetedAuthor: { ...tw.retweetedAuthor, following },
+        };
+        changed = true;
+      }
+      if (
+        tw.quotedAuthor?.restId === uid &&
+        tw.quotedAuthor.following !== following
+      ) {
+        next = { ...next, quotedAuthor: { ...tw.quotedAuthor, following } };
+        changed = true;
+      }
+      if (changed) this.tweets.set(id, next);
+    }
   }
   buildQuickPeekTargetFromTweet(rawTweet: ExtractedTweet): QuickPeekTargetInfo {
     const cached = rawTweet.tweetId

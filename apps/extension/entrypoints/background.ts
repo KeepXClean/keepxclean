@@ -332,7 +332,7 @@ export default defineBackground(() => {
         );
         const created = await chrome.tabs.create({
           url: parsedUrl.toString(),
-          active: false,
+          active: action.active === true,
           ...(sender.tab?.index !== undefined
             ? { index: sender.tab.index + 1 }
             : {}),

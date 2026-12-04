@@ -13,6 +13,7 @@ import type {
   InterceptionLogEntry,
   KeywordRuleItem,
   MatchedTarget,
+  NativeTweetActionKind,
   ObjectiveBlockReasonTag,
   PostXRayConfig,
   ProtectedAnchor,
@@ -309,7 +310,7 @@ export type Command =
   | { type: 'viewer.set'; viewer: ViewerProfile }
   | { type: 'tabs.list' }
   | { type: 'tabs.reloadX' }
-  | { type: 'tabs.openBackground'; url: string }
+  | { type: 'tabs.openBackground'; url: string; active?: boolean }
   | { type: 'options.open'; page?: string; query?: Record<string, string> }
   | {
       type: 'block.start';
@@ -331,6 +332,19 @@ export type Command =
 export type Result<T = unknown> =
   | { ok: true; data: T }
   | { ok: false; error: string; code?: string };
+export type NativeActionState =
+  | {
+      kind: 'tweet';
+      tweetId: string;
+      action: NativeTweetActionKind;
+      active: boolean;
+    }
+  | {
+      kind: 'follow';
+      targetUid: string;
+      following: boolean;
+    };
+
 export interface NativeResult {
   ok: boolean;
   error?: string;
@@ -341,6 +355,7 @@ export interface NativeResult {
   user?: ResolvedAccount;
   aboutAccount?: AboutAccountRecord;
   quickPeekThread?: QuickPeekThreadResult;
+  actionState?: NativeActionState;
 }
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function localDate(now = new Date()) {

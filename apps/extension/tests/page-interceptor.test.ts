@@ -493,4 +493,105 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
 
     scriptEl.remove();
   });
+
+  it('v0.8.0: resolves GraphQL mutation queryId from bundle for NATIVE_TWEET_ACTION (including 139 idempotent & 226 ACTION_BLOCKED) and handles NATIVE_FOLLOW_USER via REST 1.1', async () => {
+    document.cookie = 'twid=u%3D123456; ct0=test_csrf_token';
+
+    const scriptEl = document.createElement('script');
+    scriptEl.src = 'https://abs.twimg.com/responsive-web/client-web/api.test123.js';
+    document.head.appendChild(scriptEl);
+
+    const bundleJs = `const ops=[{queryId:"FavQid1234567890",operationName:"FavoriteTweet"},{queryId:"BmQid1234567890",operationName:"CreateBookmark"}];`;
+    const calls: Array<{ url: string; method?: string; body?: unknown }> = [];
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push({ url, method: init?.method, body: init?.body });
+      if (url.endsWith('/api.test123.js')) {
+        return new Response(bundleJs, { status: 200 });
+      }
+      if (url.includes('/graphql/FavQid1234567890/FavoriteTweet')) {
+        return new Response(
+          JSON.stringify({ errors: [{ code: 139, message: 'Already favorited' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/graphql/BmQid1234567890/CreateBookmark')) {
+        return new Response(
+          JSON.stringify({ errors: [{ code: 226, message: 'Automated request' }] }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/i/api/1.1/friendships/create.json')) {
+        return new Response(JSON.stringify({ id_str: '9001', following: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof window.fetch;
+
+    main();
+
+    const dispatchCmd = (detail: Record<string, unknown>) =>
+      new Promise<Record<string, any>>((resolve) => {
+        const handler = (ev: Event) => {
+          const d = (ev as CustomEvent).detail;
+          if (d?.requestId === detail.requestId) {
+            window.removeEventListener('KXC_MAIN_RESULT', handler);
+            resolve(d);
+          }
+        };
+        window.addEventListener('KXC_MAIN_RESULT', handler);
+        window.dispatchEvent(new CustomEvent('KXC_MAIN_COMMAND', { detail }));
+      });
+
+    // 1. FavoriteTweet resolves queryId from bundle and treats error 139 as idempotent success
+    const favRes = await dispatchCmd({
+      command: 'NATIVE_TWEET_ACTION',
+      requestId: 'req-fav-1',
+      tweetId: '777001',
+      tweetAction: 'favorite',
+    });
+    expect(favRes.ok).toBe(true);
+    expect(favRes.actionState).toEqual({
+      kind: 'tweet',
+      tweetId: '777001',
+      action: 'favorite',
+      active: true,
+    });
+
+    // 2. CreateBookmark hitting 403/226 maps cleanly to ACTION_BLOCKED
+    const bmRes = await dispatchCmd({
+      command: 'NATIVE_TWEET_ACTION',
+      requestId: 'req-bm-1',
+      tweetId: '777001',
+      tweetAction: 'bookmark',
+    });
+    expect(bmRes.ok).toBe(false);
+    expect(bmRes.code).toBe('ACTION_BLOCKED');
+
+    // 3. Follow user calls REST 1.1 friendships/create.json
+    const followRes = await dispatchCmd({
+      command: 'NATIVE_FOLLOW_USER',
+      requestId: 'req-follow-1',
+      targetUid: '9001',
+      follow: true,
+    });
+    expect(followRes.ok).toBe(true);
+    expect(followRes.actionState).toEqual({
+      kind: 'follow',
+      targetUid: '9001',
+      following: true,
+    });
+    expect(
+      calls.some(
+        (c) =>
+          c.url.includes('/i/api/1.1/friendships/create.json') &&
+          c.method === 'POST' &&
+          String(c.body).includes('user_id=9001')
+      )
+    ).toBe(true);
+
+    scriptEl.remove();
+  });
 });

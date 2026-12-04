@@ -16,7 +16,7 @@ export const zhCN: TranslationDictionary = {
     faq: '常见问答',
     privacy: '隐私政策',
     github: 'GitHub 源码',
-    downloadCta: '获取 v0.7.1',
+    downloadCta: '获取 v0.8.0',
     addToChrome: '添加至 Chrome',
     cwsBadge: 'Chrome 商店审核中',
     cwsReviewBadge: 'Chrome 商店审核中',
@@ -32,8 +32,8 @@ export const zhCN: TranslationDictionary = {
     headlineHighlight: 'X 时间线与评论区',
     subheadline:
       '直接解析 X 自身 GraphQL 响应，<1ms 本地执行：新增右键原地速览与 0ms 悬浮分屏视频、推文 X-Ray 与本机 48h 信号雷达、头像 dHash 高仿雷达及私人赛博记事本，功能翻倍依然仅需 2 项最小权限。',
-    ctaDownload: '下载 GitHub 发布版 (v0.7.1)',
-    ctaPrimary: '下载 GitHub 发布版 (v0.7.1)',
+    ctaDownload: '下载 GitHub 发布版 (v0.8.0)',
+    ctaPrimary: '下载 GitHub 发布版 (v0.8.0)',
     ctaStore: '添加至 Chrome',
     ctaSecondary: '查看 GitHub 源码',
     ctaGitHub: '查看 GitHub 源码',
@@ -83,7 +83,7 @@ export const zhCN: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 正式发布！右键原地速览 + 0ms 悬浮分屏影院视频、推文 X-Ray 与 48h 本机信号雷达、头像 dHash 高仿雷达与 <1ms 本地净空，始终仅需 2 项权限。',
+        'KeepXClean v0.8.0 正式发布！右键原地速览 + 0ms 悬浮分屏影院视频、推文 X-Ray 与 48h 本机信号雷达、头像 dHash 高仿雷达与 <1ms 本地净空，始终仅需 2 项权限。',
       time: '2小时前',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const zhCN: TranslationDictionary = {
         desc: '取消悬停自动弹窗并默认采用 signals_only 零打扰模式，浮层内联展示作者高仿/改名预警；重构 ES6 XMLHttpRequest 子类，与 uBlock Origin Lite 双向共存无冲突。',
       },
     },
+    v080Highlights: {
+      badge: 'v0.8 重磅升级 · Quick Peek 2.0 阅读互动工作台',
+      title: '窗内原生互动、J/K 连续刷推、X 长文完整阅读与一键 Markdown 导出',
+      nativeActions: {
+        tag: '双通道原生互动 · 0 风控优先',
+        title: '点赞、X 书签、转推、关注与原地回复，不跳页不丢进度',
+        desc: '优先代理原帖 DOM 原生按钮（红心/书签瞬时同步、零风控），钻取或虚拟回收帖自动走动态 Bridge 兜底；点击回复原地唤起 X 原生站内回复弹窗，不离开当前时间线。',
+      },
+      continuousStepping: {
+        tag: 'J / K 连续刷推',
+        title: '右键打开后单手连刷整条纯净信息流',
+        desc: '窗内按 J / K 或顶栏步进按钮即可直达上/下一条有效帖，自动跳过已拦截/折叠噪音并轻柔跟进背后时间线；关窗后绝不劫持时间线任何快捷键。',
+      },
+      articleReader: {
+        tag: 'X Articles 长文阅读器',
+        title: '原地渲染完整 X 长文，支持宽屏排版与插图 4K Lightbox',
+        desc: '自动补全并纯声明式渲染长文标题、列表、引用、代码块、安全链接与封面/内嵌插图（点击直进 4K 缩放画廊），一键切换长文宽屏视图，零 XSS 风险。',
+      },
+      markdownExport: {
+        tag: '一键导出 Markdown',
+        title: '单帖、X 长文、引用与自串一键复制为规范 Markdown',
+        desc: '自动反短链并保留标题层级、代码围栏、引用块、自串分段与原画媒体链接，同时支持纯文本切换与跨设备零冲突偏好同步。',
+      },
+    },
   },
   architecture: {
     badge: '本地优先架构',
@@ -384,10 +408,10 @@ export const zhCN: TranslationDictionary = {
     sectionDesc:
       '下载 Release 压缩包 · 本地解压 · 打开 Chrome 开发者模式加载已解压程序。',
     copyTooltip: '复制 chrome://extensions',
-    readyStatus: 'KeepXClean v0.7.1 · 就绪可用',
+    readyStatus: 'KeepXClean v0.8.0 · 就绪可用',
     step1Title: '第一步：下载发布包 (.zip)',
     step1Desc:
-      '从 GitHub Releases 下载最新的 keepxclean-v0.7.1.zip 并解压到本地固定文件夹。',
+      '从 GitHub Releases 下载最新的 keepxclean-v0.8.0.zip 并解压到本地固定文件夹。',
     step1Action: '下载发布包 (.zip)',
     step2Title: '第二步：开启扩展开发者模式',
     step2Desc:
@@ -456,7 +480,7 @@ export const zhCN: TranslationDictionary = {
     install: '安装指南',
     faq: '常见问答',
     githubRepo: 'GitHub 仓库',
-    releaseZip: '发布包 v0.7.1 (.zip)',
+    releaseZip: '发布包 v0.8.0 (.zip)',
     statsApi: '社区防线 API',
     issues: '问题反馈',
     privacyPolicy: '隐私政策（双语）',

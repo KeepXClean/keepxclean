@@ -5,6 +5,9 @@ import {
   extractMediaItems,
   extractQuickPeekThreadFromGraphql,
   extractTweetFromItemContent,
+  formatArticleAsMarkdown,
+  formatQuickPeekAsMarkdown,
+  formatQuickPeekAsPlainText,
   isSafeTwimgMediaUrl,
 } from '../src';
 
@@ -722,5 +725,409 @@ describe('Quick Peek Shared Parser — Media, NoteTweet/Article & Purified Threa
     expect(res.parentTweet?.tweetId).toBe(parentReplyId);
     expect(res.selfThread).toEqual([]);
     expect(res.cleanReplies.map((t) => t.tweetId)).toEqual([downstreamReplyId]);
+  });
+
+  it('extracts viewerFavorited / viewerBookmarked / viewerRetweeted across original and pure RT posts', () => {
+    const op = makeRawUser('4001', 'author_one');
+    const retweeter = makeRawUser('4002', 'rt_user');
+    const origEntry = makeRawTweetEntry('t-1', '90001', op, 'Original post', {
+      legacy: { favorited: true, bookmarked: false, retweeted: true },
+    });
+    const extractedOrig = extractTweetFromItemContent(
+      origEntry.content.itemContent,
+      'timeline'
+    );
+    expect(extractedOrig?.viewerFavorited).toBe(true);
+    expect(extractedOrig?.viewerBookmarked).toBe(false);
+    expect(extractedOrig?.viewerRetweeted).toBe(true);
+
+    // Pure RT should unwrap to original tweet's viewer state
+    const rtEntry = makeRawTweetEntry(
+      't-2',
+      '90002',
+      retweeter,
+      'RT @author_one: Original post',
+      {
+        legacy: {
+          favorited: false,
+          bookmarked: false,
+          retweeted: false,
+          retweeted_status_result: {
+            result: {
+              __typename: 'Tweet',
+              rest_id: '90001',
+              core: { user_results: { result: op } },
+              legacy: {
+                id_str: '90001',
+                full_text: 'Original post',
+                favorited: false,
+                bookmarked: true,
+                retweeted: true,
+                entities: { urls: [], hashtags: [], symbols: [] },
+              },
+            },
+          },
+        },
+      }
+    );
+    const extractedRt = extractTweetFromItemContent(
+      rtEntry.content.itemContent,
+      'timeline'
+    );
+    expect(extractedRt?.viewerFavorited).toBe(false);
+    expect(extractedRt?.viewerBookmarked).toBe(true);
+    expect(extractedRt?.viewerRetweeted).toBe(true);
+  });
+
+  it('parses X Article rich Draft.js content_state (overlapping styles, safe URL filtering, atomic MEDIA & MARKDOWN, and 300-block cap)', () => {
+    const author = makeRawUser('5001', 'essayist');
+    const entry = makeRawTweetEntry(
+      't-article',
+      '91001',
+      author,
+      'https://t.co/abc123',
+      {
+        root: {
+          article: {
+            article_results: {
+              result: {
+                rest_id: 'art_1',
+                title: 'Local-First Architecture Notes',
+                preview_text: 'Why sub-millisecond filtering matters.',
+                cover_media: {
+                  media_info: {
+                    original_img_url:
+                      'https://pbs.twimg.com/media/CoverImg1.jpg',
+                    alt_text: 'Architecture diagram',
+                  },
+                },
+                media_entities: [
+                  {
+                    media_id: 'm1',
+                    media_info: {
+                      original_img_url:
+                        'https://pbs.twimg.com/media/InlinePic1.png',
+                      original_img_width: 1600,
+                      original_img_height: 900,
+                    },
+                  },
+                ],
+                content_state: {
+                  entityMap: [
+                    {
+                      key: '0',
+                      value: {
+                        type: 'LINK',
+                        data: { url: 'https://keepxclean.com/docs' },
+                      },
+                    },
+                    {
+                      key: '1',
+                      value: {
+                        type: 'LINK',
+                        data: { url: 'javascript:alert(1)' },
+                      },
+                    },
+                    {
+                      key: '2',
+                      value: {
+                        type: 'MEDIA',
+                        data: {
+                          caption: 'Data flow pipeline',
+                          mediaItems: [{ mediaId: 'm1' }],
+                        },
+                      },
+                    },
+                    {
+                      key: '3',
+                      value: {
+                        type: 'MARKDOWN',
+                        data: {
+                          markdown: '```ts\nconst speed = "<1ms";\n```',
+                        },
+                      },
+                    },
+                    {
+                      key: '4',
+                      value: { type: 'DIVIDER', data: {} },
+                    },
+                  ],
+                  blocks: [
+                    { type: 'header-one', text: 'Overview' },
+                    {
+                      type: 'unstyled',
+                      text: 'Read bold link and bad link.',
+                      inlineStyleRanges: [
+                        { offset: 5, length: 9, style: 'Bold' },
+                        { offset: 10, length: 4, style: 'Italic' },
+                      ],
+                      entityRanges: [
+                        { offset: 10, length: 4, key: 0 },
+                        { offset: 19, length: 8, key: 1 },
+                      ],
+                    },
+                    { type: 'unordered-list-item', text: 'Zero extra login' },
+                    { type: 'ordered-list-item', text: 'Step one' },
+                    { type: 'ordered-list-item', text: 'Step two' },
+                    { type: 'blockquote', text: 'Privacy by default.' },
+                    {
+                      type: 'atomic',
+                      text: ' ',
+                      entityRanges: [{ offset: 0, length: 1, key: 2 }],
+                    },
+                    {
+                      type: 'atomic',
+                      text: ' ',
+                      entityRanges: [{ offset: 0, length: 1, key: 3 }],
+                    },
+                    {
+                      type: 'atomic',
+                      text: ' ',
+                      entityRanges: [{ offset: 0, length: 1, key: 4 }],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      }
+    );
+
+    const tweet = extractTweetFromItemContent(
+      entry.content.itemContent,
+      'timeline'
+    );
+    expect(tweet?.articleTitle).toBe('Local-First Architecture Notes');
+    expect(tweet?.article?.coverOrigUrl).toContain('name=orig');
+    expect(tweet?.article?.coverAlt).toBe('Architecture diagram');
+    expect(tweet?.article?.blocks).toHaveLength(9);
+
+    const richPara = tweet!.article!.blocks[1]!;
+    expect(richPara.kind).toBe('paragraph');
+    const boldLinkSpan = richPara.spans?.find((s) => s.text === 'link');
+    expect(boldLinkSpan).toEqual({
+      text: 'link',
+      bold: true,
+      italic: true,
+      href: 'https://keepxclean.com/docs',
+    });
+    // javascript: URL must be rejected cleanly
+    expect(
+      richPara.spans?.some((s) => s.href?.includes('javascript:'))
+    ).toBe(false);
+
+    const mediaBlock = tweet!.article!.blocks[6]!;
+    expect(mediaBlock.kind).toBe('media');
+    expect(mediaBlock.media?.origUrl).toContain('InlinePic1');
+    expect(mediaBlock.media?.alt).toBe('Data flow pipeline');
+
+    const codeBlock = tweet!.article!.blocks[7]!;
+    expect(codeBlock.kind).toBe('code');
+    expect(codeBlock.language).toBe('ts');
+    expect(codeBlock.text).toBe('const speed = "<1ms";');
+    expect(tweet!.article!.blocks[8]!.kind).toBe('divider');
+
+    const md = formatArticleAsMarkdown(tweet!.article!);
+    expect(md).toContain('# Local-First Architecture Notes');
+    expect(md).toContain('## Overview');
+    expect(md).toContain('[***link***](https://keepxclean.com/docs)');
+    expect(md).toContain('- Zero extra login');
+    expect(md).toContain('1. Step one\n2. Step two');
+    expect(md).toContain('> Privacy by default.');
+    expect(md).toContain('```ts\nconst speed = "<1ms";\n```');
+    expect(md).toContain('![Data flow pipeline](');
+
+    // Test 300-block truncation bound
+    const hugeBlocks = Array.from({ length: 340 }, (_, i) => ({
+      type: 'unstyled',
+      text: `Paragraph ${i + 1}`,
+    }));
+    const hugeEntry = makeRawTweetEntry('t-huge', '91002', author, '', {
+      root: {
+        article: {
+          article_results: {
+            result: {
+              title: 'Huge Article',
+              content_state: { blocks: hugeBlocks, entityMap: {} },
+            },
+          },
+        },
+      },
+    });
+    const hugeTweet = extractTweetFromItemContent(
+      hugeEntry.content.itemContent,
+      'timeline'
+    );
+    expect(hugeTweet?.article?.blocks).toHaveLength(300);
+    expect(hugeTweet?.article?.truncated).toBe(true);
+  });
+
+  it('formats Quick Peek threads, quotes, and unwrapped t.co links as Markdown and plain text', () => {
+    const author = makeRawUser('6001', 'dev_writer');
+    const mainEntry = makeRawTweetEntry(
+      't-main',
+      '92001',
+      author,
+      'Check out https://t.co/xyz123 for benchmarks https://t.co/media99',
+      {
+        legacy: {
+          entities: {
+            urls: [
+              {
+                url: 'https://t.co/xyz123',
+                expanded_url: 'https://keepxclean.com/benchmarks',
+              },
+            ],
+            hashtags: [],
+            symbols: [],
+          },
+        },
+      }
+    );
+    const mainTweet = extractTweetFromItemContent(
+      mainEntry.content.itemContent,
+      'timeline'
+    )!;
+    mainTweet.mediaItems = [
+      {
+        type: 'photo',
+        url: 'https://pbs.twimg.com/media/Demo1?format=jpg&name=large',
+        origUrl: 'https://pbs.twimg.com/media/Demo1?format=jpg&name=orig',
+        alt: 'Chart',
+      },
+    ];
+    mainTweet.quotedTweetId = '92000';
+    mainTweet.quotedText = 'Original hypothesis';
+    mainTweet.quotedAuthor = {
+      ...mainTweet.author,
+      restId: '6002',
+      screenName: 'quotee',
+    };
+
+    const followUp = {
+      ...mainTweet,
+      tweetId: '92002',
+      text: '2/ Here is the second point.',
+      mediaItems: undefined,
+      quotedText: undefined,
+      quotedTweetId: undefined,
+      quotedAuthor: undefined,
+    };
+
+    const md = formatQuickPeekAsMarkdown({
+      tweet: mainTweet,
+      author: mainTweet.author,
+      selfThread: [followUp],
+    });
+    expect(md).toContain('**dev_writer (@dev_writer)**');
+    expect(md).toContain('[Original Post](https://x.com/dev_writer/status/92001)');
+    expect(md).toContain('Check out https://keepxclean.com/benchmarks for benchmarks');
+    expect(md).not.toContain('https://t.co/media99');
+    expect(md).toContain('![Chart](https://pbs.twimg.com/media/Demo1?format=jpg&name=orig)');
+    expect(md).toContain('> **@quotee** ([source](https://x.com/quotee/status/92000))');
+    expect(md).toContain('> Original hypothesis');
+    expect(md).toContain('---\n\n2/ Here is the second point.');
+
+    const plain = formatQuickPeekAsPlainText({
+      tweet: mainTweet,
+      author: mainTweet.author,
+      selfThread: [followUp],
+    });
+    expect(plain).toContain('@dev_writer:');
+    expect(plain).toContain('https://keepxclean.com/benchmarks');
+    expect(plain).toContain('2/ Here is the second point.');
+    expect(plain).toContain('https://x.com/dev_writer/status/92001');
+  });
+
+  it('distinguishes hidden media/quote t.co placeholders from real links and aligns X Article Emoji code-point link offsets', () => {
+    const author = makeRawUser('6101', 'cjk_author');
+    const entry = makeRawTweetEntry(
+      't-tco',
+      '93001',
+      author,
+      '推荐项目https://t.co/realDoc01，必看 https://t.co/mediaPic9',
+      {
+        legacy: {
+          entities: {
+            urls: [
+              {
+                url: 'https://t.co/realDoc01',
+                expanded_url: 'https://keepxclean.com/guide',
+              },
+            ],
+            media: [
+              {
+                id_str: '1',
+                type: 'photo',
+                url: 'https://t.co/mediaPic9',
+                media_url_https: 'https://pbs.twimg.com/media/Pic9.jpg',
+              },
+            ],
+            hashtags: [],
+            symbols: [],
+          },
+        },
+        root: {
+          quoted_status_permalink: {
+            url: 'https://t.co/quoteRef8',
+          },
+          article: {
+            article_results: {
+              result: {
+                title: 'Emoji Offset Check',
+                content_state: {
+                  entityMap: {
+                    '0': {
+                      type: 'URL',
+                      data: { expanded_url: 'https://keepxclean.com/emoji' },
+                    },
+                  },
+                  blocks: [
+                    {
+                      type: 'unstyled',
+                      // '🚀' is 1 code point (2 UTF-16 code units). Code-point offset=2, len=4 -> 'docs'.
+                      // In UTF-16, index 1 lands on low surrogate of '🚀', triggering code-point alignment!
+                      text: '🚀 docs here',
+                      entityRanges: [{ offset: 1, length: 5, key: 0 }],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      }
+    );
+
+    const tweet = extractTweetFromItemContent(
+      entry.content.itemContent,
+      'timeline'
+    )!;
+    expect(tweet.urlMap?.['https://t.co/realDoc01']).toBe(
+      'https://keepxclean.com/guide'
+    );
+    expect(tweet.hiddenTcoUrls).toEqual([
+      'https://t.co/mediaPic9',
+      'https://t.co/quoteRef8',
+    ]);
+    // Must not hide real external t.co
+    expect(tweet.hiddenTcoUrls).not.toContain('https://t.co/realDoc01');
+
+    // Emoji code-point offset alignment: never splits surrogate pair and preserves URL type entity
+    const spans = tweet.article?.blocks[0]?.spans ?? [];
+    const linked = spans.find((s) => s.href === 'https://keepxclean.com/emoji');
+    expect(linked).toBeDefined();
+    expect(linked!.text).toBe(' docs');
+    expect(spans[0]!.text).toBe('🚀');
+
+    // Markdown export keeps trailing real link while stripping hidden media t.co
+    const plainTweet = { ...tweet, article: undefined, articleTitle: undefined };
+    const md = formatQuickPeekAsMarkdown({
+      tweet: plainTweet,
+      author: plainTweet.author,
+    });
+    expect(md).toContain('https://keepxclean.com/guide');
+    expect(md).not.toContain('https://t.co/mediaPic9');
   });
 });

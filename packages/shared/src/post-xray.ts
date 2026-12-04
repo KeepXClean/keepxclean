@@ -66,6 +66,7 @@ export function isDefaultQuickPeekConfig(
   return (
     qp.enabled === true &&
     qp.replyLoadMode === 'on_demand' &&
+    qp.copyFormat !== 'plain' &&
     qp.closeOnRightClick !== false &&
     !qp.closeOnSpace &&
     !qp.closeOnMidOrDblClick &&

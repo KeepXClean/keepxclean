@@ -16,7 +16,7 @@ export const ko: TranslationDictionary = {
     faq: '자주 묻는 질문',
     privacy: '개인정보 처리방침',
     github: 'GitHub 소스코드',
-    downloadCta: 'v0.7.1 다운로드',
+    downloadCta: 'v0.8.0 다운로드',
     addToChrome: 'Chrome에 추가',
     cwsBadge: 'Chrome 웹 스토어 심사 중',
     cwsReviewBadge: 'Chrome 웹 스토어 심사 중',
@@ -32,8 +32,8 @@ export const ko: TranslationDictionary = {
     headlineHighlight: 'X 타임라인과 답글창 되찾기',
     subheadline:
       'X GraphQL 응답을 브라우저 로컬에서 1ms 미만으로 처리합니다. 우클릭 Quick Peek 및 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 아바타 dHash 사칭 탐지, 개인 사이버 노트를 추가 권한 없이 제공합니다.',
-    ctaDownload: 'GitHub 릴리스 (v0.7.1) 다운로드',
-    ctaPrimary: 'GitHub 릴리스 (v0.7.1) 다운로드',
+    ctaDownload: 'GitHub 릴리스 (v0.8.0) 다운로드',
+    ctaPrimary: 'GitHub 릴리스 (v0.8.0) 다운로드',
     ctaStore: 'Chrome에 추가',
     ctaSecondary: 'GitHub에서 소스 보기',
     ctaGitHub: 'GitHub에서 소스 보기',
@@ -83,7 +83,7 @@ export const ko: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 출시! 우클릭 Quick Peek + 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 사칭 탐지 및 1ms 미만 로컬 정화를 최소 2개 권한 그대로 담았습니다.',
+        'KeepXClean v0.8.0 출시! 우클릭 Quick Peek + 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 사칭 탐지 및 1ms 미만 로컬 정화를 최소 2개 권한 그대로 담았습니다.',
       time: '2시간 전',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const ko: TranslationDictionary = {
         desc: '호버 자동 팝업을 제거하고 signals_only 기본값으로 전환했으며, 팝오버에 사칭·닉네임 변경 경고를 통합하고 ES6 XMLHttpRequest 서브클래스로 uBlock Origin Lite와 충돌 없이 동작합니다.',
       },
     },
+    v080Highlights: {
+      badge: 'v0.8 신규 · Quick Peek 2.0 워크벤치',
+      title: '창 내 네이티브 상호작용, J/K 연속 탐색, X 아티클 전체 읽기 및 Markdown 내보내기',
+      nativeActions: {
+        tag: '이중 경로 네이티브 액션',
+        title: '타임라인을 떠나지 않고 좋아요·북마크·재게시·팔로우·원본 답글 실행',
+        desc: '원본 카드 DOM 버튼 프록시를 우선 사용해 즉시 동기화하고 자동화 리스크를 차단하며(부재 시 GraphQL/REST 자동 폴백), 답글은 X 네이티브 답글 모달을 제자리에서 호출합니다.',
+      },
+      continuousStepping: {
+        tag: 'J / K 연속 읽기',
+        title: '창을 닫지 않고 깨끗한 게시물만 연달아 탐색',
+        desc: 'Quick Peek 안에서 J / K 또는 상단 화살표로 이전/다음 유효 게시물로 이동하며 필터링된 항목을 자동 건너뜁니다. 창이 닫혀 있을 때는 단축키를 전혀 가로채지 않습니다.',
+      },
+      articleReader: {
+        tag: 'X 아티클 리치 리더',
+        title: 'X 아티클 전체 본문을 와이드 모드와 4K Lightbox로 제자리 감상',
+        desc: '제목, 목록, 인용문, 코드 블록, 안전한 링크, 커버 및 인라인 이미지를 선언적으로 안전하게 렌더링하며(raw HTML 주입 없음) 와이드 뷰 토글과 4K 이미지 확대를 지원합니다.',
+      },
+      markdownExport: {
+        tag: '원클릭 Markdown 복사',
+        title: '게시물·X 아티클·인용·셀프 스레드를 깔끔한 Markdown으로 내보내기',
+        desc: '단축 URL 해제, 제목·코드 펜스·인용 블록·원본 미디어 URL을 포함한 Markdown 및 일반 텍스트 복사를 지원하며 기본 형식은 기기 간 충돌 없이 동기화됩니다.',
+      },
+    },
   },
   architecture: {
     badge: '로컬 우선 아키텍처',
@@ -385,10 +409,10 @@ export const ko: TranslationDictionary = {
     sectionDesc:
       '릴리스 ZIP 다운로드 · 압축 해제 · Chrome 개발자 모드에서 압축해제된 확장 프로그램 로드.',
     copyTooltip: 'chrome://extensions 복사',
-    readyStatus: 'KeepXClean v0.7.1 · 사용 준비 완료',
+    readyStatus: 'KeepXClean v0.8.0 · 사용 준비 완료',
     step1Title: '1단계: 배포 패키지 (.zip) 다운로드',
     step1Desc:
-      'GitHub Releases에서 최신 keepxclean-v0.7.1.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
+      'GitHub Releases에서 최신 keepxclean-v0.8.0.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
     step1Action: '릴리스 ZIP 다운로드',
     step2Title: '2단계: 개발자 모드 활성화',
     step2Desc:
@@ -457,7 +481,7 @@ export const ko: TranslationDictionary = {
     install: '설치 가이드',
     faq: '자주 묻는 질문',
     githubRepo: 'GitHub 저장소',
-    releaseZip: '릴리스 v0.7.1 (.zip)',
+    releaseZip: '릴리스 v0.8.0 (.zip)',
     statsApi: '커뮤니티 통계 API',
     issues: '이슈 트래커',
     privacyPolicy: '개인정보 처리방침 (이중언어)',

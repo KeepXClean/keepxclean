@@ -1637,7 +1637,7 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       expect(hrefs).toContain('https://x.com/hashtag/WebDev');
       expect(hrefs).toContain('https://x.com/search?q=%24TSLA');
 
-      // Clicking Header Author link opens author profile in background tab
+      // Clicking Header Author link opens author profile in foreground tab (Plan A)
       const authorLink = win!.querySelector(
         '[data-kxc-qp-action="author-profile"]'
       );
@@ -1646,6 +1646,7 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       expect(dispatched).toContainEqual({
         type: 'tabs.openBackground',
         url: 'https://x.com/alice_dev',
+        active: true,
       });
 
       // 2. Keyboard ArrowDown scrolls `.kxc-qp-body` instead of underlying X timeline
@@ -2142,6 +2143,7 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       expect(dispatched).toContainEqual({
         type: 'tabs.openBackground',
         url: 'http://legacy-archive.org/doc',
+        active: true,
       });
       expect(getState().saveError).toBeUndefined();
       expect(getState().lastSavedAt).toBe(savedBeforeRpc);
@@ -2842,5 +2844,592 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     });
     expect(feedUnmuteResponder).toHaveBeenCalledTimes(1);
     expect(feedVideo.muted).toBe(false);
+  });
+
+  it('v0.8.0: executes dual-channel native interactions (DOM proxy Like/Bookmark/Retweet/Reply R1 + API fallback + rollback on 226/403)', async () => {
+    const { snapshot } = await setupHarness({
+      quickPeek: { enabled: true, replyLoadMode: 'on_demand' },
+    });
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    const author = makeAuthor('91001', 'creator_v8', {
+      name: 'Creator V8',
+      following: false,
+    });
+    const tweet = makeTweet('980001', author, 'Testing native actions in Quick Peek 2.0', {
+      favoriteCount: 10,
+      bookmarkCount: 4,
+      retweetCount: 2,
+      replyCount: 3,
+      viewerFavorited: false,
+      viewerBookmarked: false,
+      viewerRetweeted: false,
+    });
+    controller.update(getState().data!.config, snapshot, {}, {});
+    controller.upsertTweet(tweet);
+    controller.start();
+
+    const { article } = mountTweetCardDom('980001', 'creator_v8', tweet.text);
+    const likeDomBtn = document.createElement('button');
+    likeDomBtn.setAttribute('data-testid', 'like');
+    const likeDomSpy = vi.fn(() => {
+      likeDomBtn.setAttribute('data-testid', 'unlike');
+    });
+    likeDomBtn.addEventListener('click', likeDomSpy);
+
+    const bmDomBtn = document.createElement('button');
+    bmDomBtn.setAttribute('data-testid', 'bookmark');
+    const bmDomSpy = vi.fn(() => {
+      bmDomBtn.setAttribute('data-testid', 'removeBookmark');
+    });
+    bmDomBtn.addEventListener('click', bmDomSpy);
+
+    const rtDomBtn = document.createElement('button');
+    rtDomBtn.setAttribute('data-testid', 'retweet');
+    const rtConfirmSpy = vi.fn();
+    rtDomBtn.addEventListener('click', () => {
+      const confirmBtn = document.createElement('button');
+      confirmBtn.setAttribute('data-testid', 'retweetConfirm');
+      confirmBtn.addEventListener('click', () => {
+        rtConfirmSpy();
+        rtDomBtn.setAttribute('data-testid', 'unretweet');
+        confirmBtn.remove();
+      });
+      document.body.appendChild(confirmBtn);
+    });
+
+    const replyDomBtn = document.createElement('button');
+    replyDomBtn.setAttribute('data-testid', 'reply');
+    const replyDomSpy = vi.fn();
+    replyDomBtn.addEventListener('click', replyDomSpy);
+
+    article.append(likeDomBtn, bmDomBtn, rtDomBtn, replyDomBtn);
+
+    const followApiSpy = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'ACTION_BLOCKED',
+        error: 'HTTP 403',
+      });
+    const fallbackApiSpy = vi.fn().mockResolvedValue({
+      ok: false,
+      code: 'ACTION_BLOCKED',
+      error: 'HTTP 403',
+    });
+
+    const appView = await renderMounted(
+      <ContentApp
+        controller={controller}
+        onNativeTweetAction={async (tid, act) => {
+          const handled = await controller.tryNativeDomTweetAction(tid, act);
+          if (handled) return { ok: true, channel: 'dom' };
+          return fallbackApiSpy(tid, act);
+        }}
+        onNativeFollowUser={followApiSpy}
+      />
+    );
+
+    // Open Quick Peek on article
+    await act(async () => {
+      article.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+
+    const win = appView.container.querySelector('[data-kxc-quick-peek="true"]')!;
+    expect(win.querySelector('[data-kxc-qp-native-bar="true"]')).not.toBeNull();
+
+    // 1. Like, Bookmark & Retweet via Channel 1 (DOM Proxy)
+    await clickEl(win.querySelector('[data-kxc-qp-native="like"]'));
+    await flushUi();
+    expect(likeDomSpy).toHaveBeenCalledTimes(1);
+    expect(
+      win.querySelector('[data-kxc-qp-native="like"]')?.getAttribute('data-active')
+    ).toBe('true');
+    expect(win.querySelector('[data-kxc-qp-native="like"]')?.textContent).toContain(
+      '11'
+    );
+
+    await clickEl(win.querySelector('[data-kxc-qp-native="bookmark"]'));
+    await flushUi();
+    expect(bmDomSpy).toHaveBeenCalledTimes(1);
+    expect(
+      win
+        .querySelector('[data-kxc-qp-native="bookmark"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+
+    await clickEl(win.querySelector('[data-kxc-qp-native="retweet"]'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    await flushUi();
+    expect(rtConfirmSpy).toHaveBeenCalledTimes(1);
+    expect(
+      win
+        .querySelector('[data-kxc-qp-native="retweet"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+
+    // 2. Follow via Channel 2 succeeds, then Unfollow blocked (403/226) rolls back cleanly!
+    const followBtn = win.querySelector('[data-kxc-qp-native="follow"]')!;
+    await clickEl(followBtn);
+    await flushUi();
+    expect(followApiSpy).toHaveBeenCalledWith('91001', true);
+    expect(followBtn.getAttribute('data-active')).toBe('true');
+
+    await clickEl(followBtn);
+    await flushUi();
+    expect(followApiSpy).toHaveBeenCalledWith('91001', false);
+    // Rolled back to active=true on ACTION_BLOCKED
+    expect(followBtn.getAttribute('data-active')).toBe('true');
+
+    // 3. Reply (R1) closes Quick Peek and clicks native [data-testid="reply"] in place!
+    await clickEl(win.querySelector('[data-kxc-qp-native="reply"]'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+    expect(replyDomSpy).toHaveBeenCalledTimes(1);
+
+    // 4. Re-opening Quick Peek preserves all synced session interaction states (no snap-back!)
+    await act(async () => {
+      article.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const reopened = appView.container.querySelector(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(
+      reopened
+        .querySelector('[data-kxc-qp-native="like"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+    expect(
+      reopened
+        .querySelector('[data-kxc-qp-native="bookmark"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+    expect(
+      reopened
+        .querySelector('[data-kxc-qp-native="retweet"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+    expect(
+      reopened
+        .querySelector('[data-kxc-qp-native="follow"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+
+    // 5. Channel 2 fallback when article is detached from DOM rolls back on ACTION_BLOCKED
+    article.remove();
+    await clickEl(reopened.querySelector('[data-kxc-qp-native="like"]'));
+    await flushUi();
+    expect(fallbackApiSpy).toHaveBeenCalledWith('980001', 'unfavorite');
+    expect(
+      reopened
+        .querySelector('[data-kxc-qp-native="like"]')
+        ?.getAttribute('data-active')
+    ).toBe('true');
+  });
+
+  it('v0.8.0: steps through navigable timeline posts via J/K & header buttons (skipping hidden/collapsed items, ignoring inputs & closed state)', async () => {
+    const a1 = makeAuthor('92001', 'user_one');
+    const a2 = makeAuthor('92002', 'user_blocked');
+    const a3 = makeAuthor('92003', 'user_three');
+    const a4 = makeAuthor('92004', 'user_four');
+
+    const { snapshot } = await setupHarness({
+      quickPeek: { enabled: true, replyLoadMode: 'on_demand' },
+      localBlocklistUids: {
+        '92002': {
+          uid: '92002',
+          screenName: 'user_blocked',
+          addedAt: Date.now(),
+        },
+      },
+    });
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+
+    const t1 = makeTweet('990001', a1, 'First clean post in feed');
+    const t2 = makeTweet('990002', a2, 'Filtered collapsed post');
+    const t3 = makeTweet('990003', a3, 'Third clean post in feed');
+    const t4 = makeTweet('990004', a4, 'Fourth clean post in feed');
+
+    controller.update(getState().data!.config, snapshot, {}, {});
+    for (const tw of [t1, t2, t3, t4]) controller.upsertTweet(tw);
+    controller.start();
+
+    const { article: art1 } = mountTweetCardDom('990001', 'user_one', t1.text);
+    mountTweetCardDom('990002', 'user_blocked', t2.text);
+    mountTweetCardDom('990003', 'user_three', t3.text);
+    mountTweetCardDom('990004', 'user_four', t4.text);
+
+    const appView = await renderMounted(<ContentApp controller={controller} />);
+
+    // Pressing J while Quick Peek is closed must NOT open Quick Peek (zero timeline shortcut intrusion!)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+
+    // Open Quick Peek on post #1
+    await act(async () => {
+      art1.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const win = appView.container.querySelector('[data-kxc-quick-peek="true"]')!;
+    expect(win.textContent).toContain('First clean post in feed');
+    expect(
+      (win.querySelector('[data-kxc-qp-action="step-prev"]') as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(
+      (win.querySelector('[data-kxc-qp-action="step-next"]') as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+
+    // Press J -> skips hidden #2 and jumps straight to #3!
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    });
+    await flushUi();
+    expect(win.textContent).toContain('Third clean post in feed');
+
+    // Ignore J when typing inside an input
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    });
+    await flushUi();
+    expect(win.textContent).toContain('Third clean post in feed');
+    input.remove();
+
+    // Click step-next button -> jumps to #4 and disables step-next
+    await clickEl(win.querySelector('[data-kxc-qp-action="step-next"]'));
+    await flushUi();
+    expect(win.textContent).toContain('Fourth clean post in feed');
+    expect(
+      (win.querySelector('[data-kxc-qp-action="step-next"]') as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+
+    // Press K -> goes back to #3
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+    });
+    await flushUi();
+    expect(win.textContent).toContain('Third clean post in feed');
+  });
+
+  it('v0.8.0: auto-hydrates & renders X Articles richly (wide toggle + inline image Lightbox) and copies Markdown / Plain Text with zero sync conflict', async () => {
+    const { snapshot } = await setupHarness({
+      quickPeek: { enabled: true, replyLoadMode: 'on_demand' },
+    });
+    const clipboardSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: clipboardSpy },
+      configurable: true,
+    });
+
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    const author = makeAuthor('93001', 'longform_dev', { name: 'Longform Dev' });
+    const summaryTweet = makeTweet(
+      '995001',
+      author,
+      'https://t.co/artlink',
+      {
+        articleTitle: 'Deep Dive into MV3 Shadow DOM',
+        articlePreview: 'Summary before full article loads.',
+        article: {
+          title: 'Deep Dive into MV3 Shadow DOM',
+          previewText: 'Summary before full article loads.',
+          blocks: [],
+        },
+      }
+    );
+
+    const hydratedArticleTweet: ExtractedTweet = {
+      ...summaryTweet,
+      article: {
+        title: 'Deep Dive into MV3 Shadow DOM',
+        coverImageUrl: 'https://pbs.twimg.com/media/ArtCover1?format=jpg&name=large',
+        coverOrigUrl: 'https://pbs.twimg.com/media/ArtCover1?format=jpg&name=orig',
+        coverAlt: 'Cover Banner',
+        blocks: [
+          { kind: 'h1', text: 'Why Isolation Matters' },
+          {
+            kind: 'paragraph',
+            spans: [
+              { text: 'KeepXClean runs ' },
+              { text: 'locally', bold: true },
+              { text: ' at ' },
+              { text: 'keepxclean.com', href: 'https://keepxclean.com' },
+            ],
+          },
+          { kind: 'code', language: 'ts', text: 'export const fast = true;' },
+          {
+            kind: 'media',
+            media: {
+              type: 'photo',
+              url: 'https://pbs.twimg.com/media/ArtPic1?format=png&name=large',
+              origUrl: 'https://pbs.twimg.com/media/ArtPic1?format=png&name=orig',
+              alt: 'Diagram 1',
+            },
+          },
+        ],
+      },
+    };
+
+    const queryDetailSpy = vi.fn().mockResolvedValue({
+      focalTweetId: '995001',
+      focalTweet: hydratedArticleTweet,
+      selfThread: [],
+      cleanReplies: [],
+      hiddenReplies: [],
+      totalHiddenCount: 0,
+      fetchedAt: Date.now(),
+    } satisfies QuickPeekThreadResult);
+
+    controller.update(getState().data!.config, snapshot, {}, {});
+    controller.upsertTweet(summaryTweet);
+    controller.start();
+    const { article: articleEl } = mountTweetCardDom(
+      '995001',
+      'longform_dev',
+      summaryTweet.text
+    );
+
+    const appView = await renderMounted(
+      <ContentApp controller={controller} onQueryTweetDetail={queryDetailSpy} />
+    );
+
+    await act(async () => {
+      articleEl.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    await flushUi();
+
+    expect(queryDetailSpy).toHaveBeenCalledWith('995001', 'manual', 'longform_dev');
+    const win = appView.container.querySelector('[data-kxc-quick-peek="true"]')!;
+    const reader = win.querySelector('[data-kxc-qp-article="true"]')!;
+    expect(reader).not.toBeNull();
+    expect(reader.getAttribute('data-rich-blocks')).toBe('4');
+    expect(reader.textContent).toContain('Why Isolation Matters');
+    expect(reader.textContent).toContain('export const fast = true;');
+
+    // Toggle Wide Article mode
+    await clickEl(win.querySelector('[data-kxc-qp-action="article-wide"]'));
+    await flushUi();
+    expect(win.getAttribute('data-article-wide')).toBe('true');
+
+    // Click inline article image -> opens 4K Lightbox!
+    await clickEl(reader.querySelector('[data-kxc-qp-article-img="true"]'));
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-qp-lightbox="true"]')
+    ).not.toBeNull();
+    // Esc closes Lightbox back to Quick Peek
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // Default toolbar copy button exports clean Markdown!
+    await clickEl(win.querySelector('[data-kxc-qp-action="copy-text"]'));
+    await flushUi();
+    expect(clipboardSpy).toHaveBeenCalledTimes(1);
+    const copiedMd = String(clipboardSpy.mock.calls[0][0]);
+    expect(copiedMd).toContain('# Deep Dive into MV3 Shadow DOM');
+    expect(copiedMd).toContain('## Why Isolation Matters');
+    expect(copiedMd).toContain('[keepxclean.com](https://keepxclean.com)');
+    expect(copiedMd).toContain('```ts\nexport const fast = true;\n```');
+    expect(copiedMd).toContain('![Diagram 1](https://pbs.twimg.com/media/ArtPic1?format=png&name=orig)');
+
+    // Cloud sync parity: default copyFormat ('markdown') adds zero diff; setting 'plain' syncs cleanly!
+    const baseCfg = createDefaultConfig('standard');
+    const baseSynced = extractSyncedPayload(baseCfg);
+    expect(baseSynced.quickPeek).toBeUndefined();
+    const plainCfg = applyConfigCommand(baseCfg, {
+      type: 'config.patch',
+      patch: { quickPeek: { enabled: true, replyLoadMode: 'on_demand', copyFormat: 'plain' } },
+    });
+    const plainSynced = extractSyncedPayload(plainCfg);
+    expect(plainSynced.quickPeek?.copyFormat).toBe('plain');
+    const applied = applySyncedPayloadToLocal(baseCfg, plainSynced);
+    expect(applied.quickPeek?.copyFormat).toBe('plain');
+  });
+
+  it('v0.8.0 link fixes: opens links in foreground on click (Cmd/Ctrl for background), parses CJK-adjacent & parenthesized URLs, preserves trailing real links, hides media t.co, recovers DOM fallback links, and hydrates unwound URLs', async () => {
+    const { dispatched, snapshot } = await setupHarness({
+      quickPeek: { enabled: true, replyLoadMode: 'on_demand' },
+    });
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    const author = makeAuthor('94001', 'cjk_tester', { name: 'CJK Tester' });
+    const tweet = makeTweet(
+      '996001',
+      author,
+      '推荐工具https://t.co/zhReal01，超好用！(参考 https://en.wikipedia.org/wiki/Rust_(programming_language)) 末尾外链 https://t.co/tailReal02 https://t.co/mediaOnly9',
+      {
+        urls: [
+          'https://keepxclean.com/zh-guide',
+          'https://github.com/KeepXClean/keepxclean',
+        ],
+        urlMap: {
+          'https://t.co/zhReal01': 'https://keepxclean.com/zh-guide',
+          'https://t.co/tailReal02': 'https://github.com/KeepXClean/keepxclean',
+        },
+        hiddenTcoUrls: ['https://t.co/mediaOnly9'],
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/LinkFixImg1.jpg',
+          },
+        ],
+      }
+    );
+    controller.update(getState().data!.config, snapshot, {}, {});
+    controller.upsertTweet(tweet);
+    controller.start();
+
+    const { article } = mountTweetCardDom('996001', 'cjk_tester', tweet.text);
+    const appView = await renderMounted(<ContentApp controller={controller} />);
+
+    await act(async () => {
+      article.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+
+    const win = appView.container.querySelector('[data-kxc-quick-peek="true"]')!;
+    const textEl = win.querySelector('[data-kxc-qp-text="true"]')!;
+    const entityLinks = Array.from(
+      textEl.querySelectorAll<HTMLAnchorElement>('a.kxc-qp-entity-link')
+    );
+    const hrefs = entityLinks.map((a) => a.getAttribute('href'));
+
+    // 1. CJK-adjacent t.co is unwound cleanly (no Chinese swallowed), balanced parens preserved, trailing real link preserved, media t.co hidden!
+    expect(hrefs).toEqual([
+      'https://keepxclean.com/zh-guide',
+      'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+      'https://github.com/KeepXClean/keepxclean',
+    ]);
+    expect(textEl.textContent).toContain('，超好用！');
+    expect(textEl.textContent).not.toContain('mediaOnly9');
+
+    // 2. Plan A: Regular left-click opens in foreground tab (active: true); Ctrl/Meta+click opens in background!
+    await clickEl(entityLinks[0]);
+    await flushUi();
+    expect(dispatched).toContainEqual({
+      type: 'tabs.openBackground',
+      url: 'https://keepxclean.com/zh-guide',
+      active: true,
+    });
+
+    await act(async () => {
+      entityLinks[2]!.dispatchEvent(
+        new MouseEvent('click', {
+          button: 0,
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    expect(dispatched).toContainEqual({
+      type: 'tabs.openBackground',
+      url: 'https://github.com/KeepXClean/keepxclean',
+    });
+
+    // Close first modal
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 3. Cold-start DOM fallback (not in controller.tweets) extracts real clickable <a href> links & hydrates liveUnwoundUrls!
+    const cell = document.createElement('div');
+    cell.setAttribute('data-testid', 'cellInnerDiv');
+    const domArt = document.createElement('article');
+    domArt.setAttribute('data-testid', 'tweet');
+    domArt.innerHTML = `
+      <div data-testid="User-Name"><span>@cold_start</span></div>
+      <a href="/cold_start/status/996002"><time datetime="2026-12-04T08:00:00Z">5m</time></a>
+      <div data-testid="tweetText">Check out <a href="https://t.co/coldLink1">keepxclean.com/docs</a> now</div>
+    `;
+    cell.appendChild(domArt);
+    document.body.appendChild(cell);
+
+    await act(async () => {
+      domArt.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+
+    const coldWin = appView.container.querySelector(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    const coldLink = coldWin.querySelector<HTMLAnchorElement>(
+      'a.kxc-qp-entity-link[href="https://keepxclean.com/docs"]'
+    );
+    expect(coldLink).not.toBeNull();
+    expect(
+      coldWin.querySelector(
+        'a.kxc-unwound-link[href="https://keepxclean.com/docs"]'
+      )
+    ).not.toBeNull();
   });
 });

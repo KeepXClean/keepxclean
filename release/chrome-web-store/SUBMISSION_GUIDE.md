@@ -1,4 +1,4 @@
-# KeepXClean — Chrome Web Store 提交与更新指南 (v0.7.1)
+# KeepXClean — Chrome Web Store 提交与更新指南 (v0.8.0)
 
 本文档整理了 Chrome Web Store Developer Dashboard 所需的全部产物路径、优化后的通俗商店标题/副标题/详情页文案、官方网址与开源说明、权限理由及隐私合规问卷答案，可直接复制粘贴使用。
 
@@ -8,7 +8,7 @@
 
 | 用途 | 规格要求 | 项目内文件路径 |
 | --- | --- | --- |
-| **扩展上传包 (ZIP)** | Manifest V3 `.zip` | `apps/extension/.output/keepxcleanextension-0.7.1-chrome.zip` |
+| **扩展上传包 (ZIP)** | Manifest V3 `.zip` | `apps/extension/.output/keepxcleanextension-0.8.0-chrome.zip` |
 | **商店图标 (Store Icon)** | `128×128` PNG | `apps/extension/public/icon/icon-128.png` |
 | **本地化截图（10 种语言 × 5 张）** | 每张 `1280×800`，RGB PNG | `release/chrome-web-store/assets/locales/<lang>/01-rules.png` 至 `05-preferences.png` |
 | **小型宣传图块** | `440×280`，RGB PNG | `release/chrome-web-store/assets/promo-small-440x280.png` |
@@ -220,4 +220,4 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter @keep
 ```
 
 生成的上传包位于：
-`apps/extension/.output/keepxcleanextension-0.7.1-chrome.zip`
+`apps/extension/.output/keepxcleanextension-0.8.0-chrome.zip`

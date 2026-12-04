@@ -44,6 +44,18 @@ export default defineContentScript({
     let capturedBearerToken = DEFAULT_X_BEARER;
     let capturedAboutAccountQueryId = '';
     let capturedTweetDetailQueryId = '';
+    const capturedOperationQueryIds = new Map<string, string>();
+    const operationBundleScanAt = new Map<string, number>();
+    const nativeWriteActionTimestamps: number[] = [];
+    const MAX_NATIVE_WRITE_ACTIONS_PER_MIN = 40;
+    const CAPTURED_MUTATION_OPS = new Set([
+      'FavoriteTweet',
+      'UnfavoriteTweet',
+      'CreateBookmark',
+      'DeleteBookmark',
+      'CreateRetweet',
+      'DeleteRetweet',
+    ]);
     let capturedIsRelayXWeb = false;
     let capturedTweetDetailFeatures: Record<string, boolean> | null = null;
     let capturedTweetDetailFieldToggles: Record<string, boolean> | null = null;
@@ -517,6 +529,16 @@ export default defineContentScript({
               }
             }
           }
+        }
+        const genericOpMatch = fullUrl.pathname.match(
+          /\/graphql\/([a-zA-Z0-9_-]{10,64})\/([A-Za-z0-9_]{3,64})\b/
+        );
+        if (
+          genericOpMatch?.[1] &&
+          genericOpMatch[2] &&
+          CAPTURED_MUTATION_OPS.has(genericOpMatch[2])
+        ) {
+          capturedOperationQueryIds.set(genericOpMatch[2], genericOpMatch[1]);
         }
         const tdMatch = fullUrl.pathname.match(
           /\/graphql\/([a-zA-Z0-9_-]{10,64})\/TweetDetail\b/i
@@ -1075,6 +1097,56 @@ export default defineContentScript({
       return [...urls];
     }
 
+    async function resolveGraphqlOperationQueryId(
+      opName: string,
+      signal: AbortSignal
+    ): Promise<string> {
+      const cached = capturedOperationQueryIds.get(opName);
+      if (cached) return cached;
+      const now = Date.now();
+      const lastScan = operationBundleScanAt.get(opName) ?? 0;
+      if (now - lastScan < 15_000) return '';
+      operationBundleScanAt.set(opName, now);
+      const escaped = opName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reA = new RegExp(
+        `queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*operationName\\s*:\\s*["'\`]${escaped}["'\`]`
+      );
+      const reB = new RegExp(
+        `operationName\\s*:\\s*["'\`]${escaped}["'\`][^}]{0,140}?queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]`
+      );
+      const reC = new RegExp(
+        `params\\s*:\\s*\\{id\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*metadata\\s*:\\s*\\{[^}]*\\}\\s*,\\s*name\\s*:\\s*["'\`]${escaped}["'\`]`
+      );
+      try {
+        const scriptSrcs = collectAllTwimgScriptUrls()
+          .sort((a, b) => {
+            const score = (u: string) =>
+              /api\.|endpoints|main\.|entry-client/i.test(u) ? 0 : 1;
+            return score(a) - score(b);
+          })
+          .slice(0, 14);
+        for (const src of scriptSrcs) {
+          const resp = await origFetch.call(window, src, {
+            method: 'GET',
+            credentials: 'omit',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const jsText = await resp.text();
+          if (!jsText.includes(opName)) continue;
+          const m =
+            jsText.match(reA) ?? jsText.match(reB) ?? jsText.match(reC);
+          if (m?.[1]) {
+            capturedOperationQueryIds.set(opName, m[1]);
+            return m[1];
+          }
+        }
+      } catch {
+        // Ignore bundle lookup errors
+      }
+      return '';
+    }
+
     async function resolveAboutAccountQueryId(
       signal: AbortSignal
     ): Promise<string> {
@@ -1623,6 +1695,9 @@ export default defineContentScript({
         accountAgeDays,
         focalTweetId,
         loadMode,
+        tweetId,
+        tweetAction,
+        follow,
       } = event.detail ?? {};
       if (
         typeof requestId !== 'string' ||
@@ -1631,6 +1706,8 @@ export default defineContentScript({
           'GET_VIEWER',
           'NATIVE_BLOCK_USER',
           'NATIVE_MUTE_USER',
+          'NATIVE_TWEET_ACTION',
+          'NATIVE_FOLLOW_USER',
           'FETCH_EXISTING_BLOCKS',
           'FETCH_EXISTING_MUTES',
           'RESOLVE_USER_HANDLE',
@@ -2035,6 +2112,289 @@ export default defineContentScript({
             { ...evalOpts, nowMs: Date.now() }
           );
           reply({ ok: true, viewerUid, quickPeekThread });
+          return;
+        }
+        if (command === 'NATIVE_TWEET_ACTION') {
+          const actionMap: Record<
+            string,
+            {
+              opName: string;
+              active: boolean;
+              buildVars: (id: string) => Record<string, unknown>;
+              idempotentCodes: number[];
+            }
+          > = {
+            favorite: {
+              opName: 'FavoriteTweet',
+              active: true,
+              buildVars: (id) => ({ tweet_id: id }),
+              idempotentCodes: [139],
+            },
+            unfavorite: {
+              opName: 'UnfavoriteTweet',
+              active: false,
+              buildVars: (id) => ({ tweet_id: id }),
+              idempotentCodes: [144],
+            },
+            bookmark: {
+              opName: 'CreateBookmark',
+              active: true,
+              buildVars: (id) => ({ tweet_id: id }),
+              idempotentCodes: [],
+            },
+            unbookmark: {
+              opName: 'DeleteBookmark',
+              active: false,
+              buildVars: (id) => ({ tweet_id: id }),
+              idempotentCodes: [],
+            },
+            retweet: {
+              opName: 'CreateRetweet',
+              active: true,
+              buildVars: (id) => ({ tweet_id: id, dark_request: false }),
+              idempotentCodes: [327],
+            },
+            unretweet: {
+              opName: 'DeleteRetweet',
+              active: false,
+              buildVars: (id) => ({ source_tweet_id: id, dark_request: false }),
+              idempotentCodes: [],
+            },
+          };
+          const spec =
+            typeof tweetAction === 'string' &&
+            Object.prototype.hasOwnProperty.call(actionMap, tweetAction)
+              ? actionMap[tweetAction]
+              : undefined;
+          if (
+            !spec ||
+            typeof tweetId !== 'string' ||
+            !/^\d{1,30}$/.test(tweetId)
+          ) {
+            reply({ ok: false, error: bm.requestFailed, code: 'INVALID_ID' });
+            return;
+          }
+          const now = Date.now();
+          pruneTimestamps(nativeWriteActionTimestamps, now);
+          if (
+            nativeWriteActionTimestamps.length >=
+            MAX_NATIVE_WRITE_ACTIONS_PER_MIN
+          ) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+          const qid = await resolveGraphqlOperationQueryId(
+            spec.opName,
+            controller.signal
+          );
+          if (!qid) {
+            reply({
+              ok: false,
+              error: bm.requestFailed,
+              code: 'UNAVAILABLE',
+            });
+            return;
+          }
+          nativeWriteActionTimestamps.push(now);
+          const resp = await origFetch.call(
+            window,
+            `${location.origin}/i/api/graphql/${encodeURIComponent(qid)}/${spec.opName}`,
+            {
+              method: 'POST',
+              headers: {
+                authorization: capturedBearerToken,
+                'x-csrf-token': csrf,
+                'x-twitter-active-user': 'yes',
+                'x-twitter-auth-type': 'OAuth2Session',
+                'content-type': 'application/json',
+              },
+              credentials: 'include',
+              body: JSON.stringify({
+                variables: spec.buildVars(tweetId),
+                queryId: qid,
+              }),
+              signal: controller.signal,
+            }
+          );
+          if (resp.status === 429) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+          let body: Record<string, unknown> | null = null;
+          try {
+            body = (await resp.json()) as Record<string, unknown>;
+          } catch {
+            body = null;
+          }
+          const errList = Array.isArray(body?.errors)
+            ? (body.errors as Array<{ code?: number; message?: string }>)
+            : [];
+          const hasIdempotentErr =
+            errList.length > 0 &&
+            errList.every(
+              (e) =>
+                typeof e?.code === 'number' &&
+                spec.idempotentCodes.includes(e.code)
+            );
+          if (hasIdempotentErr) {
+            reply({
+              ok: true,
+              viewerUid,
+              actionState: {
+                kind: 'tweet',
+                tweetId,
+                action: tweetAction,
+                active: spec.active,
+              },
+            });
+            return;
+          }
+          const isAutomationBlocked =
+            resp.status === 403 ||
+            errList.some(
+              (e) =>
+                e?.code === 226 ||
+                e?.code === 326 ||
+                /automated/i.test(String(e?.message ?? ''))
+            );
+          if (isAutomationBlocked) {
+            reply({
+              ok: false,
+              error: bm.httpStatus(resp.status || 403),
+              code: 'ACTION_BLOCKED',
+            });
+            return;
+          }
+          if (!resp.ok || errList.length > 0) {
+            const firstMsg = errList[0]?.message;
+            reply({
+              ok: false,
+              error:
+                typeof firstMsg === 'string' && firstMsg.trim()
+                  ? firstMsg.trim().slice(0, 140)
+                  : bm.httpStatus(resp.status || 500),
+              code: 'FAILED',
+            });
+            return;
+          }
+          if (getTwidUid() !== viewerUid) {
+            reply({
+              ok: false,
+              error: bm.accountSwitched,
+              code: 'UNCONFIRMED',
+            });
+            return;
+          }
+          reply({
+            ok: true,
+            viewerUid,
+            actionState: {
+              kind: 'tweet',
+              tweetId,
+              action: tweetAction,
+              active: spec.active,
+            },
+          });
+          return;
+        }
+        if (command === 'NATIVE_FOLLOW_USER') {
+          if (
+            typeof targetUid !== 'string' ||
+            !/^\d{1,25}$/.test(targetUid) ||
+            typeof follow !== 'boolean'
+          ) {
+            reply({ ok: false, error: bm.unconfirmedTarget, code: 'INVALID_ID' });
+            return;
+          }
+          const now = Date.now();
+          pruneTimestamps(nativeWriteActionTimestamps, now);
+          if (
+            nativeWriteActionTimestamps.length >=
+            MAX_NATIVE_WRITE_ACTIONS_PER_MIN
+          ) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+          nativeWriteActionTimestamps.push(now);
+          const followPath = follow
+            ? '/i/api/1.1/friendships/create.json'
+            : '/i/api/1.1/friendships/destroy.json';
+          const resp = await origFetch.call(
+            window,
+            `${location.origin}${followPath}`,
+            {
+              method: 'POST',
+              headers,
+              credentials: 'include',
+              body: `user_id=${encodeURIComponent(targetUid)}&include_profile_interstitial_type=1`,
+              signal: controller.signal,
+            }
+          );
+          if (resp.status === 429) {
+            reply({
+              ok: false,
+              error: 'RATE_LIMITED',
+              code: 'RATE_LIMITED',
+            });
+            return;
+          }
+          let data: Record<string, unknown> | null = null;
+          try {
+            data = (await resp.json()) as Record<string, unknown>;
+          } catch {
+            data = null;
+          }
+          const errList = Array.isArray(data?.errors)
+            ? (data.errors as Array<{ code?: number; message?: string }>)
+            : [];
+          if (
+            resp.status === 403 ||
+            errList.some(
+              (e) =>
+                e?.code === 226 ||
+                e?.code === 326 ||
+                /automated/i.test(String(e?.message ?? ''))
+            )
+          ) {
+            reply({
+              ok: false,
+              error: bm.httpStatus(resp.status || 403),
+              code: 'ACTION_BLOCKED',
+            });
+            return;
+          }
+          if (!resp.ok || errList.length > 0) {
+            throw new Error(bm.httpStatus(resp.status || 500));
+          }
+          if (getTwidUid() !== viewerUid) {
+            reply({
+              ok: false,
+              error: bm.accountSwitched,
+              code: 'UNCONFIRMED',
+            });
+            return;
+          }
+          reply({
+            ok: true,
+            viewerUid,
+            actionState: {
+              kind: 'follow',
+              targetUid,
+              following: follow,
+            },
+          });
           return;
         }
         const isBlock = command === 'NATIVE_BLOCK_USER';

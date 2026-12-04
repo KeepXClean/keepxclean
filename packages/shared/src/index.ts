@@ -6,4 +6,5 @@ export * from './xray';
 export * from './post-xray';
 export * from './engine';
 export * from './graphql-parser';
+export * from './quick-peek-markdown';
 export * from './packs';

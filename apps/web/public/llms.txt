@@ -13,7 +13,7 @@ KeepXClean evaluates tweet payloads already delivered to your browser via X's ow
 - [Bilingual Privacy Policy](https://keepxclean.com/privacy/): Complete English and Simplified Chinese privacy disclosures covering local storage, X session boundaries, and optional pseudonymous crowd reporting.
 - [Extended Technical Reference (`llms-full.txt`)](https://keepxclean.com/llms-full.txt): Deep-dive documentation of KeepXClean's rule engine, anti-false-positive exemptions, X Card parsing, Timed Mute, inline Exclude Words, and security model.
 
-## Key Capabilities (`v0.7.1`)
+## Key Capabilities (`v0.8.0`)
 
 - **Right-Click Quick Peek, `0.0ms` Sticky Floating Video & Split-Theatre (`v0.7.0` – `v0.7.1`)**: Right-click any post or folded bar on X to inspect full threads in place without losing timeline scroll position — featuring `0.0ms` live `captureStream()` video handoff, automatic left-viewport Sticky Floating Video Player when scrolling replies, 1-click full-height **Split-Theatre Expand** & Fullscreen, 4K `name=orig` Lightbox, purified replies, 1-click Copy Thread, right-click-to-close muscle memory on media, and zero post-close pointer bleed-through / feed video mute guardian.
 - **Click-to-Toggle Post X-Ray (`signals_only`) & 48h Local Top Signal Radar (`v0.6.0` – `v0.7.0`)**: Keeps ordinary posts at `0px` clutter while lighting up `🚀 Rising Hit`, `💎 High-Save`, and `🎯 High views · Low replies` posts; clicking opens `PostXRayPopover` with 2×2 velocity/reach/save metrics, affiliate `?ref=`/`?via=` disclosures, Author X-Ray alerts, and caches up to 100 gems strictly on-device (`kxc_top_signals_v1`, never uploaded or synced).

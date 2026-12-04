@@ -1047,6 +1047,7 @@ export function validateConfigWithErrors(
         [
           'enabled',
           'replyLoadMode',
+          'copyFormat',
           'closeOnRightClick',
           'closeOnSpace',
           'closeOnMidOrDblClick',
@@ -1066,6 +1067,16 @@ export function validateConfigWithErrors(
         e.invalidString('quickPeek.replyLoadMode')
       );
       mergedQp.replyLoadMode = rawQp.replyLoadMode as QuickPeekReplyLoadMode;
+    }
+    if (rawQp.copyFormat !== undefined) {
+      assert(
+        typeof rawQp.copyFormat === 'string' &&
+          ['markdown', 'plain'].includes(rawQp.copyFormat),
+        e.invalidString('quickPeek.copyFormat')
+      );
+      if (rawQp.copyFormat === 'plain') {
+        mergedQp.copyFormat = 'plain';
+      }
     }
     if (rawQp.closeOnRightClick !== undefined) {
       const val = boolWithErrors(

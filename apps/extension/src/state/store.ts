@@ -242,6 +242,7 @@ function isActionReflectedInState(
           const effCur: Record<string, unknown> = {
             enabled: curQp?.enabled ?? true,
             replyLoadMode: curQp?.replyLoadMode ?? 'on_demand',
+            copyFormat: curQp?.copyFormat ?? 'markdown',
             closeOnRightClick: curQp?.closeOnRightClick ?? true,
             closeOnSpace: curQp?.closeOnSpace ?? false,
             closeOnMidOrDblClick: curQp?.closeOnMidOrDblClick ?? false,

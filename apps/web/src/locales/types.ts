@@ -243,6 +243,15 @@ export interface BentoV070HighlightsTranslations {
   cleanStripAndUbol: BentoHighlightItem;
 }
 
+export interface BentoV080HighlightsTranslations {
+  badge: string;
+  title: string;
+  nativeActions: BentoHighlightItem;
+  continuousStepping: BentoHighlightItem;
+  articleReader: BentoHighlightItem;
+  markdownExport: BentoHighlightItem;
+}
+
 export interface BentoTranslations {
   badge: string;
   title: string;
@@ -259,6 +268,7 @@ export interface BentoTranslations {
   v050Highlights: BentoV050HighlightsTranslations;
   v060Highlights: BentoV060HighlightsTranslations;
   v070Highlights: BentoV070HighlightsTranslations;
+  v080Highlights: BentoV080HighlightsTranslations;
 }
 
 export interface ArchitectureTranslations {

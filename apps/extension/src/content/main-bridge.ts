@@ -20,6 +20,25 @@ const ALLOWED_NATIVE_RESULT_KEYS = new Set([
   'user',
   'aboutAccount',
   'quickPeekThread',
+  'actionState',
+]);
+
+const ALLOWED_ACTION_STATE_KEYS = new Set([
+  'kind',
+  'tweetId',
+  'action',
+  'active',
+  'targetUid',
+  'following',
+]);
+
+const VALID_NATIVE_TWEET_ACTIONS = new Set([
+  'favorite',
+  'unfavorite',
+  'bookmark',
+  'unbookmark',
+  'retweet',
+  'unretweet',
 ]);
 
 const ALLOWED_ABOUT_ACCOUNT_KEYS = new Set([
@@ -410,6 +429,40 @@ function isValidNativeResultPayload(
       return false;
     }
   }
+  if (cleanData.actionState !== undefined) {
+    if (
+      !cleanData.actionState ||
+      typeof cleanData.actionState !== 'object' ||
+      Array.isArray(cleanData.actionState)
+    ) {
+      return false;
+    }
+    const asObj = cleanData.actionState as Record<string, unknown>;
+    for (const k of Object.keys(asObj)) {
+      if (!ALLOWED_ACTION_STATE_KEYS.has(k)) return false;
+    }
+    if (asObj.kind === 'tweet') {
+      if (
+        typeof asObj.tweetId !== 'string' ||
+        !/^\d{1,30}$/.test(asObj.tweetId) ||
+        typeof asObj.action !== 'string' ||
+        !VALID_NATIVE_TWEET_ACTIONS.has(asObj.action) ||
+        typeof asObj.active !== 'boolean'
+      ) {
+        return false;
+      }
+    } else if (asObj.kind === 'follow') {
+      if (
+        typeof asObj.targetUid !== 'string' ||
+        !/^\d{1,25}$/.test(asObj.targetUid) ||
+        typeof asObj.following !== 'boolean'
+      ) {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -433,8 +486,8 @@ export function createMainBridge() {
       const detail = readSafeEventDetail(event);
       if (!detail.ok) return;
       const cloned = cloneSafeMainPayload(detail.value, 10, undefined, {
-        remaining: 120_000,
-        containers: 2_500,
+        remaining: 180_000,
+        containers: 4_500,
       });
       if (
         !cloned.ok ||

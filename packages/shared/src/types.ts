@@ -332,9 +332,20 @@ export interface UICleanConfig {
 
 export type QuickPeekReplyLoadMode = 'on_demand' | 'auto';
 
+export type QuickPeekCopyFormat = 'markdown' | 'plain';
+
+export type NativeTweetActionKind =
+  | 'favorite'
+  | 'unfavorite'
+  | 'bookmark'
+  | 'unbookmark'
+  | 'retweet'
+  | 'unretweet';
+
 export interface QuickPeekConfig {
   enabled: boolean;
   replyLoadMode: QuickPeekReplyLoadMode;
+  copyFormat?: QuickPeekCopyFormat;
   closeOnRightClick?: boolean;
   closeOnSpace?: boolean;
   closeOnMidOrDblClick?: boolean;
@@ -353,6 +364,46 @@ export interface ExtractedMediaItem {
   width?: number;
   height?: number;
   alt?: string;
+}
+
+export interface ExtractedArticleSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  strikethrough?: boolean;
+  href?: string;
+}
+
+export type ExtractedArticleBlockKind =
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'blockquote'
+  | 'ul'
+  | 'ol'
+  | 'code'
+  | 'divider'
+  | 'media';
+
+export interface ExtractedArticleBlock {
+  kind: ExtractedArticleBlockKind;
+  text?: string;
+  spans?: ExtractedArticleSpan[];
+  media?: ExtractedMediaItem;
+  language?: string;
+}
+
+export interface ExtractedArticle {
+  id?: string;
+  title: string;
+  previewText?: string;
+  coverImageUrl?: string;
+  coverOrigUrl?: string;
+  coverAlt?: string;
+  blocks: ExtractedArticleBlock[];
+  truncated?: boolean;
 }
 
 export interface FeedCleanerRuleConfig {
@@ -694,8 +745,12 @@ export interface ExtractedTweet {
   cardText?: string;
   articleTitle?: string;
   articlePreview?: string;
+  article?: ExtractedArticle;
   mediaAltText?: string;
   mediaItems?: ExtractedMediaItem[];
+  viewerFavorited?: boolean;
+  viewerBookmarked?: boolean;
+  viewerRetweeted?: boolean;
   retweetedTweetId?: string;
   retweetedText?: string;
   retweetedCardText?: string;
@@ -715,6 +770,7 @@ export interface ExtractedTweet {
   hasMedia?: boolean;
   urls: string[];
   urlMap?: Record<string, string>;
+  hiddenTcoUrls?: string[];
   retweetedUrls?: string[];
   quotedUrls?: string[];
   hashtagCount: number;

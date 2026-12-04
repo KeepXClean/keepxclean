@@ -41,6 +41,10 @@
 
 ## Highlights
 
+- **Quick Peek 2.0 — Native Interactions, `J`/`K` Stepping, Full X Articles & Markdown Export (`v0.8.0`)**:
+  - **Dual-channel native X actions** inside Quick Peek (**Reply**, **Repost**, **Like**, **X Bookmark**, and **Follow**): transparently proxies the underlying timeline card buttons first (instant timeline sync, zero automation risk) with dynamic GraphQL/REST bridge fallback and in-place native X Reply Modal triggering.
+  - **In-window `J` / `K` continuous timeline stepping**: glide to the previous/next clean timeline post without closing Quick Peek (automatically skipping filtered/collapsed spam while keeping timeline shortcuts untouched when closed).
+  - **Full X Articles rich reader & 1-click Markdown export**: auto-hydrates and declaratively renders X Articles (headings, lists, blockquotes, fenced code, safe links, cover & inline media into 4K Lightbox, plus Wide Reader mode), upgrades copy to clean **Markdown** (or Plain Text), and opens clicked links directly in an adjacent foreground tab (`Cmd/Ctrl + Click` for background) with CJK-safe URL parsing.
 - **Right-Click Quick Peek, `0.0ms` Sticky Floating Video & Split-Theatre (`v0.7.0` – `v0.7.1`)**:
   - Right-click any post or folded interception bar (`Shift + Right-Click` keeps native browser menus) to inspect full posts in place without losing timeline scroll position — featuring `0.0ms` live `captureStream()` video continuation, `0ms` cached DOM photo reuse with progressive `name=orig` 4K Lightbox, Cinema View, ancestor + author Self-Thread + purified replies, in-window quoted/reply drill-down, and 1-click Copy Thread.
   - Scrolling past an active playing video automatically floats the exact same `<video>` node (`0.0ms` uninterrupted audio/video, equal-height inline placeholder, wheel-scroll forwarding to comments) into the left viewport with an isolated bottom control dock (**Expand / Restore** full-height **Split-Theatre** view, **Fullscreen**, scroll-back, and dismiss).

@@ -16,7 +16,7 @@ export const ja: TranslationDictionary = {
     faq: 'よくある質問',
     privacy: 'プライバシーポリシー',
     github: 'GitHub ソース',
-    downloadCta: 'v0.7.1 を入手',
+    downloadCta: 'v0.8.0 を入手',
     addToChrome: 'Chrome に追加',
     cwsBadge: 'Chrome Web Store 審査中',
     cwsReviewBadge: 'Chrome Web Store 審査中',
@@ -32,8 +32,8 @@ export const ja: TranslationDictionary = {
     headlineHighlight: 'X のタイムラインとリプライ欄を取り戻す',
     subheadline:
       'X の GraphQL レスポンスをブラウザ内で 1ms 未満で処理。右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、アバター dHash なりすまし検知、プライベートメモを追加権限ゼロで搭載。',
-    ctaDownload: 'GitHub リリース版 (v0.7.1) をダウンロード',
-    ctaPrimary: 'GitHub リリース版 (v0.7.1) をダウンロード',
+    ctaDownload: 'GitHub リリース版 (v0.8.0) をダウンロード',
+    ctaPrimary: 'GitHub リリース版 (v0.8.0) をダウンロード',
     ctaStore: 'Chrome に追加',
     ctaSecondary: 'GitHub でソースを見る',
     ctaGitHub: 'GitHub でソースを見る',
@@ -83,7 +83,7 @@ export const ja: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.7.1 リリース！右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、なりすまし検知、1ms 未満のローカル浄化を最小2権限のまま搭載。',
+        'KeepXClean v0.8.0 リリース！右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、なりすまし検知、1ms 未満のローカル浄化を最小2権限のまま搭載。',
       time: '2時間前',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const ja: TranslationDictionary = {
         desc: 'ホバー自動展開を廃止し signals_only を既定化。ポップオーバー内に偽アカウント・改名警告を統合し、ES6 XMLHttpRequest サブクラス化で uBlock Origin Lite と安全に共存します。',
       },
     },
+    v080Highlights: {
+      badge: 'v0.8 新機能 · Quick Peek 2.0 ワークベンチ',
+      title: 'ウィンドウ内ネイティブ操作・J/K 連続閲覧・X 記事全文表示・Markdown コピー',
+      nativeActions: {
+        tag: 'デュアル経路ネイティブ操作',
+        title: 'タイムラインを離れず「いいね・ブックマーク・リポスト・フォロー・返信」',
+        desc: '元投稿の DOM ボタン代理実行を優先しリアルタイム同期とゼロリスクを両立（欠落時は GraphQL/REST に自動フォールバック）。返信は X ネイティブモーダルをその場で起動します。',
+      },
+      continuousStepping: {
+        tag: 'J / K 連続ステッピング',
+        title: 'Quick Peek を閉じずにクリーンな投稿を次々閲覧',
+        desc: 'ウィンドウ内の J / K キーやヘッダーボタンで前後の有効投稿へ移動。フィルタ済み投稿を自動スキップし、閉じている間はタイムラインのショートカットに一切干渉しません。',
+      },
+      articleReader: {
+        tag: 'X 記事リッチリーダー',
+        title: 'X 記事の全文をワイド表示＆4K Lightbox 付きでその場閲覧',
+        desc: '見出し・リスト・引用・コードブロック・安全なリンク・カバー＆挿入画像を宣言的に安全レンダリング（生 HTML 注入ゼロ）。画像クリックで 4K Lightbox へ直結します。',
+      },
+      markdownExport: {
+        tag: 'ワンクリック Markdown 出力',
+        title: '投稿・X 記事・引用・セルフスレッドを整形 Markdown でコピー',
+        desc: '短縮 URL 展開済みの見出し・コード・引用・原画メディア URL 付き Markdown とプレーンテキストを自在に切替可能。既定形式も競合なしで同期されます。',
+      },
+    },
   },
   architecture: {
     badge: 'ローカルファースト設計',
@@ -384,10 +408,10 @@ export const ja: TranslationDictionary = {
     sectionDesc:
       'リリース ZIP を入手 · 解凍 · Chrome 拡張機能管理画面でデベロッパーモード有効化。',
     copyTooltip: 'chrome://extensions をコピー',
-    readyStatus: 'KeepXClean v0.7.1 · 準備完了',
+    readyStatus: 'KeepXClean v0.8.0 · 準備完了',
     step1Title: 'ステップ 1: 配布パッケージ (.zip) をダウンロード',
     step1Desc:
-      'GitHub Releases から最新の keepxclean-v0.7.1.zip をダウンロードし、任意のフォルダに解凍します。',
+      'GitHub Releases から最新の keepxclean-v0.8.0.zip をダウンロードし、任意のフォルダに解凍します。',
     step1Action: 'リリース版 ZIP を入手',
     step2Title: 'ステップ 2: デベロッパーモードを有効化',
     step2Desc:
@@ -456,7 +480,7 @@ export const ja: TranslationDictionary = {
     install: 'インストールガイド',
     faq: 'よくある質問',
     githubRepo: 'GitHub リポジトリ',
-    releaseZip: '最新リリース v0.7.1 (.zip)',
+    releaseZip: '最新リリース v0.8.0 (.zip)',
     statsApi: 'コミュニティ統計 API',
     issues: '問題報告・Issue',
     privacyPolicy: 'プライバシーポリシー（日英）',

@@ -10,6 +10,10 @@ import {
 import type {
   CrowdBlockSnapshot,
   EvaluateTweetOptions,
+  ExtractedArticle,
+  ExtractedArticleBlock,
+  ExtractedArticleBlockKind,
+  ExtractedArticleSpan,
   ExtractedAuthor,
   ExtractedMediaItem,
   ExtractedMediaType,
@@ -778,6 +782,56 @@ function extractTcoUrlMap(...rawTweets: any[]): Record<string, string> | undefin
   return count > 0 ? out : undefined;
 }
 
+function extractHiddenTcoUrls(
+  urlMap: Record<string, string> | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ...rawTweets: any[]
+): string[] | undefined {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const pushTco = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (!/^https?:\/\/t\.co\/[a-zA-Z0-9]+$/i.test(trimmed)) return;
+    // Never hide a t.co that maps to a real external URL in urlMap
+    if (
+      urlMap &&
+      (Object.prototype.hasOwnProperty.call(urlMap, trimmed) ||
+        Object.prototype.hasOwnProperty.call(
+          urlMap,
+          trimmed.replace(/^http:\/\//i, 'https://')
+        ))
+    ) {
+      return;
+    }
+    const normalized = trimmed.replace(/^http:\/\//i, 'https://');
+    if (seen.has(normalized) || out.length >= 16) return;
+    seen.add(normalized);
+    out.push(normalized);
+  };
+
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const mediaLists = [
+      rt.legacy?.extended_entities?.media,
+      rt.legacy?.entities?.media,
+      rt.media_entities,
+      rt.media_entities2,
+      rt.details?.media_entities,
+      rt.details?.media_entities2,
+    ];
+    for (const list of mediaLists) {
+      if (!Array.isArray(list)) continue;
+      for (const m of list) {
+        pushTco(m?.url);
+      }
+    }
+    pushTco(rt.quoted_status_permalink?.url);
+    pushTco(rt.legacy?.quoted_status_permalink?.url);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractExpandedUrls(...rawTweets: any[]): string[] {
   const urls: string[] = [];
@@ -911,10 +965,503 @@ function buildTwimgPhotoUrls(rawUrl: string): {
   }
 }
 
+const MAX_ARTICLE_BLOCKS = 300;
+const MAX_ARTICLE_BLOCK_CHARS = 8000;
+const MAX_ARTICLE_SPANS_PER_BLOCK = 64;
+const MAX_ARTICLE_TOTAL_SPANS = 2000;
+
+function sanitizeSafeArticleHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // Reject malformed URLs
+  }
+  return undefined;
+}
+
+function mapDraftBlockType(rawType: unknown): ExtractedArticleBlockKind | null {
+  switch (String(rawType ?? '').toLowerCase()) {
+    case 'header-one':
+      return 'h1';
+    case 'header-two':
+      return 'h2';
+    case 'header-three':
+      return 'h3';
+    case 'blockquote':
+      return 'blockquote';
+    case 'unordered-list-item':
+      return 'ul';
+    case 'ordered-list-item':
+      return 'ol';
+    case 'code-block':
+      return 'code';
+    case 'atomic':
+      return 'media';
+    case 'unstyled':
+    case 'paragraph':
+    case '':
+      return 'paragraph';
+    default:
+      return 'paragraph';
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function normalizeDraftEntityMap(rawMap: any): Map<string, any> {
+  const out = new Map<string, unknown>();
+  if (!rawMap || typeof rawMap !== 'object') return out;
+  if (Array.isArray(rawMap)) {
+    for (const entry of rawMap) {
+      if (!entry || typeof entry !== 'object') continue;
+      const k = entry.key !== undefined ? String(entry.key) : '';
+      if (!k) continue;
+      out.set(k, entry.value ?? entry);
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(rawMap)) {
+    if (v && typeof v === 'object') {
+      out.set(String(k), v);
+    }
+  }
+  return out;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractArticleMediaById(articleRes: any): Map<string, ExtractedMediaItem> {
+  const map = new Map<string, ExtractedMediaItem>();
+  const rawEntities =
+    articleRes?.media_entities ?? articleRes?.mediaEntities ?? [];
+  const entries = Array.isArray(rawEntities)
+    ? rawEntities
+    : rawEntities && typeof rawEntities === 'object'
+      ? Object.values(rawEntities)
+      : [];
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec = raw as any;
+    const id = String(
+      rec.media_id ?? rec.mediaId ?? rec.id_str ?? rec.id ?? ''
+    ).trim();
+    if (!id) continue;
+    const info = rec.media_info ?? rec.mediaInfo ?? rec;
+    const rawUrl =
+      info?.original_img_url ??
+      info?.originalImgUrl ??
+      info?.url ??
+      rec.media_url_https ??
+      rec.media_url;
+    const safeUrl = sanitizeSafeArticleHttpUrl(rawUrl);
+    if (!safeUrl) continue;
+    const normalized = buildTwimgPhotoUrls(safeUrl);
+    const width = toNonNegativeFiniteCount(
+      info?.original_img_width ?? info?.width ?? 0
+    );
+    const height = toNonNegativeFiniteCount(
+      info?.original_img_height ?? info?.height ?? 0
+    );
+    const altRaw = info?.alt_text ?? rec.alt_text ?? rec.ext_alt_text;
+    const alt =
+      typeof altRaw === 'string' && altRaw.trim()
+        ? altRaw.trim().slice(0, 400)
+        : undefined;
+    map.set(id, {
+      type: 'photo',
+      url: normalized.previewUrl,
+      origUrl: normalized.origUrl,
+      ...(width > 0 ? { width } : {}),
+      ...(height > 0 ? { height } : {}),
+      ...(alt ? { alt } : {}),
+    });
+  }
+  return map;
+}
+
+function buildInlineSpans(
+  text: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  inlineStyleRanges: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entityRanges: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entityMap: Map<string, any>,
+  remainingSpanBudget: number
+): ExtractedArticleSpan[] | undefined {
+  const len = text.length;
+  if (len === 0 || remainingSpanBudget <= 0) return undefined;
+
+  const styles: Array<{ start: number; end: number; style: string }> = [];
+  const hasSurrogatePair = /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(text);
+  const cpToUtf16: number[] | null = hasSurrogatePair
+    ? (() => {
+        const arr: number[] = [];
+        for (let idx = 0; idx < len; ) {
+          arr.push(idx);
+          const code = text.codePointAt(idx) ?? 0;
+          idx += code > 0xffff ? 2 : 1;
+        }
+        arr.push(len);
+        return arr;
+      })()
+    : null;
+
+  // Detect whether raw Draft.js offsets use Unicode code points (some X server serializers)
+  // vs JS UTF-16 code units (standard browser Draft.js).
+  const isLowSurrogateAt = (idx: number) => {
+    if (idx <= 0 || idx >= len) return false;
+    const cu = text.charCodeAt(idx);
+    return cu >= 0xdc00 && cu <= 0xdfff;
+  };
+  let useCodePointOffsets = false;
+  if (cpToUtf16) {
+    const allRawRanges = [
+      ...(Array.isArray(inlineStyleRanges) ? inlineStyleRanges : []),
+      ...(Array.isArray(entityRanges) ? entityRanges : []),
+    ];
+    for (const r of allRawRanges) {
+      const off = Math.floor(Number(r?.offset));
+      const rLen = Math.floor(Number(r?.length));
+      if (!Number.isFinite(off) || !Number.isFinite(rLen) || rLen <= 0) continue;
+      if (isLowSurrogateAt(off) || isLowSurrogateAt(off + rLen)) {
+        useCodePointOffsets = true;
+        break;
+      }
+    }
+  }
+  const mapOffset = (rawPos: number): number => {
+    const pos = Math.max(0, Math.floor(rawPos));
+    if (useCodePointOffsets && cpToUtf16) {
+      return cpToUtf16[Math.min(pos, cpToUtf16.length - 1)] ?? len;
+    }
+    const clamped = Math.min(len, pos);
+    return isLowSurrogateAt(clamped) ? clamped + 1 : clamped;
+  };
+
+  if (Array.isArray(inlineStyleRanges)) {
+    for (const r of inlineStyleRanges) {
+      if (!r || typeof r !== 'object') continue;
+      const offset = Number(r.offset);
+      const length = Number(r.length);
+      const style = String(r.style ?? '').toLowerCase();
+      if (
+        !Number.isFinite(offset) ||
+        !Number.isFinite(length) ||
+        length <= 0
+      ) {
+        continue;
+      }
+      const start = mapOffset(offset);
+      const end = Math.max(start, mapOffset(offset + length));
+      if (end > start && style) {
+        styles.push({ start, end, style });
+      }
+    }
+  }
+
+  const links: Array<{ start: number; end: number; href: string }> = [];
+  if (Array.isArray(entityRanges)) {
+    for (const r of entityRanges) {
+      if (!r || typeof r !== 'object') continue;
+      const offset = Number(r.offset);
+      const length = Number(r.length);
+      const key = r.key !== undefined ? String(r.key) : '';
+      if (
+        !key ||
+        !Number.isFinite(offset) ||
+        !Number.isFinite(length) ||
+        length <= 0
+      ) {
+        continue;
+      }
+      const ent = entityMap.get(key);
+      if (!ent || typeof ent !== 'object') continue;
+      const entType = String(ent.type ?? '').toUpperCase();
+      if (entType !== 'LINK' && entType !== 'URL') continue;
+      const href = sanitizeSafeArticleHttpUrl(
+        ent.data?.url ??
+          ent.data?.href ??
+          ent.data?.expanded_url ??
+          ent.data?.url_entity?.expanded_url ??
+          ent.url
+      );
+      if (!href) continue;
+      const start = mapOffset(offset);
+      const end = Math.max(start, mapOffset(offset + length));
+      if (end > start) {
+        links.push({ start, end, href });
+      }
+    }
+  }
+
+  if (styles.length === 0 && links.length === 0) return undefined;
+
+  const boundaries = new Set<number>([0, len]);
+  for (const s of styles) {
+    boundaries.add(s.start);
+    boundaries.add(s.end);
+  }
+  for (const l of links) {
+    boundaries.add(l.start);
+    boundaries.add(l.end);
+  }
+  const sorted = [...boundaries].sort((a, b) => a - b);
+  const cap = Math.min(MAX_ARTICLE_SPANS_PER_BLOCK, remainingSpanBudget);
+  const spans: ExtractedArticleSpan[] = [];
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const start = sorted[i]!;
+    const end = sorted[i + 1]!;
+    if (end <= start) continue;
+    if (spans.length >= cap - 1 && i < sorted.length - 2) {
+      spans.push({ text: text.slice(start) });
+      break;
+    }
+    const segText = text.slice(start, end);
+    let bold = false;
+    let italic = false;
+    let code = false;
+    let strikethrough = false;
+    let href: string | undefined;
+
+    for (const s of styles) {
+      if (s.start <= start && s.end >= end) {
+        if (s.style === 'bold') bold = true;
+        else if (s.style === 'italic') italic = true;
+        else if (s.style === 'code') code = true;
+        else if (s.style === 'strikethrough') strikethrough = true;
+      }
+    }
+    for (const l of links) {
+      if (l.start <= start && l.end >= end) {
+        href = l.href;
+        break;
+      }
+    }
+    spans.push({
+      text: segText,
+      ...(bold ? { bold: true } : {}),
+      ...(italic ? { italic: true } : {}),
+      ...(code ? { code: true } : {}),
+      ...(strikethrough ? { strikethrough: true } : {}),
+      ...(href ? { href } : {}),
+    });
+  }
+
+  return spans.length > 0 ? spans : undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function extractRichArticle(articleRes: any): ExtractedArticle | undefined {
+  if (!articleRes || typeof articleRes !== 'object') return undefined;
+  const title =
+    typeof articleRes.title === 'string' && articleRes.title.trim()
+      ? articleRes.title.trim().slice(0, 300)
+      : '';
+  const rawPreview = articleRes.preview_text ?? articleRes.summary;
+  const previewText =
+    typeof rawPreview === 'string' && rawPreview.trim()
+      ? rawPreview.trim().slice(0, 800)
+      : undefined;
+  const id =
+    typeof articleRes.rest_id === 'string' || typeof articleRes.id === 'string'
+      ? String(articleRes.rest_id ?? articleRes.id).slice(0, 64)
+      : undefined;
+
+  const coverInfo =
+    articleRes.cover_media?.media_info ?? articleRes.cover_media ?? undefined;
+  const rawCoverUrl =
+    coverInfo?.original_img_url ??
+    coverInfo?.originalImgUrl ??
+    coverInfo?.url ??
+    articleRes.cover_media?.media_url_https;
+  const safeCover = sanitizeSafeArticleHttpUrl(rawCoverUrl);
+  const coverNorm = safeCover ? buildTwimgPhotoUrls(safeCover) : undefined;
+  const rawCoverAlt =
+    coverInfo?.alt_text ?? articleRes.cover_media?.alt_text ?? undefined;
+  const coverAlt =
+    typeof rawCoverAlt === 'string' && rawCoverAlt.trim()
+      ? rawCoverAlt.trim().slice(0, 300)
+      : undefined;
+
+  const blocks: ExtractedArticleBlock[] = [];
+  let truncated = false;
+  let totalSpans = 0;
+
+  const contentState =
+    articleRes.content_state ?? articleRes.contentState ?? undefined;
+  const rawBlocks = Array.isArray(contentState?.blocks)
+    ? contentState.blocks
+    : null;
+
+  if (rawBlocks && rawBlocks.length > 0) {
+    const entityMap = normalizeDraftEntityMap(contentState?.entityMap);
+    const mediaById = extractArticleMediaById(articleRes);
+
+    for (const rawBlock of rawBlocks) {
+      if (blocks.length >= MAX_ARTICLE_BLOCKS) {
+        truncated = true;
+        break;
+      }
+      if (!rawBlock || typeof rawBlock !== 'object') continue;
+      const rawType = String(rawBlock.type ?? '').toLowerCase();
+      const rawText =
+        typeof rawBlock.text === 'string'
+          ? rawBlock.text.slice(0, MAX_ARTICLE_BLOCK_CHARS)
+          : '';
+
+      if (rawType === 'atomic') {
+        const entityRanges = Array.isArray(rawBlock.entityRanges)
+          ? rawBlock.entityRanges
+          : [];
+        for (const er of entityRanges) {
+          if (blocks.length >= MAX_ARTICLE_BLOCKS) {
+            truncated = true;
+            break;
+          }
+          const entKey = er?.key !== undefined ? String(er.key) : '';
+          const ent = entKey ? entityMap.get(entKey) : undefined;
+          if (!ent || typeof ent !== 'object') continue;
+          const entType = String(ent.type ?? '').toUpperCase();
+          if (entType === 'DIVIDER') {
+            blocks.push({ kind: 'divider' });
+          } else if (entType === 'MARKDOWN') {
+            const mdRaw =
+              typeof ent.data?.markdown === 'string'
+                ? ent.data.markdown.slice(0, MAX_ARTICLE_BLOCK_CHARS)
+                : '';
+            if (mdRaw.trim()) {
+              const fenceMatch = mdRaw
+                .trim()
+                .match(/^```([a-zA-Z0-9_+-]*)\n([\s\S]*?)\n?```$/);
+              if (fenceMatch) {
+                blocks.push({
+                  kind: 'code',
+                  language: fenceMatch[1] || undefined,
+                  text: fenceMatch[2] ?? '',
+                });
+              } else {
+                blocks.push({ kind: 'code', text: mdRaw.trim() });
+              }
+            }
+          } else if (entType === 'MEDIA') {
+            const mItems = Array.isArray(ent.data?.mediaItems)
+              ? ent.data.mediaItems
+              : ent.data?.mediaId || ent.data?.media_id
+                ? [{ mediaId: ent.data.mediaId ?? ent.data.media_id }]
+                : [];
+            for (const mi of mItems) {
+              if (blocks.length >= MAX_ARTICLE_BLOCKS) {
+                truncated = true;
+                break;
+              }
+              const mid = String(mi?.mediaId ?? mi?.media_id ?? '').trim();
+              const resolved = mid ? mediaById.get(mid) : undefined;
+              if (resolved) {
+                const captionRaw = ent.data?.caption;
+                const caption =
+                  typeof captionRaw === 'string' && captionRaw.trim()
+                    ? captionRaw.trim().slice(0, 400)
+                    : undefined;
+                blocks.push({
+                  kind: 'media',
+                  media:
+                    caption && !resolved.alt
+                      ? { ...resolved, alt: caption }
+                      : resolved,
+                });
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      const kind = mapDraftBlockType(rawType);
+      if (!kind || kind === 'media') continue;
+      if (!rawText.trim() && kind !== 'code') continue;
+
+      if (kind === 'code') {
+        blocks.push({
+          kind: 'code',
+          text: rawText,
+          ...(typeof rawBlock.data?.language === 'string' &&
+          rawBlock.data.language.trim()
+            ? { language: rawBlock.data.language.trim().slice(0, 32) }
+            : {}),
+        });
+        continue;
+      }
+
+      const spans = buildInlineSpans(
+        rawText,
+        rawBlock.inlineStyleRanges,
+        rawBlock.entityRanges,
+        entityMap,
+        MAX_ARTICLE_TOTAL_SPANS - totalSpans
+      );
+      if (spans) {
+        totalSpans += spans.length;
+        blocks.push({ kind, spans });
+      } else {
+        blocks.push({ kind, text: rawText });
+      }
+    }
+  } else if (
+    typeof articleRes.plain_text === 'string' &&
+    articleRes.plain_text.trim()
+  ) {
+    const paras = articleRes.plain_text
+      .split(/\n{2,}/)
+      .map((p: string) => p.trim())
+      .filter(Boolean);
+    for (const p of paras) {
+      if (blocks.length >= MAX_ARTICLE_BLOCKS) {
+        truncated = true;
+        break;
+      }
+      blocks.push({
+        kind: 'paragraph',
+        text: p.slice(0, MAX_ARTICLE_BLOCK_CHARS),
+      });
+    }
+  }
+
+  if (!title && !previewText && blocks.length === 0 && !coverNorm) {
+    return undefined;
+  }
+
+  return {
+    ...(id ? { id } : {}),
+    title: title || previewText?.slice(0, 120) || 'Article',
+    ...(previewText ? { previewText } : {}),
+    ...(coverNorm
+      ? {
+          coverImageUrl: coverNorm.previewUrl,
+          coverOrigUrl: coverNorm.origUrl,
+        }
+      : {}),
+    ...(coverAlt ? { coverAlt } : {}),
+    blocks,
+    ...(truncated ? { truncated: true } : {}),
+  };
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractArticleFields(...rawTweets: any[]): {
   articleTitle?: string;
   articlePreview?: string;
+  article?: ExtractedArticle;
 } {
   for (const rt of rawTweets) {
     if (!rt || typeof rt !== 'object') continue;
@@ -930,10 +1477,12 @@ function extractArticleFields(...rawTweets: any[]): {
       typeof rawPreview === 'string' && rawPreview.trim()
         ? rawPreview.trim().slice(0, 800)
         : undefined;
-    if (title || preview) {
+    const article = extractRichArticle(articleRes);
+    if (title || preview || article) {
       return {
         ...(title ? { articleTitle: title } : {}),
         ...(preview ? { articlePreview: preview } : {}),
+        ...(article ? { article } : {}),
       };
     }
   }
@@ -1247,6 +1796,12 @@ export function extractTweetFromItemContent(
     : { urls: [] as string[] };
 
   const urlMap = extractTcoUrlMap(rawTweet, retweetedRaw, quotedRaw);
+  const hiddenTcoUrls = extractHiddenTcoUrls(
+    urlMap,
+    rawTweet,
+    retweetedRaw,
+    quotedRaw
+  );
   const rtUrls = retweetedRaw
     ? mergeUniqueStrings(extractExpandedUrls(retweetedRaw, rawTweet), rtCard.urls)
     : [];
@@ -1414,6 +1969,19 @@ export function extractTweetFromItemContent(
     : undefined;
   const editCount = extractEditCount(retweetedRaw ?? rawTweet);
   const replyRestriction = extractReplyRestriction(retweetedRaw ?? rawTweet);
+  const viewerStateSource = retweetedRaw ? rtLegacy : legacy;
+  const viewerFavorited =
+    typeof viewerStateSource.favorited === 'boolean'
+      ? viewerStateSource.favorited
+      : undefined;
+  const viewerBookmarked =
+    typeof viewerStateSource.bookmarked === 'boolean'
+      ? viewerStateSource.bookmarked
+      : undefined;
+  const viewerRetweeted =
+    typeof viewerStateSource.retweeted === 'boolean'
+      ? viewerStateSource.retweeted
+      : undefined;
 
   return {
     tweetId,
@@ -1426,8 +1994,12 @@ export function extractTweetFromItemContent(
     ...(articleFields.articlePreview
       ? { articlePreview: articleFields.articlePreview }
       : {}),
+    ...(articleFields.article ? { article: articleFields.article } : {}),
     ...(mediaAltText ? { mediaAltText } : {}),
     ...(mediaItems.length > 0 ? { mediaItems } : {}),
+    ...(viewerFavorited !== undefined ? { viewerFavorited } : {}),
+    ...(viewerBookmarked !== undefined ? { viewerBookmarked } : {}),
+    ...(viewerRetweeted !== undefined ? { viewerRetweeted } : {}),
     ...(rawRetweetedId ? { retweetedTweetId: rawRetweetedId } : {}),
     ...(retweetedText !== undefined ? { retweetedText } : {}),
     ...(rtCard.cardText ? { retweetedCardText: rtCard.cardText } : {}),
@@ -1447,6 +2019,7 @@ export function extractTweetFromItemContent(
     hasMedia,
     urls,
     ...(urlMap ? { urlMap } : {}),
+    ...(hiddenTcoUrls ? { hiddenTcoUrls } : {}),
     ...(rtUrls.length > 0 ? { retweetedUrls: rtUrls } : {}),
     ...(quotedUrls.length > 0 ? { quotedUrls } : {}),
     hashtagCount,

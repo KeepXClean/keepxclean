@@ -10,6 +10,7 @@ import {
   type FilterConfig,
   type HandleHistoryRecord,
   type InterceptionLogEntry,
+  type NativeTweetActionKind,
   type ProtectedAnchor,
   type QuickPeekThreadResult,
   type TopSignalEntry,
@@ -702,6 +703,71 @@ export default defineContentScript({
       return res.quickPeekThread;
     };
 
+    const performNativeTweetAction = async (
+      tweetId: string,
+      action: NativeTweetActionKind
+    ): Promise<
+      | { ok: true; channel: 'dom' | 'api' }
+      | { ok: false; code?: string; error: string }
+    > => {
+      if (controller) {
+        const domHandled = await controller
+          .tryNativeDomTweetAction(tweetId, action)
+          .catch(() => false);
+        if (domHandled) {
+          return { ok: true, channel: 'dom' };
+        }
+      }
+      const res = await bridge.request('NATIVE_TWEET_ACTION', {
+        tweetId,
+        tweetAction: action,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          code: res.code,
+          error: res.error || 'Action failed',
+        };
+      }
+      return { ok: true, channel: 'api' };
+    };
+
+    const performNativeFollowUser = async (
+      targetUid: string,
+      follow: boolean
+    ): Promise<
+      | { ok: true }
+      | { ok: false; code?: string; error: string }
+    > => {
+      const res = await bridge.request('NATIVE_FOLLOW_USER', {
+        targetUid,
+        follow,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          code: res.code,
+          error: res.error || 'Action failed',
+        };
+      }
+      return { ok: true };
+    };
+
+    const triggerNativeReply = (tweetId: string): 'modal' | 'intent' => {
+      if (controller?.tryTriggerNativeReplyModal(tweetId)) {
+        return 'modal';
+      }
+      const intentUrl = `https://x.com/intent/post?in_reply_to=${encodeURIComponent(tweetId)}`;
+      void command({
+        type: 'tabs.openBackground',
+        url: intentUrl,
+        active: true,
+      }).catch(() => {
+        window.open(intentUrl, '_blank', 'noopener,noreferrer');
+      });
+      return 'intent';
+    };
+
     window.addEventListener('KXC_VIEWER_DETECTED', viewer);
     window.addEventListener('KXC_GRAPHQL_PROCESSED', graphql);
     window.addEventListener('KXC_NATIVE_BLOCK_DETECTED', nativeBlock);
@@ -738,6 +804,9 @@ export default defineContentScript({
             controller: controller!,
             onQueryAboutAccount: queryAboutAccount,
             onQueryTweetDetail: queryTweetDetail,
+            onNativeTweetAction: performNativeTweetAction,
+            onNativeFollowUser: performNativeFollowUser,
+            onTriggerNativeReply: triggerNativeReply,
           })
         );
         return root;
