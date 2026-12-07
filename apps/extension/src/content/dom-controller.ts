@@ -19,7 +19,10 @@ import {
   type CopypastaSourceInfo,
   type CrowdBlockSnapshot,
   type ExtractedAuthor,
+  type ExtractedCommunityNote,
+  type ExtractedLinkCard,
   type ExtractedMediaItem,
+  type ExtractedPoll,
   type ExtractedTweet,
   type FilterConfig,
   type FocalTweetAuthor,
@@ -422,6 +425,130 @@ function isValidUrlMap(value: unknown): value is Record<string, string> {
   return true;
 }
 
+function isSafeExternalHttpUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isValidCommunityNote(value: unknown): value is ExtractedCommunityNote {
+  if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
+    return false;
+  }
+  if (
+    typeof value.text !== 'string' ||
+    value.text.length === 0 ||
+    value.text.length > 4000 ||
+    !isOptionalString(value.shortTitle) ||
+    !isOptionalString(value.subtitle)
+  ) {
+    return false;
+  }
+  if (value.urls !== undefined) {
+    if (
+      !Array.isArray(value.urls) ||
+      Object.getPrototypeOf(value.urls) !== Array.prototype ||
+      !hasOnlyOwnDataProps(value.urls) ||
+      value.urls.length > 10
+    ) {
+      return false;
+    }
+    for (let i = 0; i < value.urls.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(value.urls, i);
+      if (!desc || !('value' in desc)) return false;
+      const u = desc.value;
+      if (
+        !isPlainObject(u) ||
+        !hasOnlyOwnDataProps(u) ||
+        typeof u.label !== 'string' ||
+        u.label.length > 300 ||
+        !isSafeExternalHttpUrl(u.url)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function isValidPoll(value: unknown): value is ExtractedPoll {
+  if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.choices) ||
+    Object.getPrototypeOf(value.choices) !== Array.prototype ||
+    !hasOnlyOwnDataProps(value.choices) ||
+    value.choices.length < 2 ||
+    value.choices.length > 6 ||
+    typeof value.totalVotes !== 'number' ||
+    !Number.isFinite(value.totalVotes) ||
+    value.totalVotes < 0 ||
+    typeof value.isFinal !== 'boolean' ||
+    !isOptionalNumber(value.endAtMs)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < value.choices.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(value.choices, i);
+    if (!desc || !('value' in desc)) return false;
+    const c = desc.value;
+    if (
+      !isPlainObject(c) ||
+      !hasOnlyOwnDataProps(c) ||
+      typeof c.label !== 'string' ||
+      c.label.length > 200 ||
+      typeof c.count !== 'number' ||
+      !Number.isFinite(c.count) ||
+      c.count < 0 ||
+      typeof c.pct !== 'number' ||
+      !Number.isFinite(c.pct) ||
+      c.pct < 0 ||
+      c.pct > 100
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const VALID_LINK_CARD_TYPES = new Set([
+  'summary',
+  'summary_large_image',
+  'unified',
+]);
+
+function isValidLinkCard(value: unknown): value is ExtractedLinkCard {
+  if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
+    return false;
+  }
+  return (
+    isSafeExternalHttpUrl(value.url) &&
+    typeof value.domain === 'string' &&
+    value.domain.length > 0 &&
+    value.domain.length <= 200 &&
+    typeof value.title === 'string' &&
+    value.title.length > 0 &&
+    value.title.length <= 500 &&
+    isOptionalString(value.description) &&
+    (value.imageUrl === undefined || isSafeTwimgMediaUrl(value.imageUrl)) &&
+    isOptionalString(value.imageAlt) &&
+    (value.cardType === undefined ||
+      (typeof value.cardType === 'string' &&
+        VALID_LINK_CARD_TYPES.has(value.cardType)))
+  );
+}
+
 function isValidTweet(value: unknown): value is ExtractedTweet {
   if (!isPlainObject(value) || !hasOnlyOwnDataProps(value)) {
     return false;
@@ -448,6 +575,15 @@ function isValidTweet(value: unknown): value is ExtractedTweet {
     (value.mediaItems === undefined || isValidMediaArray(value.mediaItems)) &&
     (value.quotedMediaItems === undefined ||
       isValidMediaArray(value.quotedMediaItems)) &&
+    (value.communityNote === undefined ||
+      isValidCommunityNote(value.communityNote)) &&
+    (value.quotedCommunityNote === undefined ||
+      isValidCommunityNote(value.quotedCommunityNote)) &&
+    (value.poll === undefined || isValidPoll(value.poll)) &&
+    (value.quotedPoll === undefined || isValidPoll(value.quotedPoll)) &&
+    (value.linkCard === undefined || isValidLinkCard(value.linkCard)) &&
+    (value.quotedLinkCard === undefined ||
+      isValidLinkCard(value.quotedLinkCard)) &&
     isOptionalString(value.lang) &&
     isOptionalBoolean(value.hasMedia) &&
     isOptionalBoolean(value.isPromoted) &&
@@ -664,6 +800,7 @@ export class DomController {
   private profile?: InlineItem;
   private hovercard?: InlineItem;
   private path = location.pathname;
+  private appliedDefaultFollowingOnce = false;
   private style = document.createElement('style');
   constructor(
     private css = '',
@@ -681,6 +818,7 @@ export class DomController {
       'html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] [aria-label*="Trending" i],html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] section:has([data-testid="trend"]){display:none!important}',
       'html[data-kxc-hide-wtf="true"] [data-testid="sidebarColumn"] aside:has([data-testid="UserCell"]){display:none!important}',
       'html[data-kxc-hide-grok-fab="true"] [data-testid="GrokDrawer"],html[data-kxc-hide-grok-fab="true"] [data-testid="grokDrawer"],html[data-kxc-hide-grok-fab="true"] div[style*="position: fixed"]:has([aria-label*="Grok" i]){display:none!important}',
+      'html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] header nav a[data-testid="premium-signup-tab"]{display:none!important}',
     ].join('\n');
     document.documentElement.append(this.style);
     this.syncPageTheme(true);
@@ -802,6 +940,37 @@ export class DomController {
     else root.removeAttribute('data-kxc-hide-wtf');
     if (uc?.hideFloatingGrok) root.dataset.kxcHideGrokFab = 'true';
     else root.removeAttribute('data-kxc-hide-grok-fab');
+    if (uc?.hideLeftNavBloat) root.dataset.kxcHideLeftNavBloat = 'true';
+    else root.removeAttribute('data-kxc-hide-left-nav-bloat');
+    this.maybeSwitchToFollowingTab();
+  }
+  private maybeSwitchToFollowingTab() {
+    if (this.appliedDefaultFollowingOnce) return;
+    if (!this.config?.enabled || !this.config.uiClean?.defaultFollowingTab) {
+      return;
+    }
+    if (location.pathname !== '/home' && location.pathname !== '/') {
+      return;
+    }
+    const primary = document.querySelector<HTMLElement>(
+      '[data-testid="primaryColumn"]'
+    );
+    const tablist = primary?.querySelector<HTMLElement>('[role="tablist"]');
+    const tabs = tablist?.querySelectorAll<HTMLElement>('[role="tab"]');
+    if (!tabs || tabs.length < 2) return;
+    const firstTab = tabs[0]!;
+    const secondTab = tabs[1]!;
+    // If Following or any pinned List tab (index >= 1) is already selected, never hijack later
+    for (let i = 1; i < tabs.length; i++) {
+      if (tabs[i]!.getAttribute('aria-selected') === 'true') {
+        this.appliedDefaultFollowingOnce = true;
+        return;
+      }
+    }
+    if (firstTab.getAttribute('aria-selected') === 'true') {
+      this.appliedDefaultFollowingOnce = true;
+      secondTab.click();
+    }
   }
   private evalOptions() {
     const anchorList = Object.values(this.protectedAnchors);
@@ -1606,6 +1775,7 @@ export class DomController {
     document
       .querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
       .forEach((article) => this.process(article));
+    this.maybeSwitchToFollowingTab();
     this.globals();
     this.emit();
   };
@@ -2736,6 +2906,7 @@ export class DomController {
     document.documentElement.removeAttribute('data-kxc-hide-trends');
     document.documentElement.removeAttribute('data-kxc-hide-wtf');
     document.documentElement.removeAttribute('data-kxc-hide-grok-fab');
+    document.documentElement.removeAttribute('data-kxc-hide-left-nav-bloat');
     this.earlyWindowTweets = [];
     this.duplicateTracker.clear();
     this.copypastaTracker.clear();

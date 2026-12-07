@@ -41,6 +41,11 @@
 
 ## Highlights
 
+- **Quick Peek 2.5 — Complete X Reading Cockpit, Markdown Vault Export, AI-Slop Shield & UI Clean (`v0.9.0`)**:
+  - **Community Notes, Polls & Link Cards (Zero Extra Polling)**: Parses X `birdwatch_pivot` Community Notes (displayed inside Post X-Ray & Quick Peek with automatic positive **Top Signal Radar veto**), 2–4 option Polls with vote percentages & final status, and clean Link Cards (tracking params stripped) directly from existing GraphQL streams.
+  - **Video Speed (`0.75×` – `2×`), Single-Key Cockpit Shortcuts & Native Quote**: Cycle playback speed across inline, Sticky Floating PiP, and Split-Theatre players via the speed pill (cleanly restoring feed speed on close), drive Quick Peek hands-free (`L` Like, `B` Bookmark, `T` Repost, `R` Reply, `C` Copy Markdown, `S` Pin Signal, `W` Wide, `M` Mute, `F` Fullscreen, `Shift+←/→` ±5s, `Alt+←` Back, `?` Cheat-Sheet), and open native Quote compose in one click.
+  - **1-Click Obsidian/Notion `.md` Export & 48h Top Signal Digest**: Download any post/thread/article as a clean `.md` file with YAML Frontmatter (including `> [!NOTE]` Community Notes, Polls, and Link Cards), or copy/download your 48h Local Top Signal Radar as a structured Markdown digest.
+  - **Pure-Local AI-Slop Reply Shield & 3 Optional X UI Clean Switches**: `< 0.1 ms` deterministic AI-slop reply detector (default ON in `Strict` preset only, exempting code/GitHub/arXiv, high-like, followed, and OP replies) plus 3 opt-in switches for left-nav bloat hiding, one-time default `Following` tab, and pure-Repost stripping in `Following` (preserving Quote Tweets).
 - **Quick Peek 2.0 — Native Interactions, `J`/`K` Stepping, Full X Articles & Markdown Export (`v0.8.0`)**:
   - **Dual-channel native X actions** inside Quick Peek (**Reply**, **Repost**, **Like**, **X Bookmark**, and **Follow**): transparently proxies the underlying timeline card buttons first (instant timeline sync, zero automation risk) with dynamic GraphQL/REST bridge fallback and in-place native X Reply Modal triggering.
   - **In-window `J` / `K` continuous timeline stepping**: glide to the previous/next clean timeline post without closing Quick Peek (automatically skipping filtered/collapsed spam while keeping timeline shortcuts untouched when closed).

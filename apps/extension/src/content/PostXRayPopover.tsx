@@ -18,6 +18,7 @@ import {
 import { UID } from '../services/validation';
 import { mutate, useApp } from '../state/store';
 import { Button, Pill } from '../ui/components';
+import { isSafeHttpUrl } from './quick-peek/utils';
 
 export interface PostXRayPopoverRequest {
   tweet: ExtractedTweet;
@@ -178,12 +179,14 @@ export function PostXRayPopover({
 
   async function handlePinTopSignal() {
     try {
+      let saved = false;
       if (topSignalEntry) {
         await mutate({
           type: 'topSignal.pin',
           tweetId: tweet.tweetId,
           pinned: !isPinnedSignal,
         });
+        saved = true;
       } else {
         const syntheticReport: PostXRayReport = {
           ...report,
@@ -191,15 +194,22 @@ export function PostXRayPopover({
             report.isBookmarkGem ||
             (!report.isEarlyBreakout && !report.isLowReplyViral),
         };
-        const created = toTopSignalEntry(tweet, syntheticReport, Date.now());
+        const created = toTopSignalEntry(
+          tweet,
+          syntheticReport,
+          Date.now(),
+          undefined,
+          { forcePin: true }
+        );
         if (created) {
           await mutate({
             type: 'topSignal.upsert',
             entries: [{ ...created, pinned: true }],
           });
+          saved = true;
         }
       }
-      if (!isPinnedSignal) {
+      if (saved && !isPinnedSignal) {
         onToast('success', px.pinnedSignalToast);
       }
     } catch (err) {
@@ -415,6 +425,39 @@ export function PostXRayPopover({
           </span>
         </div>
       </div>
+
+      {tweet.communityNote?.text && (
+        <div
+          className="kxc-popover-section kxc-post-cn-box"
+          data-kxc-post-xray-cn="true"
+        >
+          <div className="kxc-popover-section-title">
+            📝 {tweet.communityNote.shortTitle || px.communityNoteTitle}
+          </div>
+          <p className="kxc-post-cn-text">{tweet.communityNote.text}</p>
+          {tweet.communityNote.urls &&
+            tweet.communityNote.urls.some((u) => isSafeHttpUrl(u.url)) && (
+              <div className="kxc-unwound-list" style={{ marginTop: 4 }}>
+                {tweet.communityNote.urls
+                  .filter((u) => isSafeHttpUrl(u.url))
+                  .slice(0, 3)
+                  .map((u) => (
+                    <div key={u.url} className="kxc-unwound-item">
+                      <a
+                        href={u.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="kxc-unwound-link ellipsis"
+                        title={u.url}
+                      >
+                        <strong>{u.label}</strong>
+                      </a>
+                    </div>
+                  ))}
+              </div>
+            )}
+        </div>
+      )}
 
       {report.unwoundUrls.length > 0 && (
         <div className="kxc-popover-section">

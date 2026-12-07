@@ -4,6 +4,7 @@ import {
   createDefaultPostXRayConfig,
   createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
+  QUICK_PEEK_PLAYBACK_RATES,
   UI_LOCALE_OPTIONS,
   detectRuntimeLanguage,
   resolveEnabledCloudLangGroups,
@@ -14,6 +15,7 @@ import {
   type PostXRayConfig,
   type QuickPeekConfig,
   type QuickPeekCopyFormat,
+  type QuickPeekPlaybackRate,
   type QuickPeekReplyLoadMode,
   type UICleanConfig,
   type UILocaleSetting,
@@ -179,6 +181,8 @@ function normalizeQuickPeekForDiff(
     enabled: Boolean(merged.enabled),
     replyLoadMode: merged.replyLoadMode === 'on_demand' ? 'on_demand' : 'auto',
     copyFormat: merged.copyFormat === 'plain' ? 'plain' : 'markdown',
+    enableShortcuts: merged.enableShortcuts !== false,
+    playbackRate: merged.playbackRate ?? 1,
     closeOnRightClick: merged.closeOnRightClick ?? true,
     closeOnSpace: Boolean(merged.closeOnSpace),
     closeOnMidOrDblClick: Boolean(merged.closeOnMidOrDblClick),
@@ -216,6 +220,9 @@ function normalizeUiCleanForDiff(ui?: UICleanConfig): UICleanConfig {
     hideSidebarTrends: Boolean(merged.hideSidebarTrends),
     hideSidebarWhoToFollow: Boolean(merged.hideSidebarWhoToFollow),
     hideFloatingGrok: Boolean(merged.hideFloatingGrok),
+    hideLeftNavBloat: Boolean(merged.hideLeftNavBloat),
+    defaultFollowingTab: Boolean(merged.defaultFollowingTab),
+    hideRepostsInFollowing: Boolean(merged.hideRepostsInFollowing),
   };
 }
 
@@ -227,8 +234,11 @@ function formatUiCleanDiffSummary(
     ui.hideSidebarTrends,
     ui.hideSidebarWhoToFollow,
     ui.hideFloatingGrok,
+    Boolean(ui.hideLeftNavBloat),
+    Boolean(ui.defaultFollowingTab),
+    Boolean(ui.hideRepostsInFollowing),
   ].filter(Boolean).length;
-  return count === 0 ? offLabel : `${count} / 3`;
+  return count === 0 ? offLabel : `${count} / 6`;
 }
 
 function normalizePostXRayForDiff(px?: PostXRayConfig): PostXRayConfig {
@@ -1158,6 +1168,42 @@ export function PreferencesPage() {
             }
           />
         </Setting>
+        <Setting
+          title={qpr.prefShortcutsTitle}
+          description={qpr.prefShortcutsDesc}
+        >
+          <Switch
+            label={qpr.prefShortcutsTitle}
+            checked={quickPeek.enableShortcuts !== false}
+            onChange={(enableShortcuts) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, enableShortcuts } },
+              })
+            }
+          />
+        </Setting>
+        <Setting title={qpr.prefPlaybackRateLabel}>
+          <Segmented<string>
+            label={qpr.prefPlaybackRateLabel}
+            value={String(quickPeek.playbackRate ?? 1)}
+            options={QUICK_PEEK_PLAYBACK_RATES.map((r) => ({
+              value: String(r),
+              label: `${r}×`,
+            }))}
+            onChange={(val) =>
+              perform({
+                type: 'config.patch',
+                patch: {
+                  quickPeek: {
+                    ...quickPeek,
+                    playbackRate: Number(val) as QuickPeekPlaybackRate,
+                  },
+                },
+              })
+            }
+          />
+        </Setting>
         <div className="stack-sm" style={{ paddingTop: 4 }}>
           <div>
             <h4>{qpr.prefCloseSchemesTitle}</h4>
@@ -1262,6 +1308,51 @@ export function PreferencesPage() {
               perform({
                 type: 'config.patch',
                 patch: { uiClean: { ...uiClean, hideFloatingGrok } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.hideLeftNavBloatTitle}
+          description={pxr.hideLeftNavBloatDesc}
+        >
+          <Switch
+            label={pxr.hideLeftNavBloatTitle}
+            checked={Boolean(uiClean.hideLeftNavBloat)}
+            onChange={(hideLeftNavBloat) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideLeftNavBloat } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.defaultFollowingTabTitle}
+          description={pxr.defaultFollowingTabDesc}
+        >
+          <Switch
+            label={pxr.defaultFollowingTabTitle}
+            checked={Boolean(uiClean.defaultFollowingTab)}
+            onChange={(defaultFollowingTab) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, defaultFollowingTab } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.hideRepostsInFollowingTitle}
+          description={pxr.hideRepostsInFollowingDesc}
+        >
+          <Switch
+            label={pxr.hideRepostsInFollowingTitle}
+            checked={Boolean(uiClean.hideRepostsInFollowing)}
+            onChange={(hideRepostsInFollowing) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideRepostsInFollowing } },
               })
             }
           />

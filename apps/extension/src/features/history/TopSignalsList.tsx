@@ -1,6 +1,11 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpRight, Pin, Trash2 } from 'lucide-react';
-import { getPostXRayMessages, type TopSignalEntry } from '@keepxclean/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, Copy, Download, Pin, Trash2 } from 'lucide-react';
+import {
+  formatTopSignalsDigestMarkdown,
+  getPostXRayMessages,
+  type TopSignalEntry,
+} from '@keepxclean/shared';
+import { triggerTextFileDownload } from '../../content/quick-peek/utils';
 import {
   formatCount,
   formatDateTime,
@@ -42,6 +47,48 @@ export function TopSignalsList({
   const entries = useMemo(() => data?.topSignals ?? [], [data?.topSignals]);
   const [filter, setFilter] = useState<SignalFilter>('all');
   const [query, setQuery] = useState('');
+  const [digestFeedback, setDigestFeedback] = useState('');
+  const digestTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    return () => {
+      if (digestTimerRef.current) {
+        clearTimeout(digestTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashDigestFeedback = (msg: string) => {
+    setDigestFeedback(msg);
+    if (digestTimerRef.current) {
+      clearTimeout(digestTimerRef.current);
+    }
+    digestTimerRef.current = setTimeout(() => {
+      digestTimerRef.current = undefined;
+      setDigestFeedback((cur) => (cur === msg ? '' : cur));
+    }, 2600);
+  };
+
+  const handleCopyDigest = async () => {
+    if (filtered.length === 0) return;
+    try {
+      const md = formatTopSignalsDigestMarkdown(filtered);
+      await navigator.clipboard.writeText(md);
+      flashDigestFeedback(pxr.exportDigestCopiedToast(filtered.length));
+    } catch {
+      // Ignore clipboard rejection
+    }
+  };
+
+  const handleDownloadDigest = () => {
+    if (filtered.length === 0) return;
+    const md = formatTopSignalsDigestMarkdown(filtered);
+    const day = new Date().toISOString().slice(0, 10);
+    triggerTextFileDownload(md, `keepxclean-top-signals-${day}.md`);
+    flashDigestFeedback(pxr.exportDigestDownloadedToast(filtered.length));
+  };
 
   const unpinnedCount = useMemo(
     () => entries.filter((e) => !e.pinned).length,
@@ -117,6 +164,26 @@ export function TopSignalsList({
         </div>
 
         <div className="row" style={{ gap: 6 }}>
+          {filtered.length > 0 && !compact && (
+            <>
+              <Button
+                variant="ghost sm"
+                data-kxc-export-digest="copy"
+                onClick={() => void handleCopyDigest()}
+              >
+                <Copy size={13} />
+                {pxr.exportDigestCopyBtn}
+              </Button>
+              <Button
+                variant="ghost sm"
+                data-kxc-export-digest="download"
+                onClick={handleDownloadDigest}
+              >
+                <Download size={13} />
+                {pxr.exportDigestDownloadBtn}
+              </Button>
+            </>
+          )}
           {unpinnedCount > 0 && (
             <Button
               variant="ghost sm"
@@ -146,6 +213,12 @@ export function TopSignalsList({
           )}
         </div>
       </div>
+
+      {digestFeedback && (
+        <div className="small" role="status" style={{ color: 'var(--accent)' }}>
+          ✓ {digestFeedback}
+        </div>
+      )}
 
       {!compact && (
         <div className="row between wrap" style={{ gap: 8 }}>
@@ -229,7 +302,13 @@ export function TopSignalsList({
                     {entry.primaryDomain && (
                       <span> ｜ 🔗 {entry.primaryDomain}</span>
                     )}
-                    {!compact && (
+                    {digestFeedback && (
+        <div className="small" role="status" style={{ color: 'var(--accent)' }}>
+          ✓ {digestFeedback}
+        </div>
+      )}
+
+      {!compact && (
                       <span>
                         {' '}
                         ·{' '}

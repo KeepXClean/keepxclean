@@ -3,6 +3,7 @@ import {
   Heart,
   Lock,
   MessageCircle,
+  Quote,
   Repeat2,
   UserCheck,
   UserPlus,
@@ -29,6 +30,7 @@ export function QuickPeekActionsBar({
   replyRestriction,
   busyActions,
   onReply,
+  onQuote,
   onTweetAction,
   onToggleFollow,
 }: {
@@ -46,6 +48,7 @@ export function QuickPeekActionsBar({
   replyRestriction?: ReplyRestrictionKind;
   busyActions: Partial<Record<'like' | 'bookmark' | 'retweet' | 'follow', boolean>>;
   onReply: () => void;
+  onQuote?: () => void;
   onTweetAction: (action: NativeTweetActionKind) => void;
   onToggleFollow: () => void;
 }) {
@@ -94,6 +97,23 @@ export function QuickPeekActionsBar({
           {retweetCount > 0 ? formatCount(retweetCount, locale) : qp.actionRetweet}
         </span>
       </button>
+
+      {onQuote && (
+        <button
+          type="button"
+          className="kxc-qp-native-btn quote"
+          data-kxc-qp-native="quote"
+          title={qp.actionQuote}
+          aria-label={qp.actionQuote}
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuote();
+          }}
+        >
+          <Quote size={14} />
+          <span>{qp.actionQuote}</span>
+        </button>
+      )}
 
       <button
         type="button"

@@ -1,27 +1,27 @@
-KeepXClean es una extensión gratuita y de código abierto para reducir contenido no deseado en tu cronología, resultados de búsqueda y respuestas de X (Twitter).
+KeepXClean es una cabina gratuita, de código abierto y 100 % local para X (Twitter): combina filtrado < 1ms de spam, bots y anuncios, Post X-Ray y Radar de Señales 48h, y Quick Peek 2.5 con clic derecho — sin inicio de sesión y con solo 2 permisos (storage + alarms).
 
 FUNCIONES
 
-• Más espacio para lo que merece leerse.
-Filtra respuestas spam, duplicados copiados en el mismo hilo, suplantadores y anuncios. Protege las respuestas oficiales de @grok por defecto, filtra invocaciones cortas opcionalmente y define modos distintos para Para ti y Siguiendo.
+• Quick Peek 2.5 con Clic Derecho — Cabina Completa de Lectura para X
+Haz clic derecho en cualquier publicación o barra plegada (Shift + clic derecho conserva el menú del navegador) para leer hilos completos, X Articles completos, Notas de la comunidad, encuestas, tarjetas de enlace limpias y fotos originales en 4K sin perder la posición del feed. Incluye vídeo flotante 0ms y expansión Split-Theatre, velocidad 0.75×–2×, atajos de una tecla (L/B/T/R/C/S/W/M/F/?), navegación continua J/K, acciones nativas en ventana (Responder, Repostear, Me gusta, Guardar, Citar, Seguir) y descarga Markdown (.md) en 1 clic con YAML Frontmatter para Obsidian/Notion.
 
-• Tu feed. Tus reglas.
-Paquetes públicos de palabras clave en 10 idiomas (45 reglas integradas), filtrado estructurado de dominios externos, palabras clave propias y regex, más paquetes de reglas sin conexión .kxc-pack.json.
+• Post X-Ray por Clic, Radar Local de Señales 48h y HUD X-Ray
+Mantiene los posts normales limpios (0px) mientras destaca joyas Rising Hit, High-Save y High-Views/Low-Replies (vetando automáticamente publicaciones con Notas de la comunidad). Haz clic para ver métricas de velocidad/guardados, enlaces de afiliado ?ref= o exportar el resumen de 48h en Markdown. Pasa el cursor sobre cualquier avatar para ver contexto X-Ray sin consultas extra, historial local de cambios de @usuario, detección global de suplantadores y etiquetas privadas en 2 segundos.
 
-• Menos ruido, sin perder el contexto.
-Contrae publicaciones, revisa el motivo, abre directamente la regla coincidente o desactiva el elemento en un clic, y consulta estadísticas por regla con exportación local de informe PNG.
+• Defensa Precisa contra Spam, Bots, AI-Slop y Anuncios — Sin Falsos Positivos
+Filtra respuestas spam, bots < 5s, copypasta en el mismo hilo o entre hilos, respuestas genéricas de IA en local (modo Estricto), suplantadores, tarjetas X fraudulentas, módulos de ruido GraphQL ("Discover more" / "A quién seguir" / promos Premium) y anuncios — protegiendo hilos reales, auto-hilos, citas comentadas (QT), Guardados, Notificaciones y cuentas oficiales @grok e institucionales.
 
-• Conserva a quienes confías con contexto X-Ray y notas privadas.
-Consulta antigüedad, listas, etiquetas de parodia e historial local de cambios de @usuario en las tarjetas emergentes; detecta suplantadores en toda la web; añade etiquetas privadas en 2 segundos e importa tus cuentas bloqueadas o silenciadas de X por ID permanente.
+• Tu Feed, Tus Reglas y Limpieza Opcional de la Interfaz de X
+Configura 7 modos por escena, paquetes públicos en 10 idiomas (45 reglas), + palabra excluida en línea, silencio temporal (24h/7d/30d), dominios/palabras/regex propios, paquetes offline .kxc-pack.json, simulador local < 1ms, informe PNG local e interruptores opcionales de limpieza UI (barra derecha, Grok flotante, barra izquierda, pestaña Siguiendo por defecto y ocultar reposts puros en Siguiendo).
 
-• Filtrado local. Opciones claras.
-10 idiomas, temas claro y oscuro, y autodiagnóstico local del analizador. La sincronización opcional entre dispositivos (chrome.storage.sync), la sincronización de bloqueos con X y los informes comunitarios vienen desactivados por defecto.
+• Filtrado Local. Opciones Claras.
+10 idiomas nativos, temas claro y oscuro, convivencia limpia con uBlock Origin Lite y autodiagnóstico local del analizador. La sincronización opcional chrome.storage.sync, la sincronización nativa de silencio/bloqueo con X y los informes comunitarios vienen desactivados por defecto.
 
 PRIVACIDAD Y PROCESAMIENTO LOCAL
 
-KeepXClean no solicita contraseñas ni mensajes privados. Lee cookies de X localmente para identificar la cuenta y realizar operaciones solicitadas por el usuario. Las cookies de sesión y los valores de autorización se usan solo con X y nunca se envían a los servidores de KeepXClean. La política de privacidad detalla los informes comunitarios opcionales.
+KeepXClean no solicita contraseñas ni mensajes privados. Lee cookies de X localmente para identificar la cuenta y realizar operaciones solicitadas por el usuario. Las cookies de sesión y los valores de autorización se usan solo con X y nunca se envían a los servidores de KeepXClean. Las exportaciones Markdown (.md) se ejecutan estrictamente en local en tu navegador. La política de privacidad detalla los informes comunitarios opcionales.
 
-Los informes opcionales incluyen datos públicos de la cuenta denunciada, el motivo, un identificador SHA-256 del informante y la antigüedad de su cuenta. No se envían cookies de sesión ni valores de autorización de X a KeepXClean. La sincronización opcional con chrome.storage.sync (desactivada por defecto) solo sincroniza reglas, ajustes y etiquetas privadas de cuentas mientras las listas negras, listas blancas y registros permanecen en el dispositivo; el autodiagnóstico se ejecuta localmente sin telemetría.
+Los informes opcionales incluyen datos públicos de la cuenta denunciada, el motivo, un identificador SHA-256 del informante y la antigüedad de su cuenta. No se envían cookies de sesión ni valores de autorización de X a KeepXClean. La sincronización opcional con chrome.storage.sync (desactivada por defecto) solo sincroniza reglas, ajustes y etiquetas privadas de cuentas mientras las listas negras, listas blancas, caché de señales y registros permanecen en el dispositivo; el autodiagnóstico se ejecuta localmente sin telemetría.
 
 KeepXClean es un proyecto independiente. No está afiliado a X Corp. ni ha sido aprobado o producido por esa empresa.
 

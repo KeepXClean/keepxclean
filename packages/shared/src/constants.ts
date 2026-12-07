@@ -47,9 +47,9 @@ export const MAX_RULE_PACK_ACCOUNT_TAGS = 500;
 export const MAX_RULE_PACK_REGEX_LENGTH = 500;
 
 /**
- * Preset Upgrade Migration & Engine v3/v4/v5/v6 Anti-False-Positive Constants
+ * Preset Upgrade Migration & Engine v3/v4/v5/v6/v9 Anti-False-Positive Constants
  */
-export const CURRENT_PRESET_VERSION = 7;
+export const CURRENT_PRESET_VERSION = 8;
 export const DEFAULT_CLICHE_MAX_FOLLOWERS_EXEMPT = 20_000;
 export const HIGH_LIKE_REPLY_MIN_FAVORITES = 50;
 export const HIGH_LIKE_REPLY_MIN_RATIO = 0.002;
@@ -108,5 +108,12 @@ export const OLD_POST_ALERT_MIN_DAYS = 365;
 export const EARLY_BREAKOUT_MAX_AGE_MINUTES = 90;
 export const DORMANT_TAKEOVER_MIN_AGE_DAYS = 365 * 3;
 export const DORMANT_TAKEOVER_RECENT_BLUE_DAYS = 30;
+
+/**
+ * Engine v9: Quick Peek 2.5 Playback Rates & Local Deterministic AI-Slop Reply Guard
+ */
+export const QUICK_PEEK_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
+export const AI_SLOP_REPLY_MAX_FOLLOWERS = 5_000;
+export const AI_SLOP_REPLY_FAST_LATENCY_SECONDS = 45;
 
 

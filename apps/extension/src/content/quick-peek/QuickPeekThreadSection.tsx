@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Copy, MessageSquare, Sparkles } from 'lucide-react';
 import type {
   ExtractedTweet,
+  QuickPeekPlaybackRate,
   QuickPeekReplyLoadMode,
   QuickPeekThreadResult,
   SupportedLocale,
@@ -25,6 +26,8 @@ export function QuickPeekThreadSection({
   threadError,
   showHiddenSpam,
   replyLoadMode,
+  playbackRate = 1,
+  onChangePlaybackRate,
   closeOnRightClick,
   videoCoordinator,
   canNavigateTweet,
@@ -49,6 +52,8 @@ export function QuickPeekThreadSection({
   threadError: string;
   showHiddenSpam: boolean;
   replyLoadMode: QuickPeekReplyLoadMode;
+  playbackRate?: QuickPeekPlaybackRate;
+  onChangePlaybackRate?: (rate: QuickPeekPlaybackRate) => void;
   closeOnRightClick: boolean;
   videoCoordinator: QuickPeekVideoCoordinator;
   canNavigateTweet: boolean;
@@ -162,6 +167,8 @@ export function QuickPeekThreadSection({
                         scopeKey={`self-${st.tweetId}`}
                         items={st.mediaItems}
                         qp={qp}
+                        playbackRate={playbackRate}
+                        onChangePlaybackRate={onChangePlaybackRate}
                         downloadPrefix={`${st.author.screenName || 'x'}-${st.tweetId}`}
                         closeOnRightClick={closeOnRightClick}
                         videoCoordinator={videoCoordinator}
@@ -263,6 +270,8 @@ export function QuickPeekThreadSection({
                         scopeKey={`reply-${rep.tweetId}`}
                         items={rep.mediaItems}
                         qp={qp}
+                        playbackRate={playbackRate}
+                        onChangePlaybackRate={onChangePlaybackRate}
                         downloadPrefix={`${rep.author.screenName || 'x'}-${rep.tweetId}`}
                         closeOnRightClick={closeOnRightClick}
                         videoCoordinator={videoCoordinator}

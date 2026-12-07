@@ -350,12 +350,15 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     const rawStd = makeLegacyV050('standard');
     const migratedStd = validateConfig(rawStd);
     expect(migratedStd.presetVersion).toBe(CURRENT_PRESET_VERSION);
-    expect(migratedStd.presetVersion).toBe(7);
+    expect(migratedStd.presetVersion).toBe(8);
     expect(migratedStd.postXRay?.telemetryMode).toBe('signals_only');
     expect(migratedStd.uiClean).toEqual({
       hideSidebarTrends: false,
       hideSidebarWhoToFollow: false,
       hideFloatingGrok: false,
+      hideLeftNavBloat: false,
+      defaultFollowingTab: false,
+      hideRepostsInFollowing: false,
     });
     expect(migratedStd.rules.feedCleaner?.enabled).toBe(true);
     expect(migratedStd.rules.replySpam.blockSniperReplies).toBe(true);
@@ -375,7 +378,7 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
       },
     };
     const migratedFromV061 = validateConfig(rawV061);
-    expect(migratedFromV061.presetVersion).toBe(7);
+    expect(migratedFromV061.presetVersion).toBe(8);
     expect(migratedFromV061.postXRay?.telemetryMode).toBe('signals_only');
     const preV061Hashes = await computePreMigrationSyncedHashes(
       rawV061,
@@ -1164,7 +1167,7 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     )!;
     expect(uiCleanPanel).toBeTruthy();
     const switches = uiCleanPanel.querySelectorAll('button[role="switch"]');
-    expect(switches.length).toBe(3);
+    expect(switches.length).toBe(6);
     await clickEl(switches[0]);
     await flushUi();
     expect((await readConfig()).uiClean?.hideSidebarTrends).toBe(true);

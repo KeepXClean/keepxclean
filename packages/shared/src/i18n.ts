@@ -2602,6 +2602,7 @@ export interface PostXRayMessages {
   earlyBreakout: (ratio: string) => string;
   bookmarkGem: (pct: string) => string;
   lowReplyViral: (replies: number) => string;
+  communityNote: string;
   sniperReply: (sec: string) => string;
   lateCopypasta: (handle: string, delta: string) => string;
   rageBait: string;
@@ -2614,6 +2615,7 @@ export interface PostXRayMessages {
   explainEarlyBreakout: (ageMin: number, ratio: string) => string;
   explainBookmarkGem: (saves: string, likes: string, pct: string) => string;
   explainLowReplyViral: (views: string, replies: number) => string;
+  explainCommunityNote: (summary?: string) => string;
   explainHollowLikes: (likes: string, views: string, saves: string) => string;
   explainRageBait: (repliesAndQuotes: string, likes: string) => string;
   explainSniperReply: (sec: string) => string;
@@ -2626,9 +2628,11 @@ export interface PostXRayMessages {
   deltaMinutes: (m: number) => string;
   replySniperReason: (sec: string) => string;
   replyCrossThreadReason: (handle?: string) => string;
+  replyAiSlopReason: string;
   evidenceSniperSec: string;
   evidenceSniperMaxSec: string;
   evidenceCrossThreadOrigin: string;
+  evidenceAiSlopSignal: string;
 }
 
 const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
@@ -2646,6 +2650,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     bookmarkGem: (p) => `💎 High-Save ${p}`,
     lowReplyViral: (r) =>
       `🎯 High views · ${r} ${r === 1 ? 'reply' : 'replies'}`,
+    communityNote: '📝 Community Note',
     sniperReply: (s) => `⚡ ${s}s bot reply`,
     lateCopypasta: (h, d) => `📋 Duplicate · ${d} after @${h}`,
     rageBait: '🔥 High controversy',
@@ -2668,6 +2673,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} bookmarks vs ${l} likes (${p} save-to-like ratio)`,
     explainLowReplyViral: (v, r) =>
       `${v} views with open replies and only ${r} ${r === 1 ? 'reply' : 'replies'} so far`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Readers added context: ${summary}`
+        : 'Readers added a Community Note to fact-check or add context to this post',
     explainHollowLikes: (l, v, s) =>
       `${l} likes on ${v} views with only ${s} bookmarks — abnormal like ratio`,
     explainRageBait: (rq, l) =>
@@ -2693,9 +2702,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Auto-sniper reply (${s}s after post)`,
     replyCrossThreadReason: (h) =>
       `Cross-thread copypasta reply${h ? ` (from @${h})` : ''}`,
+    replyAiSlopReason: 'Templated AI-slop reply',
     evidenceSniperSec: 'Reply latency (s)',
     evidenceSniperMaxSec: 'Max bot latency (s)',
     evidenceCrossThreadOrigin: 'First seen on',
+    evidenceAiSlopSignal: 'Matched AI pattern',
   },
   'zh-CN': {
     justNow: '刚刚',
@@ -2707,6 +2718,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 潜力热帖 ${r}`,
     bookmarkGem: (p) => `💎 高藏干货 ${p}`,
     lowReplyViral: (r) => `🎯 高流低评 ${r}评`,
+    communityNote: '📝 社区附注',
     sniperReply: (s) => `⚡ ${s}s 秒回脚本`,
     lateCopypasta: (h, d) => `📋 撞文案·晚于 @${h} ${d}`,
     rageBait: '🔥 高争议帖',
@@ -2729,6 +2741,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${l} 次点赞伴随 ${s} 次收藏（收藏 ÷ 点赞 = ${p}）`,
     explainLowReplyViral: (v, r) =>
       `${v} 浏览且未锁评，目前仅 ${r} 条评论，评论区清爽不拥挤`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `读者补充了背景信息：${summary}`
+        : '该帖带有 X 社区附注（事实核查 / 背景纠偏），已自动屏蔽高信号推荐',
     explainHollowLikes: (l, v, s) =>
       `${v} 浏览却有 ${l} 赞，但仅 ${s} 次收藏，疑似异常买赞刷量`,
     explainRageBait: (rq, l) =>
@@ -2754,9 +2770,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `评论区秒回脚本（原帖发出 ${s}s 内抢评）`,
     replyCrossThreadReason: (h) =>
       `跨帖复读水评${h ? `（照搬 @${h}）` : ''}`,
+    replyAiSlopReason: '疑似 AI 模板水评',
     evidenceSniperSec: '抢评耗时(秒)',
     evidenceSniperMaxSec: '秒回阈值(秒)',
     evidenceCrossThreadOrigin: '首发来源',
+    evidenceAiSlopSignal: '命中 AI 特征',
   },
   'zh-TW': {
     justNow: '剛剛',
@@ -2768,6 +2786,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 潛力熱貼 ${r}`,
     bookmarkGem: (p) => `💎 高藏乾貨 ${p}`,
     lowReplyViral: (r) => `🎯 高流低評 ${r}評`,
+    communityNote: '📝 社群備註',
     sniperReply: (s) => `⚡ ${s}s 秒回腳本`,
     lateCopypasta: (h, d) => `📋 撞文案·晚於 @${h} ${d}`,
     rageBait: '🔥 高爭議貼',
@@ -2790,6 +2809,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${l} 次按讚伴隨 ${s} 次書籤收藏（收藏 ÷ 按讚 = ${p}）`,
     explainLowReplyViral: (v, r) =>
       `${v} 瀏覽且未鎖評，目前僅 ${r} 則留言，討論區清爽不擁擠`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `讀者補充了背景資訊：${summary}`
+        : '此貼文帶有 X 社群備註（事實查核 / 背景糾偏），已自動排除高訊號推薦',
     explainHollowLikes: (l, v, s) =>
       `${v} 瀏覽卻有 ${l} 讚，但僅 ${s} 次收藏，疑似異常刷讚`,
     explainRageBait: (rq, l) =>
@@ -2815,9 +2838,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `留言區秒回腳本（原貼發出 ${s}s 內搶評）`,
     replyCrossThreadReason: (h) =>
       `跨貼複讀灌水${h ? `（照搬 @${h}）` : ''}`,
+    replyAiSlopReason: '疑似 AI 模板灌水留言',
     evidenceSniperSec: '搶評耗時(秒)',
     evidenceSniperMaxSec: '秒回門檻(秒)',
     evidenceCrossThreadOrigin: '首發來源',
+    evidenceAiSlopSignal: '命中 AI 特徵',
   },
   ja: {
     justNow: 'たった今',
@@ -2829,6 +2854,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 初動急伸 ${r}`,
     bookmarkGem: (p) => `💎 高保存良質 ${p}`,
     lowReplyViral: (r) => `🎯 高閲覧・返信${r}件`,
+    communityNote: '📝 コミュニティノート',
     sniperReply: (s) => `⚡ ${s}秒自動リプ`,
     lateCopypasta: (h, d) => `📋 同文・@${h} より${d}後`,
     rageBait: '🔥 炎上・議論過多',
@@ -2851,6 +2877,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `いいね${l}件に対しブックマーク${s}件（保存/いいね比 ${p}）`,
     explainLowReplyViral: (v, r) =>
       `閲覧${v}・返信開放中で現在${r}件のみ（穏やかな返信欄）`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `読者による背景情報: ${summary}`
+        : 'コミュニティノート（事実確認・補足）が付与された投稿です',
     explainHollowLikes: (l, v, s) =>
       `閲覧${v}でいいね${l}件・保存${s}件のみ（不自然な比率）`,
     explainRageBait: (rq, l) =>
@@ -2876,9 +2906,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `超高速自動リプボット（投稿後 ${s}秒）`,
     replyCrossThreadReason: (h) =>
       `スレッド横断コピペリプ${h ? ` (@${h} と同一)` : ''}`,
+    replyAiSlopReason: 'AI テンプレート自動返信疑い',
     evidenceSniperSec: '返信までの秒数',
     evidenceSniperMaxSec: '自動判定上限(秒)',
     evidenceCrossThreadOrigin: '初出アカウント',
+    evidenceAiSlopSignal: 'AI パターン',
   },
   ko: {
     justNow: '방금',
@@ -2890,6 +2922,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 초기 급상승 ${r}`,
     bookmarkGem: (p) => `💎 고저장 알짜 ${p}`,
     lowReplyViral: (r) => `🎯 고조회·답글 ${r}개`,
+    communityNote: '📝 커뮤니티 노트',
     sniperReply: (s) => `⚡ ${s}초 자동답글`,
     lateCopypasta: (h, d) => `📋 중복글·@${h} 보다 ${d} 늦음`,
     rageBait: '🔥 논쟁·어그로 주의',
@@ -2912,6 +2945,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `좋아요 ${l}개 대비 북마크 ${s}개 (저장 비율 ${p})`,
     explainLowReplyViral: (v, r) =>
       `조회 ${v}·답글 열림 상태에서 현재 답글 ${r}개뿐인 쾌적한 글`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `독자 배경 설명: ${summary}`
+        : '커뮤니티 노트(팩트체크/맥락 보완)가 추가된 게시물입니다',
     explainHollowLikes: (l, v, s) =>
       `조회 ${v}에 좋아요 ${l}개·북마크 ${s}개로 비정상 비율 의심`,
     explainRageBait: (rq, l) =>
@@ -2937,9 +2974,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `초고속 자동 답글 봇 (원글 게시 ${s}초 만)`,
     replyCrossThreadReason: (h) =>
       `스레드 간 복붙 도배 답글${h ? ` (@${h})` : ''}`,
+    replyAiSlopReason: 'AI 템플릿 스팸 답글 의심',
     evidenceSniperSec: '답글 소요(초)',
     evidenceSniperMaxSec: '초고속 기준(초)',
     evidenceCrossThreadOrigin: '최초 출처',
+    evidenceAiSlopSignal: 'AI 패턴',
   },
   es: {
     justNow: 'Ahora',
@@ -2951,6 +2990,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 Despegue ${r}`,
     bookmarkGem: (p) => `💎 Alto guardado ${p}`,
     lowReplyViral: (r) => `🎯 Alto alcance · ${r} resp.`,
+    communityNote: '📝 Nota de comunidad',
     sniperReply: (s) => `⚡ Bot en ${s}s`,
     lateCopypasta: (h, d) => `📋 Duplicado · ${d} tras @${h}`,
     rageBait: '🔥 Alta polémica',
@@ -2966,6 +3006,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} guardados frente a ${l} likes (${p} de ratio)`,
     explainLowReplyViral: (v, r) =>
       `${v} vistas con respuestas abiertas y solo ${r} respuestas`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Los lectores añadieron contexto: ${summary}`
+        : 'Este post incluye una Nota de la Comunidad para verificar o añadir contexto',
     explainHollowLikes: (l, v, s) =>
       `${l} likes en ${v} vistas con solo ${s} guardados`,
     explainRageBait: (rq, l) =>
@@ -2991,9 +3035,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Respuesta automática ultrarrápida (${s}s)`,
     replyCrossThreadReason: (h) =>
       `Copypasta entre hilos${h ? ` (de @${h})` : ''}`,
+    replyAiSlopReason: 'Respuesta genérica de plantilla IA',
     evidenceSniperSec: 'Latencia (s)',
     evidenceSniperMaxSec: 'Umbral bot (s)',
     evidenceCrossThreadOrigin: 'Visto antes en',
+    evidenceAiSlopSignal: 'Patrón IA',
   },
   pt: {
     justNow: 'Agora',
@@ -3005,6 +3051,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 Em alta ${r}`,
     bookmarkGem: (p) => `💎 Alto salvamento ${p}`,
     lowReplyViral: (r) => `🎯 Alto alcance · ${r} resp.`,
+    communityNote: '📝 Nota da comunidade',
     sniperReply: (s) => `⚡ Bot em ${s}s`,
     lateCopypasta: (h, d) => `📋 Duplicado · ${d} após @${h}`,
     rageBait: '🔥 Alta polêmica',
@@ -3020,6 +3067,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} salvamentos para ${l} curtidas (proporção de ${p})`,
     explainLowReplyViral: (v, r) =>
       `${v} visualizações com respostas abertas e apenas ${r} respostas`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Leitores adicionaram contexto: ${summary}`
+        : 'Este post tem uma Nota da Comunidade com verificação ou contexto extra',
     explainHollowLikes: (l, v, s) =>
       `${l} curtidas em ${v} views com apenas ${s} salvamentos`,
     explainRageBait: (rq, l) =>
@@ -3045,9 +3096,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Resposta automática instantânea (${s}s)`,
     replyCrossThreadReason: (h) =>
       `Copypasta entre tópicos${h ? ` (de @${h})` : ''}`,
+    replyAiSlopReason: 'Resposta genérica de modelo de IA',
     evidenceSniperSec: 'Latência (s)',
     evidenceSniperMaxSec: 'Limite bot (s)',
     evidenceCrossThreadOrigin: 'Origem anterior',
+    evidenceAiSlopSignal: 'Padrão IA',
   },
   fr: {
     justNow: 'À l’instant',
@@ -3059,6 +3112,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 Percée ${r}`,
     bookmarkGem: (p) => `💎 Fort signet ${p}`,
     lowReplyViral: (r) => `🎯 Fortes vues · ${r} rép.`,
+    communityNote: '📝 Note de communauté',
     sniperReply: (s) => `⚡ Bot en ${s}s`,
     lateCopypasta: (h, d) => `📋 Doublon · ${d} après @${h}`,
     rageBait: '🔥 Forte polémique',
@@ -3074,6 +3128,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} signets pour ${l} likes (ratio de ${p})`,
     explainLowReplyViral: (v, r) =>
       `${v} vues avec réponses ouvertes et seulement ${r} réponses`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Contexte ajouté par les lecteurs : ${summary}`
+        : 'Les lecteurs ont ajouté une Note de la communauté à ce post',
     explainHollowLikes: (l, v, s) =>
       `${l} likes sur ${v} vues mais seulement ${s} signets`,
     explainRageBait: (rq, l) =>
@@ -3099,9 +3157,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Réponse bot instantanée (${s}s après post)`,
     replyCrossThreadReason: (h) =>
       `Copié-collé inter-fils${h ? ` (de @${h})` : ''}`,
+    replyAiSlopReason: 'Réponse IA standardisée détectée',
     evidenceSniperSec: 'Délai réponse (s)',
     evidenceSniperMaxSec: 'Seuil bot (s)',
     evidenceCrossThreadOrigin: 'Vu d’abord chez',
+    evidenceAiSlopSignal: 'Motif IA',
   },
   de: {
     justNow: 'Gerade eben',
@@ -3113,6 +3173,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 Ausbruch ${r}`,
     bookmarkGem: (p) => `💎 Hohe Lesez. ${p}`,
     lowReplyViral: (r) => `🎯 Viel Reichw. · ${r} Antw.`,
+    communityNote: '📝 Community-Hinweis',
     sniperReply: (s) => `⚡ ${s}s Bot-Antwort`,
     lateCopypasta: (h, d) => `📋 Duplikat · ${d} nach @${h}`,
     rageBait: '🔥 Kontrovers',
@@ -3128,6 +3189,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} Lesezeichen bei ${l} Likes (${p} Speicherquote)`,
     explainLowReplyViral: (v, r) =>
       `${v} Aufrufe bei offenen Antworten und erst ${r} Antworten`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Leser-Kontext: ${summary}`
+        : 'Leser haben diesem Post einen Community-Hinweis hinzugefügt',
     explainHollowLikes: (l, v, s) =>
       `${l} Likes bei ${v} Aufrufen, aber nur ${s} Lesezeichen`,
     explainRageBait: (rq, l) =>
@@ -3153,9 +3218,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Sofortige Bot-Antwort (${s}s nach Post)`,
     replyCrossThreadReason: (h) =>
       `Thread-übergreifendes Copy-Paste${h ? ` (@${h})` : ''}`,
+    replyAiSlopReason: 'Schablonenhafte KI-Antwort erkannt',
     evidenceSniperSec: 'Antwortzeit (s)',
     evidenceSniperMaxSec: 'Bot-Schwelle (s)',
     evidenceCrossThreadOrigin: 'Zuerst bei',
+    evidenceAiSlopSignal: 'KI-Muster',
   },
   ru: {
     justNow: 'Только что',
@@ -3167,6 +3234,7 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     earlyBreakout: (r) => `🚀 Взлёт ${r}`,
     bookmarkGem: (p) => `💎 Много закл. ${p}`,
     lowReplyViral: (r) => `🎯 Высокий охват · ${r} отв.`,
+    communityNote: '📝 Заметка сообщества',
     sniperReply: (s) => `⚡ Бот за ${s}с`,
     lateCopypasta: (h, d) => `📋 Дубль · на ${d} позже @${h}`,
     rageBait: '🔥 Спорный пост',
@@ -3182,6 +3250,10 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
       `${s} закладок на ${l} лайков (доля сохранений ${p})`,
     explainLowReplyViral: (v, r) =>
       `${v} просмотров при открытых ответах и всего ${r} отв.`,
+    explainCommunityNote: (summary) =>
+      summary
+        ? `Контекст читателей: ${summary}`
+        : 'К этому посту добавлена Заметка сообщества (фактчек / контекст)',
     explainHollowLikes: (l, v, s) =>
       `${l} лайков на ${v} просмотров при всего ${s} закладках`,
     explainRageBait: (rq, l) =>
@@ -3207,9 +3279,11 @@ const POST_XRAY_MESSAGES_DICT: Record<SupportedLocale, PostXRayMessages> = {
     replySniperReason: (s) => `Мгновенный автоответ бота (${s}с)`,
     replyCrossThreadReason: (h) =>
       `Межтредовая копипаста${h ? ` (от @${h})` : ''}`,
+    replyAiSlopReason: 'Шаблонный ИИ-ответ',
     evidenceSniperSec: 'Задержка ответа (с)',
     evidenceSniperMaxSec: 'Порог бота (с)',
     evidenceCrossThreadOrigin: 'Первоисточник',
+    evidenceAiSlopSignal: 'ИИ-шаблон',
   },
 };
 

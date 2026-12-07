@@ -694,12 +694,22 @@ export async function setListsSceneModeViaUi(
   const toggleBtn = rulesPage
     .locator('.scene-modes-toggle, [data-kxc-scene-modes-toggle]')
     .first();
+  await toggleBtn.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined);
   if ((await toggleBtn.count()) > 0) {
     const expanded = await toggleBtn.getAttribute('aria-expanded');
-    if (expanded === 'false') {
+    if (expanded !== 'true') {
       await toggleBtn.click();
     }
   }
+
+  // Wait for scene-mode rows to mount after expanding disclosure
+  const listsRow = rulesPage
+    .locator(
+      '[data-scene-mode-row="lists"], [data-scene="lists"], [data-testid="scene-mode-lists"], .scene-modes-row'
+    )
+    .filter({ hasText: /\blists\b/i })
+    .first();
+  await listsRow.waitFor({ state: 'visible', timeout: 8_000 });
 
   // Verify Bookmarks ad-only note is displayed in Per-Scene Display Overrides
   const boxText = await rulesPage
@@ -710,18 +720,6 @@ export async function setListsSceneModeViaUi(
     /bookmark/i.test(boxText),
     `Expected Per-Scene Display Overrides to mention Bookmarks ad-only protection, got: ${boxText.slice(0, 300)}`
   );
-
-  // Tier 1 explicit attribute -> Tier 2 semantic row containing "Lists"
-  let listsRow: Locator = rulesPage
-    .locator('[data-scene-mode-row="lists"], [data-scene="lists"], [data-testid="scene-mode-lists"]')
-    .first();
-  if ((await listsRow.count()) === 0) {
-    listsRow = rulesPage
-      .locator('.scene-modes-row, [role="group"]')
-      .filter({ hasText: /\blists\b/i })
-      .first();
-  }
-  await listsRow.waitFor({ state: 'visible', timeout: 8_000 });
 
   const modeLabelPattern =
     targetMode === 'inherit'

@@ -16,7 +16,7 @@ export const de: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Datenschutz',
     github: 'GitHub',
-    downloadCta: 'v0.8.0 holen',
+    downloadCta: 'v0.9.0 holen',
     addToChrome: 'Zu Chrome hinzufügen',
     cwsBadge: 'In Chrome Web Store Prüfung',
     cwsReviewBadge: 'In Chrome Web Store Prüfung',
@@ -32,8 +32,8 @@ export const de: TranslationDictionary = {
     headlineHighlight: 'Timeline und Antworten auf X zurück',
     subheadline:
       'Local-First X-Cockpit in < 1ms direkt auf X-GraphQL: Rechtsklick Quick Peek mit 0ms Split-Theatre-Video, Post X-Ray & lokalem 48h-Signal-Radar, Avatar-dHash-Imitator-Radar und privatem Notizbuch – ohne neue Berechtigungen.',
-    ctaDownload: 'Release herunterladen (v0.8.0)',
-    ctaPrimary: 'Release herunterladen (v0.8.0)',
+    ctaDownload: 'Release herunterladen (v0.9.0)',
+    ctaPrimary: 'Release herunterladen (v0.9.0)',
     ctaStore: 'Zu Chrome hinzufügen',
     ctaSecondary: 'Quellcode auf GitHub ansehen',
     ctaGitHub: 'Quellcode auf GitHub ansehen',
@@ -83,7 +83,7 @@ export const de: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.8.0 ist live! Rechtsklick Quick Peek + 0ms Split-Theatre-Video, Post X-Ray & 48h-Signal-Radar, dHash-Imitator-Radar und <1ms lokaler Filter – weiterhin nur 2 Berechtigungen.',
+        'KeepXClean v0.9.0 ist live! Rechtsklick Quick Peek + 0ms Split-Theatre-Video, Post X-Ray & 48h-Signal-Radar, dHash-Imitator-Radar und <1ms lokaler Filter – weiterhin nur 2 Berechtigungen.',
       time: '2 Std.',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const de: TranslationDictionary = {
         desc: 'Standardmäßig signals_only ohne Hover-Popups, integrierte Imitator-/Umbenennungs-Hinweise im Popover sowie eine ES6-XMLHttpRequest-Unterklasse für konfliktfreien Betrieb mit uBlock Origin Lite.',
       },
     },
+    v090Highlights: {
+      badge: 'Neu in v0.9 · Komplettes Lese- & Signal-Cockpit',
+      title: 'Community-Hinweise, Umfragen, Video-Speed & Tastatur ohne Extra-API',
+      communityNotesAndPolls: {
+        tag: 'Volle Treue',
+        title: 'Community-Hinweise, Umfragen & Rich-Link-Karten',
+        desc: 'Liest Community-Hinweise, 2–4-Optionen-Umfragen und Link-Vorschauen direkt aus GraphQL – sichtbar in Quick Peek & Post X-Ray, während markierte Posts automatisch vom Top-Signal-Radar ausgeschlossen werden.',
+      },
+      speedAndShortcuts: {
+        tag: 'Tastatur-Flow',
+        title: '0.75×–2× Videogeschwindigkeit & Ein-Tasten-Shortcuts',
+        desc: 'Wechseln Sie das Tempo direkt im Player oder Split-Theatre und steuern Sie per L (Like), B (Lesezeichen), T (Repost), R (Antwort), C (Kopie), S (Pin), W (Breit), M/F (Video) und ? (Hilfe).',
+      },
+      markdownVaultExport: {
+        tag: 'Wissens-Clip',
+        title: 'YAML-Frontmatter .md Download, Zitieren & Signal-Digest',
+        desc: 'Laden Sie Obsidian/Notion-fertige .md-Dateien inkl. Threads, X Articles, Umfragen und Community-Hinweisen herunter, zitieren Sie direkt oder exportieren Sie Ihr 48h-Signal-Radar.',
+      },
+      aiSlopAndUiClean: {
+        tag: 'Ruhiger Feed',
+        title: 'Lokaler KI-Schablonen-Schutz & erweiterte UI-Clean-Regler',
+        desc: 'Erkennt schablonenhafte KI-Antworten lokal (Standard im Strict-Preset) und ergänzt optionale Schalter für linke Menüleiste, „Folge ich“-Starttab und Ausblenden reiner Reposts.',
+      },
+    },
     v080Highlights: {
       badge: 'Neu in v0.8 · Quick Peek 2.0',
       title: 'Native Aktionen, J/K-Durchblättern, vollständige X-Artikel & Markdown-Export',
@@ -408,10 +432,10 @@ export const de: TranslationDictionary = {
     sectionDesc:
       'Release-ZIP herunterladen · Entpacken · Im Chrome-Entwicklermodus entpackte Erweiterung laden.',
     copyTooltip: 'chrome://extensions kopieren',
-    readyStatus: 'KeepXClean v0.8.0 · Bereit zur Bereinigung',
+    readyStatus: 'KeepXClean v0.9.0 · Bereit zur Bereinigung',
     step1Title: 'Schritt 1: Release-Paket (.zip) herunterladen',
     step1Desc:
-      'Laden Sie die neueste keepxclean-Datei (v0.8.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
+      'Laden Sie die neueste keepxclean-Datei (v0.9.0) von GitHub Releases herunter und entpacken Sie sie in einen Ordner.',
     step1Action: 'Release-ZIP herunterladen',
     step2Title: 'Schritt 2: Entwicklermodus aktivieren',
     step2Desc:
@@ -480,7 +504,7 @@ export const de: TranslationDictionary = {
     install: 'Installationsanleitung',
     faq: 'FAQ',
     githubRepo: 'GitHub-Repository',
-    releaseZip: 'Release v0.8.0 (.zip)',
+    releaseZip: 'Release v0.9.0 (.zip)',
     statsApi: 'Statistik-API',
     issues: 'Issue-Tracker',
     privacyPolicy: 'Datenschutzerklärung (Zweisprachig)',

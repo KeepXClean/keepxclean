@@ -16,7 +16,7 @@ export const ru: TranslationDictionary = {
     faq: 'Вопросы и ответы',
     privacy: 'Конфиденциальность',
     github: 'GitHub',
-    downloadCta: 'Скачать v0.8.0',
+    downloadCta: 'Скачать v0.9.0',
     addToChrome: 'Добавить в Chrome',
     cwsBadge: 'На проверке в Chrome Web Store',
     cwsReviewBadge: 'На проверке в Chrome Web Store',
@@ -32,8 +32,8 @@ export const ru: TranslationDictionary = {
     headlineHighlight: 'ленту и ветки ответов в X',
     subheadline:
       'Local-first панель управления для X за < 1 мс прямо на GraphQL: Quick Peek по правому клику с плавающим Split-Theatre видео (0 мс), Post X-Ray и локальный радар 48 ч, dHash-радар самозванцев и приватные заметки — без новых разрешений.',
-    ctaDownload: 'Скачать релиз (v0.8.0)',
-    ctaPrimary: 'Скачать релиз (v0.8.0)',
+    ctaDownload: 'Скачать релиз (v0.9.0)',
+    ctaPrimary: 'Скачать релиз (v0.9.0)',
     ctaStore: 'Добавить в Chrome',
     ctaSecondary: 'Исходный код на GitHub',
     ctaGitHub: 'Исходный код на GitHub',
@@ -83,7 +83,7 @@ export const ru: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.8.0 вышел! Quick Peek по правому клику + плавающее Split-Theatre видео (0 мс), Post X-Ray и радар 48 ч, dHash-радар самозванцев и локальная очистка <1 мс — по-прежнему только 2 разрешения.',
+        'KeepXClean v0.9.0 вышел! Quick Peek по правому клику + плавающее Split-Theatre видео (0 мс), Post X-Ray и радар 48 ч, dHash-радар самозванцев и локальная очистка <1 мс — по-прежнему только 2 разрешения.',
       time: '2 ч',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const ru: TranslationDictionary = {
         desc: 'По умолчанию включён режим signals_only без всплытия при наведении, в карточку встроены предупреждения о клонах и переименованиях, а ES6-подкласс XMLHttpRequest без конфликтов работает с uBlock Origin Lite.',
       },
     },
+    v090Highlights: {
+      badge: 'Новое в v0.9 · Полный кокпит чтения и сигналов',
+      title: 'Заметки сообщества, опросы, скорость видео и хоткеи без лишних запросов',
+      communityNotesAndPolls: {
+        tag: 'Полный контекст',
+        title: 'Заметки сообщества, опросы и карточки ссылок',
+        desc: 'Извлекает Заметки сообщества, опросы (2–4 варианта) и превью ссылок прямо из GraphQL, показывая их в Quick Peek и Post X-Ray и защищая радар Топ-сигналов от спорных постов.',
+      },
+      speedAndShortcuts: {
+        tag: 'Клавиатура',
+        title: 'Скорость видео 0.75×–2× и одноклавишные шорткаты',
+        desc: 'Переключайте скорость видео прямо в окне и Split-Theatre, а также управляйте клавишами L (Лайк), B (Закладка), T (Репост), R (Ответ), C (Копия), S (Закрепить), W (Широко), M/F и ? (Справка).',
+      },
+      markdownVaultExport: {
+        tag: 'Экспорт .md',
+        title: 'Скачивание .md с YAML Frontmatter, Цитата и дайджест сигналов',
+        desc: 'Сохраняйте готовые для Obsidian/Notion .md-файлы с тредами, X Articles, опросами и заметками, цитируйте в 1 клик и выгружайте 48ч радар Топ-сигналов в Markdown-дайджест.',
+      },
+      aiSlopAndUiClean: {
+        tag: 'Чистая лента',
+        title: 'Локальная защита от шаблонных ИИ-ответов и расширенный UI Clean',
+        desc: 'Добавлена локальная эвристика против шаблонных ИИ-ответов (включена в «Строгом» профиле), скрытие промо в левом меню, вкладка «Подписки» по умолчанию и скрытие чистых репостов.',
+      },
+    },
     v080Highlights: {
       badge: 'Новое в v0.8 · Quick Peek 2.0',
       title: 'Нативные действия, переключение J/K, статьи X целиком и экспорт в Markdown',
@@ -408,10 +432,10 @@ export const ru: TranslationDictionary = {
     sectionDesc:
       'Скачать архив ZIP · Распаковать · Включить режим разработчика в Chrome и загрузить.',
     copyTooltip: 'Копировать chrome://extensions',
-    readyStatus: 'KeepXClean v0.8.0 · Готов к очистке',
+    readyStatus: 'KeepXClean v0.9.0 · Готов к очистке',
     step1Title: 'Шаг 1: Скачать архив (.zip)',
     step1Desc:
-      'Скачайте свежий архив keepxclean (v0.8.0) на странице GitHub Releases и распакуйте в удобную папку.',
+      'Скачайте свежий архив keepxclean (v0.9.0) на странице GitHub Releases и распакуйте в удобную папку.',
     step1Action: 'Скачать архив ZIP',
     step2Title: 'Шаг 2: Включить режим разработчика',
     step2Desc:
@@ -480,7 +504,7 @@ export const ru: TranslationDictionary = {
     install: 'Установка',
     faq: 'Вопросы и ответы',
     githubRepo: 'Репозиторий GitHub',
-    releaseZip: 'Релиз v0.8.0 (.zip)',
+    releaseZip: 'Релиз v0.9.0 (.zip)',
     statsApi: 'API статистики',
     issues: 'Трекер проблем',
     privacyPolicy: 'Политика конфиденциальности (Двуязычная)',

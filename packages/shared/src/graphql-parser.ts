@@ -15,8 +15,13 @@ import type {
   ExtractedArticleBlockKind,
   ExtractedArticleSpan,
   ExtractedAuthor,
+  ExtractedCommunityNote,
+  ExtractedCommunityNoteUrl,
+  ExtractedLinkCard,
   ExtractedMediaItem,
   ExtractedMediaType,
+  ExtractedPoll,
+  ExtractedPollChoice,
   ExtractedTweet,
   FilterConfig,
   FocalTweetAuthor,
@@ -928,6 +933,431 @@ function extractReplyRestriction(rawTweet: any): ReplyRestrictionKind | undefine
 }
 
 const SAFE_TWIMG_HOST_RE = /^(?:pbs|video|abs)\.twimg\.com$/i;
+const X_TRACKING_HOST_RE = /^(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)$/i;
+const X_TRACKING_QUERY_PARAMS = ['s', 't', 'ref_src', 'ref_url', 'twclid'] as const;
+
+export function stripXTrackingParams(rawUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      X_TRACKING_HOST_RE.test(parsed.hostname)
+    ) {
+      for (const param of X_TRACKING_QUERY_PARAMS) {
+        parsed.searchParams.delete(param);
+      }
+      return parsed.toString();
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function isSafeExternalHttpUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function readCardBindingMap(card: any): Map<string, any> {
+  const map = new Map<string, unknown>();
+  if (!card || typeof card !== 'object') return map;
+  const root = card.legacy && typeof card.legacy === 'object' ? card.legacy : card;
+  const bindings = root.binding_values ?? card.binding_values;
+  if (Array.isArray(bindings)) {
+    for (const item of bindings) {
+      if (item && typeof item === 'object' && typeof item.key === 'string') {
+        map.set(item.key.toLowerCase(), item.value ?? item);
+      }
+    }
+  } else if (bindings && typeof bindings === 'object') {
+    for (const key of Object.keys(bindings)) {
+      map.set(key.toLowerCase(), bindings[key]);
+    }
+  }
+  return map;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getBindingString(map: Map<string, any>, key: string): string | undefined {
+  const entry = map.get(key.toLowerCase());
+  if (typeof entry === 'string') return entry;
+  if (entry && typeof entry === 'object') {
+    if (typeof entry.string_value === 'string') return entry.string_value;
+    if (typeof entry.value?.string_value === 'string') return entry.value.string_value;
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getBindingBoolean(map: Map<string, any>, key: string): boolean | undefined {
+  const entry = map.get(key.toLowerCase());
+  if (typeof entry === 'boolean') return entry;
+  if (entry && typeof entry === 'object') {
+    if (typeof entry.boolean_value === 'boolean') return entry.boolean_value;
+    if (typeof entry.value?.boolean_value === 'boolean') return entry.value.boolean_value;
+    if (typeof entry.string_value === 'string') {
+      if (entry.string_value.toLowerCase() === 'true') return true;
+      if (entry.string_value.toLowerCase() === 'false') return false;
+    }
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getBindingImage(map: Map<string, any>, keys: readonly string[]): { url: string; alt?: string } | undefined {
+  for (const key of keys) {
+    const entry = map.get(key.toLowerCase());
+    if (!entry || typeof entry !== 'object') continue;
+    const img = entry.image_value ?? entry.value?.image_value ?? entry;
+    const rawUrl = img?.url;
+    if (isSafeTwimgMediaUrl(rawUrl)) {
+      const alt =
+        typeof img?.alt === 'string' && img.alt.trim()
+          ? img.alt.trim().slice(0, 240)
+          : undefined;
+      return { url: rawUrl.trim(), ...(alt ? { alt } : {}) };
+    }
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function extractCommunityNote(...rawTweets: any[]): ExtractedCommunityNote | undefined {
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const pivot = rt.birdwatch_pivot ?? rt.birdwatch_pivot_v2;
+    if (!pivot || typeof pivot !== 'object') continue;
+
+    const rawSubtitleObj =
+      pivot.subtitle && typeof pivot.subtitle === 'object'
+        ? pivot.subtitle
+        : undefined;
+    const rawNoteObj =
+      pivot.note && typeof pivot.note === 'object' ? pivot.note : undefined;
+
+    const rawText =
+      (typeof rawSubtitleObj?.text === 'string' && rawSubtitleObj.text.trim()) ||
+      (typeof rawNoteObj?.text === 'string' && rawNoteObj.text.trim()) ||
+      (typeof pivot.subtitle === 'string' && pivot.subtitle.trim()) ||
+      (typeof pivot.summary === 'string' && pivot.summary.trim()) ||
+      '';
+    if (!rawText) continue;
+
+    const text = rawText.slice(0, 2000);
+    const shortTitleRaw =
+      (typeof pivot.shorttitle === 'string' && pivot.shorttitle.trim()) ||
+      (typeof pivot.title === 'string' && pivot.title.trim()) ||
+      undefined;
+    const shortTitle = shortTitleRaw ? shortTitleRaw.slice(0, 160) : undefined;
+    const subtitleRaw =
+      typeof pivot.footer?.text === 'string' && pivot.footer.text.trim()
+        ? pivot.footer.text.trim().slice(0, 200)
+        : undefined;
+
+    const urls: ExtractedCommunityNoteUrl[] = [];
+    const seenUrls = new Set<string>();
+    const entityLists = [rawSubtitleObj?.entities, rawNoteObj?.entities];
+    for (const list of entityLists) {
+      if (!Array.isArray(list)) continue;
+      for (const ent of list) {
+        if (urls.length >= 8) break;
+        const candidate = ent?.ref?.url ?? ent?.url;
+        if (!isSafeExternalHttpUrl(candidate)) continue;
+        const cleaned = stripXTrackingParams(candidate);
+        if (seenUrls.has(cleaned)) continue;
+        seenUrls.add(cleaned);
+        let label = '';
+        if (
+          typeof ent?.fromIndex === 'number' &&
+          typeof ent?.toIndex === 'number' &&
+          ent.fromIndex >= 0 &&
+          ent.toIndex > ent.fromIndex &&
+          ent.toIndex <= text.length
+        ) {
+          label = text.slice(ent.fromIndex, ent.toIndex).trim();
+        }
+        if (!label) {
+          try {
+            label = new URL(cleaned).hostname.replace(/^www\./i, '');
+          } catch {
+            label = cleaned;
+          }
+        }
+        urls.push({ label: label.slice(0, 120), url: cleaned });
+      }
+    }
+
+    return {
+      text,
+      ...(shortTitle ? { shortTitle } : {}),
+      ...(subtitleRaw ? { subtitle: subtitleRaw } : {}),
+      ...(urls.length > 0 ? { urls } : {}),
+    };
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function extractPoll(...rawTweets: any[]): ExtractedPoll | undefined {
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const card = rt.card;
+    if (!card || typeof card !== 'object') continue;
+    const root = card.legacy && typeof card.legacy === 'object' ? card.legacy : card;
+    const cardName = String(root.name ?? card.name ?? '').toLowerCase();
+    const map = readCardBindingMap(card);
+    if (
+      !cardName.includes('poll') &&
+      !(map.has('choice1_label') && map.has('choice2_label'))
+    ) {
+      continue;
+    }
+
+    const rawChoices: Array<{ label: string; count: number }> = [];
+    for (let i = 1; i <= 4; i++) {
+      const label = getBindingString(map, `choice${i}_label`)?.trim();
+      if (!label) continue;
+      const countRaw = getBindingString(map, `choice${i}_count`);
+      const parsedCount = countRaw !== undefined ? Number(countRaw) : 0;
+      const count =
+        Number.isFinite(parsedCount) && parsedCount >= 0
+          ? Math.floor(parsedCount)
+          : 0;
+      rawChoices.push({ label: label.slice(0, 160), count });
+    }
+    if (rawChoices.length < 2) continue;
+
+    const totalVotes = rawChoices.reduce((sum, c) => sum + c.count, 0);
+    const choices: ExtractedPollChoice[] = rawChoices.map((c) => ({
+      label: c.label,
+      count: c.count,
+      pct:
+        totalVotes > 0
+          ? Math.round((c.count / totalVotes) * 1000) / 10
+          : 0,
+    }));
+    const isFinal = getBindingBoolean(map, 'counts_are_final') ?? false;
+    const endRaw = getBindingString(map, 'end_datetime_utc');
+    const parsedEnd = endRaw ? Date.parse(endRaw) : NaN;
+    const endAtMs = Number.isFinite(parsedEnd) ? parsedEnd : undefined;
+
+    return {
+      choices,
+      totalVotes,
+      isFinal,
+      ...(endAtMs !== undefined ? { endAtMs } : {}),
+    };
+  }
+  return undefined;
+}
+
+const SKIP_LINK_CARD_NAME_RE =
+  /(?:poll\dchoice|amplify|broadcast|live_event|audiospace|periscope|direct_store_link|message_me|tweet_video|unified_card_video)/i;
+
+export function extractLinkCard(
+  urlMap: Record<string, string> | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ...rawTweets: any[]
+): ExtractedLinkCard | undefined {
+  const resolveUrl = (raw: string | undefined): string | undefined => {
+    if (!raw || typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const mapped =
+      urlMap?.[trimmed] ??
+      urlMap?.[trimmed.replace(/^http:\/\//i, 'https://')] ??
+      trimmed;
+    if (!isSafeExternalHttpUrl(mapped)) return undefined;
+    return stripXTrackingParams(mapped);
+  };
+
+  for (const rt of rawTweets) {
+    if (!rt || typeof rt !== 'object') continue;
+    const card = rt.card;
+    if (!card || typeof card !== 'object') continue;
+    const root = card.legacy && typeof card.legacy === 'object' ? card.legacy : card;
+    const cardName = String(root.name ?? card.name ?? '').toLowerCase();
+    if (SKIP_LINK_CARD_NAME_RE.test(cardName)) continue;
+
+    const map = readCardBindingMap(card);
+    if (map.has('choice1_label') && map.has('choice2_label')) continue;
+
+    const unifiedRaw = getBindingString(map, 'unified_card');
+    if (unifiedRaw && unifiedRaw.length > 2 && unifiedRaw.length <= 32768) {
+      try {
+        const uc = JSON.parse(unifiedRaw);
+        let destUrl: string | undefined;
+        let vanityDomain: string | undefined;
+        if (uc?.destination_objects && typeof uc.destination_objects === 'object') {
+          for (const dest of Object.values(uc.destination_objects) as Array<
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            Record<string, any>
+          >) {
+            const urlData = dest?.data?.url_data;
+            const resolved = resolveUrl(urlData?.url);
+            if (resolved) {
+              destUrl = resolved;
+              if (typeof urlData?.vanity_url === 'string' && urlData.vanity_url.trim()) {
+                vanityDomain = urlData.vanity_url.trim();
+              }
+              break;
+            }
+          }
+        }
+        let title: string | undefined;
+        let description: string | undefined;
+        if (uc?.component_objects && typeof uc.component_objects === 'object') {
+          for (const comp of Object.values(uc.component_objects) as Array<
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            Record<string, any>
+          >) {
+            const d = comp?.data;
+            if (d && typeof d === 'object') {
+              const t =
+                typeof d.title === 'string'
+                  ? d.title
+                  : typeof d.title?.content === 'string'
+                    ? d.title.content
+                    : undefined;
+              const sub =
+                typeof d.subtitle === 'string'
+                  ? d.subtitle
+                  : typeof d.subtitle?.content === 'string'
+                    ? d.subtitle.content
+                    : undefined;
+              if (!title && t && t.trim()) title = t.trim().slice(0, 240);
+              if (!description && sub && sub.trim()) {
+                description = sub.trim().slice(0, 360);
+              }
+            }
+          }
+        }
+        if (destUrl && title) {
+          let imageUrl: string | undefined;
+          let imageAlt: string | undefined;
+          if (uc?.media_entities && typeof uc.media_entities === 'object') {
+            for (const m of Object.values(uc.media_entities) as Array<
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              Record<string, any>
+            >) {
+              if (m?.type === 'photo' && isSafeTwimgMediaUrl(m?.media_url_https)) {
+                imageUrl = m.media_url_https.trim();
+                if (typeof m?.ext_alt_text === 'string' && m.ext_alt_text.trim()) {
+                  imageAlt = m.ext_alt_text.trim().slice(0, 240);
+                }
+                break;
+              }
+            }
+          }
+          try {
+            if (new URL(destUrl).hostname.toLowerCase() === 't.co') {
+              continue;
+            }
+          } catch {
+            continue;
+          }
+          const domain =
+            vanityDomain ||
+            (() => {
+              try {
+                return new URL(destUrl).hostname.replace(/^www\./i, '');
+              } catch {
+                return '';
+              }
+            })();
+          if (domain) {
+            return {
+              url: destUrl,
+              domain: domain.slice(0, 120),
+              title,
+              ...(description ? { description } : {}),
+              ...(imageUrl ? { imageUrl } : {}),
+              ...(imageAlt ? { imageAlt } : {}),
+              cardType: 'unified',
+            };
+          }
+        }
+      } catch {
+        // Ignore malformed unified_card JSON
+      }
+    }
+
+    const title = getBindingString(map, 'title')?.trim();
+    const resolvedUrl =
+      resolveUrl(getBindingString(map, 'card_url')) ??
+      resolveUrl(typeof root.url === 'string' ? root.url : undefined) ??
+      resolveUrl(typeof card.url === 'string' ? card.url : undefined);
+    if (!title || !resolvedUrl) continue;
+
+    // Skip cards that merely point back to t.co unresolved or x.com/i/article (rendered by ArticleView)
+    try {
+      const parsed = new URL(resolvedUrl);
+      if (parsed.hostname.toLowerCase() === 't.co') continue;
+    } catch {
+      continue;
+    }
+
+    const description = getBindingString(map, 'description')?.trim().slice(0, 360);
+    const vanity =
+      getBindingString(map, 'vanity_url')?.trim() ||
+      getBindingString(map, 'domain')?.trim();
+    const domain =
+      vanity ||
+      (() => {
+        try {
+          return new URL(resolvedUrl).hostname.replace(/^www\./i, '');
+        } catch {
+          return '';
+        }
+      })();
+    if (!domain) continue;
+
+    const img = getBindingImage(map, [
+      'summary_photo_image_large',
+      'summary_photo_image',
+      'photo_image_full_size_large',
+      'photo_image_full_size',
+      'thumbnail_image_large',
+      'thumbnail_image',
+      'player_image_large',
+      'player_image',
+    ]);
+    const cardType: ExtractedLinkCard['cardType'] = cardName.includes(
+      'summary_large_image'
+    )
+      ? 'summary_large_image'
+      : cardName.includes('player')
+        ? 'player'
+        : 'summary';
+
+    return {
+      url: resolvedUrl,
+      domain: domain.slice(0, 120),
+      title: title.slice(0, 240),
+      ...(description ? { description } : {}),
+      ...(img?.url ? { imageUrl: img.url } : {}),
+      ...(img?.alt ? { imageAlt: img.alt } : {}),
+      cardType,
+    };
+  }
+  return undefined;
+}
 
 export function isSafeTwimgMediaUrl(raw: unknown): raw is string {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
@@ -1858,6 +2288,23 @@ export function extractTweetFromItemContent(
   const articleFields = retweetedRaw
     ? extractArticleFields(retweetedRaw, rawTweet)
     : extractArticleFields(rawTweet);
+  const communityNote = retweetedRaw
+    ? extractCommunityNote(retweetedRaw, rawTweet)
+    : extractCommunityNote(rawTweet);
+  const quotedCommunityNote = quotedRaw
+    ? extractCommunityNote(quotedRaw)
+    : undefined;
+  const poll = retweetedRaw
+    ? extractPoll(retweetedRaw, rawTweet)
+    : extractPoll(rawTweet);
+  const quotedPoll = quotedRaw ? extractPoll(quotedRaw) : undefined;
+  const linkCard = !articleFields.article && !poll
+    ? retweetedRaw
+      ? extractLinkCard(urlMap, retweetedRaw, rawTweet)
+      : extractLinkCard(urlMap, rawTweet)
+    : undefined;
+  const quotedLinkCard =
+    quotedRaw && !quotedPoll ? extractLinkCard(urlMap, quotedRaw) : undefined;
   const rawRetweetedId = retweetedRaw
     ? String(retweetedRaw.rest_id ?? retweetedRaw.legacy?.id_str ?? '')
     : '';
@@ -1995,6 +2442,12 @@ export function extractTweetFromItemContent(
       ? { articlePreview: articleFields.articlePreview }
       : {}),
     ...(articleFields.article ? { article: articleFields.article } : {}),
+    ...(communityNote ? { communityNote } : {}),
+    ...(quotedCommunityNote ? { quotedCommunityNote } : {}),
+    ...(poll ? { poll } : {}),
+    ...(quotedPoll ? { quotedPoll } : {}),
+    ...(linkCard ? { linkCard } : {}),
+    ...(quotedLinkCard ? { quotedLinkCard } : {}),
     ...(mediaAltText ? { mediaAltText } : {}),
     ...(mediaItems.length > 0 ? { mediaItems } : {}),
     ...(viewerFavorited !== undefined ? { viewerFavorited } : {}),
@@ -2348,6 +2801,21 @@ export function processGraphqlResponsePayload(
     }
 
     seenExtractedTweetIds.add(tweet.tweetId);
+
+    // Optional UI Clean: hide pure reposts (RTs, including RTs of Quote Tweets) in Following / Lists
+    // while preserving genuine Quote Tweets & original posts
+    if (
+      config.enabled &&
+      config.uiClean?.hideRepostsInFollowing &&
+      (timelineFeed === 'following' || timelineFeed === 'lists') &&
+      !tweet.isFocalTweet &&
+      (tweet.retweetedTweetId !== undefined ||
+        tweet.retweetedText !== undefined ||
+        tweet.retweetedAuthor !== undefined)
+    ) {
+      clutterStrippedCount += 1;
+      return true;
+    }
 
     recordAuthor(tweet.author);
     if (tweet.retweetedAuthor) {

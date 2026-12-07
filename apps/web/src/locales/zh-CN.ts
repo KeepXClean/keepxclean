@@ -16,7 +16,7 @@ export const zhCN: TranslationDictionary = {
     faq: '常见问答',
     privacy: '隐私政策',
     github: 'GitHub 源码',
-    downloadCta: '获取 v0.8.0',
+    downloadCta: '获取 v0.9.0',
     addToChrome: '添加至 Chrome',
     cwsBadge: 'Chrome 商店审核中',
     cwsReviewBadge: 'Chrome 商店审核中',
@@ -32,8 +32,8 @@ export const zhCN: TranslationDictionary = {
     headlineHighlight: 'X 时间线与评论区',
     subheadline:
       '直接解析 X 自身 GraphQL 响应，<1ms 本地执行：新增右键原地速览与 0ms 悬浮分屏视频、推文 X-Ray 与本机 48h 信号雷达、头像 dHash 高仿雷达及私人赛博记事本，功能翻倍依然仅需 2 项最小权限。',
-    ctaDownload: '下载 GitHub 发布版 (v0.8.0)',
-    ctaPrimary: '下载 GitHub 发布版 (v0.8.0)',
+    ctaDownload: '下载 GitHub 发布版 (v0.9.0)',
+    ctaPrimary: '下载 GitHub 发布版 (v0.9.0)',
     ctaStore: '添加至 Chrome',
     ctaSecondary: '查看 GitHub 源码',
     ctaGitHub: '查看 GitHub 源码',
@@ -83,7 +83,7 @@ export const zhCN: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.8.0 正式发布！右键原地速览 + 0ms 悬浮分屏影院视频、推文 X-Ray 与 48h 本机信号雷达、头像 dHash 高仿雷达与 <1ms 本地净空，始终仅需 2 项权限。',
+        'KeepXClean v0.9.0 正式发布！右键原地速览 + 0ms 悬浮分屏影院视频、推文 X-Ray 与 48h 本机信号雷达、头像 dHash 高仿雷达与 <1ms 本地净空，始终仅需 2 项权限。',
       time: '2小时前',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const zhCN: TranslationDictionary = {
         desc: '取消悬停自动弹窗并默认采用 signals_only 零打扰模式，浮层内联展示作者高仿/改名预警；重构 ES6 XMLHttpRequest 子类，与 uBlock Origin Lite 双向共存无冲突。',
       },
     },
+    v090Highlights: {
+      badge: 'v0.9 全面升级 · 完整阅读与信号驾驶舱',
+      title: '社区附注、投票、视频倍速与单键键盘流——零额外请求、零新增权限',
+      communityNotesAndPolls: {
+        tag: '内容全量',
+        title: '社区附注、投票进度条与富媒体外链卡',
+        desc: '直接从既有 GraphQL 流提取社区附注（Community Notes）、2–4 选项投票与外链预览卡；在 Quick Peek 与 Post X-Ray 同步展示附注，并自动一票否决被纠偏帖污染高信号雷达。',
+      },
+      speedAndShortcuts: {
+        tag: '键盘驾驶舱',
+        title: '0.75×–2× 视频倍速与窗口内单键快捷键',
+        desc: '在行内与悬浮分屏剧场直接切换视频倍速，搭配 L 赞 / B 收藏 / T 转推 / R 回复 / C 复制 / S 置顶 / W 宽屏 / M·F 视频操控及 ? 快捷键速查卡片，双手不离键盘刷完信息流。',
+      },
+      markdownVaultExport: {
+        tag: '知识剪藏',
+        title: 'YAML Frontmatter .md 下载、引用与高信号日报',
+        desc: '一键下载适配 Obsidian / Notion 的标准 .md 文件（完整保留长串、X Article、投票、外链卡与社区附注），补齐 Quote 引用入口，并支持将 48h 高信号雷达一键导出为 Markdown 日报。',
+      },
+      aiSlopAndUiClean: {
+        tag: '清爽精控',
+        title: '本地 AI 模板水评防御与信息流深度净化',
+        desc: '新增纯本地 <1ms AI 模板水评规则（严厉档默认开启，完整保留白名单/关注/高赞豁免），并新增左侧栏 Grok/Premium 隐藏、首页默认切至「正在关注」、关注/列表隐藏纯转推三项可选开关。',
+      },
+    },
     v080Highlights: {
       badge: 'v0.8 重磅升级 · Quick Peek 2.0 阅读互动工作台',
       title: '窗内原生互动、J/K 连续刷推、X 长文完整阅读与一键 Markdown 导出',
@@ -408,10 +432,10 @@ export const zhCN: TranslationDictionary = {
     sectionDesc:
       '下载 Release 压缩包 · 本地解压 · 打开 Chrome 开发者模式加载已解压程序。',
     copyTooltip: '复制 chrome://extensions',
-    readyStatus: 'KeepXClean v0.8.0 · 就绪可用',
+    readyStatus: 'KeepXClean v0.9.0 · 就绪可用',
     step1Title: '第一步：下载发布包 (.zip)',
     step1Desc:
-      '从 GitHub Releases 下载最新的 keepxclean-v0.8.0.zip 并解压到本地固定文件夹。',
+      '从 GitHub Releases 下载最新的 keepxclean-v0.9.0.zip 并解压到本地固定文件夹。',
     step1Action: '下载发布包 (.zip)',
     step2Title: '第二步：开启扩展开发者模式',
     step2Desc:
@@ -480,7 +504,7 @@ export const zhCN: TranslationDictionary = {
     install: '安装指南',
     faq: '常见问答',
     githubRepo: 'GitHub 仓库',
-    releaseZip: '发布包 v0.8.0 (.zip)',
+    releaseZip: '发布包 v0.9.0 (.zip)',
     statsApi: '社区防线 API',
     issues: '问题反馈',
     privacyPolicy: '隐私政策（双语）',

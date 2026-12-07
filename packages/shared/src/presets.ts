@@ -730,6 +730,7 @@ export const PRESET_DEFINITIONS: Record<
         blockSniperReplies: false,
         sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
         blockCrossThreadDuplicates: false,
+        blockAiSlopReplies: false,
       },
       engagementBait: {
         enabled: false,
@@ -794,6 +795,7 @@ export const PRESET_DEFINITIONS: Record<
         blockSniperReplies: true,
         sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
         blockCrossThreadDuplicates: true,
+        blockAiSlopReplies: false,
       },
       engagementBait: {
         enabled: true,
@@ -858,6 +860,7 @@ export const PRESET_DEFINITIONS: Record<
         blockSniperReplies: true,
         sniperMaxLatencySeconds: DEFAULT_SNIPER_MAX_LATENCY_SECONDS,
         blockCrossThreadDuplicates: true,
+        blockAiSlopReplies: true,
       },
       engagementBait: {
         enabled: true,

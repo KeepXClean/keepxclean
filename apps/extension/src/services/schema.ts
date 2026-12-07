@@ -17,6 +17,7 @@ import {
   mergeCloudKeywords,
   normalizeDomainRule,
   OBJECTIVE_BLOCK_REASON_TAGS,
+  QUICK_PEEK_PLAYBACK_RATES,
   RESERVED_X_PATHS,
   TWEET_LANGUAGE_CODES,
   validateRulePack,
@@ -35,6 +36,7 @@ import {
   type PostSignalSensitivity,
   type PostXRayConfig,
   type QuickPeekConfig,
+  type QuickPeekPlaybackRate,
   type QuickPeekReplyLoadMode,
   type SceneModeKey,
   type SceneModeOverride,
@@ -1018,21 +1020,21 @@ export function validateConfigWithErrors(
   if (x.uiClean !== undefined) {
     const rawUc = recordWithErrors(x.uiClean, 'uiClean', e);
     const mergedUc: UICleanConfig = createDefaultUICleanConfig();
-    for (const k of Object.keys(rawUc)) {
-      assert(
-        [
-          'hideSidebarTrends',
-          'hideSidebarWhoToFollow',
-          'hideFloatingGrok',
-        ].includes(k),
-        e.expectObject('uiClean')
-      );
-    }
-    for (const bk of [
+    const validUiCleanKeys = [
       'hideSidebarTrends',
       'hideSidebarWhoToFollow',
       'hideFloatingGrok',
-    ] as const) {
+      'hideLeftNavBloat',
+      'defaultFollowingTab',
+      'hideRepostsInFollowing',
+    ] as const;
+    for (const k of Object.keys(rawUc)) {
+      assert(
+        (validUiCleanKeys as readonly string[]).includes(k),
+        e.expectObject('uiClean')
+      );
+    }
+    for (const bk of validUiCleanKeys) {
       if (rawUc[bk] !== undefined) {
         mergedUc[bk] = boolWithErrors(rawUc[bk], `uiClean.${bk}`, e);
       }
@@ -1048,6 +1050,8 @@ export function validateConfigWithErrors(
           'enabled',
           'replyLoadMode',
           'copyFormat',
+          'enableShortcuts',
+          'playbackRate',
           'closeOnRightClick',
           'closeOnSpace',
           'closeOnMidOrDblClick',
@@ -1076,6 +1080,26 @@ export function validateConfigWithErrors(
       );
       if (rawQp.copyFormat === 'plain') {
         mergedQp.copyFormat = 'plain';
+      }
+    }
+    if (rawQp.enableShortcuts !== undefined) {
+      const val = boolWithErrors(
+        rawQp.enableShortcuts,
+        'quickPeek.enableShortcuts',
+        e
+      );
+      if (val === false) mergedQp.enableShortcuts = false;
+    }
+    if (rawQp.playbackRate !== undefined) {
+      assert(
+        typeof rawQp.playbackRate === 'number' &&
+          (QUICK_PEEK_PLAYBACK_RATES as readonly number[]).includes(
+            rawQp.playbackRate
+          ),
+        e.invalidNumber('quickPeek.playbackRate', true, false)
+      );
+      if (rawQp.playbackRate !== 1) {
+        mergedQp.playbackRate = rawQp.playbackRate as QuickPeekPlaybackRate;
       }
     }
     if (rawQp.closeOnRightClick !== undefined) {

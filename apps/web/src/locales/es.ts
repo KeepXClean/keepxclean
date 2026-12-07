@@ -16,7 +16,7 @@ export const es: TranslationDictionary = {
     faq: 'Preguntas',
     privacy: 'Privacidad',
     github: 'GitHub',
-    downloadCta: 'Obtener v0.8.0',
+    downloadCta: 'Obtener v0.9.0',
     addToChrome: 'Añadir a Chrome',
     cwsBadge: 'En revisión en Chrome Web Store',
     cwsReviewBadge: 'En revisión en Chrome Web Store',
@@ -32,8 +32,8 @@ export const es: TranslationDictionary = {
     headlineHighlight: 'tu timeline y respuestas de X',
     subheadline:
       'Cabina local-first sobre GraphQL de X en < 1ms: Quick Peek con clic derecho y vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar local 48h, radar de suplantadores dHash y cuaderno privado — sin permisos nuevos.',
-    ctaDownload: 'Descargar versión (v0.8.0)',
-    ctaPrimary: 'Descargar versión (v0.8.0)',
+    ctaDownload: 'Descargar versión (v0.9.0)',
+    ctaPrimary: 'Descargar versión (v0.9.0)',
     ctaStore: 'Añadir a Chrome',
     ctaSecondary: 'Ver código en GitHub',
     ctaGitHub: 'Ver código en GitHub',
@@ -83,7 +83,7 @@ export const es: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        '¡KeepXClean v0.8.0 ya está aquí! Quick Peek con clic derecho + vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar 48h, radar dHash de suplantadores y filtrado local <1ms con solo 2 permisos.',
+        '¡KeepXClean v0.9.0 ya está aquí! Quick Peek con clic derecho + vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar 48h, radar dHash de suplantadores y filtrado local <1ms con solo 2 permisos.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const es: TranslationDictionary = {
         desc: 'Establece signals_only por defecto sin ventanas emergentes al pasar el cursor, integra alertas de suplantación/renombre y usa una subclase ES6 de XMLHttpRequest compatible con uBlock Origin Lite.',
       },
     },
+    v090Highlights: {
+      badge: 'Nuevo en v0.9 · Cabina completa de lectura y señales',
+      title: 'Notas de la comunidad, encuestas, velocidad y teclado sin peticiones extra',
+      communityNotesAndPolls: {
+        tag: 'Fidelidad total',
+        title: 'Notas de la comunidad, encuestas y tarjetas de enlace',
+        desc: 'Extrae Notas de la comunidad, encuestas de 2–4 opciones y tarjetas ricas directo de GraphQL; las muestra en Quick Peek y Post X-Ray, vetando posts con nota del radar Top Signal.',
+      },
+      speedAndShortcuts: {
+        tag: 'Flujo teclado',
+        title: 'Velocidad de vídeo 0.75×–2× y atajos de una tecla',
+        desc: 'Cambia la velocidad en línea o en Split-Theatre y navega con L (Me gusta), B (Guardar), T (Repost), R (Responder), C (Copiar), S (Fijar), W (Ancho), M/F (Vídeo) y ? (Ayuda).',
+      },
+      markdownVaultExport: {
+        tag: 'Recorte .md',
+        title: 'Descarga .md con YAML Frontmatter, Cita y resumen diario',
+        desc: 'Descarga archivos .md listos para Obsidian/Notion con hilos, X Articles, encuestas y Notas; cita con un clic y exporta tu radar 48h de señales en Markdown.',
+      },
+      aiSlopAndUiClean: {
+        tag: 'Feed sereno',
+        title: 'Defensa local contra respuestas plantilla IA y controles UI Clean',
+        desc: 'Detecta localmente respuestas repetitivas de IA (activo por defecto en Estricto) y suma opciones para ocultar promos en barra izquierda, abrir en Siguiendo y ocultar reposts simples.',
+      },
+    },
     v080Highlights: {
       badge: 'Nuevo en v0.8 · Quick Peek 2.0',
       title: 'Interacciones nativas, navegación J/K, artículos X completos y exportación Markdown',
@@ -408,10 +432,10 @@ export const es: TranslationDictionary = {
     sectionDesc:
       'Descargar archivo ZIP · Descomprimir · Activar modo de desarrollador y cargar carpeta.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.8.0 · Listo para limpiar',
+    readyStatus: 'KeepXClean v0.9.0 · Listo para limpiar',
     step1Title: 'Paso 1: Descarga el archivo (.zip)',
     step1Desc:
-      'Descarga la última versión de keepxclean (v0.8.0) desde GitHub Releases y descomprímela en una carpeta.',
+      'Descarga la última versión de keepxclean (v0.9.0) desde GitHub Releases y descomprímela en una carpeta.',
     step1Action: 'Descargar archivo ZIP',
     step2Title: 'Paso 2: Activa el modo de desarrollador',
     step2Desc:
@@ -480,7 +504,7 @@ export const es: TranslationDictionary = {
     install: 'Guía de instalación',
     faq: 'Preguntas frecuentes',
     githubRepo: 'Repositorio en GitHub',
-    releaseZip: 'Versión v0.8.0 (.zip)',
+    releaseZip: 'Versión v0.9.0 (.zip)',
     statsApi: 'API de estadísticas comunitarias',
     issues: 'Notificar problemas',
     privacyPolicy: 'Política de privacidad (Bilingüe)',

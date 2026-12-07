@@ -62,6 +62,11 @@ import {
   type StoredStats,
 } from './v020-helpers';
 import {
+  buildMockV090HomeHtml,
+  buildMockV090RichTimelinePayload,
+  verifyXhrSubclassCoexistence,
+} from './v090-helpers';
+import {
   addCustomKeywordWithExcludeWordViaUi,
   buildMockBookmarksPayload,
   buildMockConversationModule,
@@ -2466,8 +2471,173 @@ async function run() {
       '[browser-e2e] ✓ Scenario 12 (v0.5.0): #/accounts Cyber Notebook & Protected Anchors tabs verified'
     );
 
+    // -------------------------------------------------------------------------
+    // Scenario 13 (v0.6.1–v0.9.0): XHR Coexistence, Post X-Ray Community Note Veto,
+    // Quick Peek 2.5 (Community Note + Poll + ? Shortcut Help + J Stepping + C Markdown Copy),
+    // and uiClean (hideLeftNavBloat + one-time defaultFollowingTab)
+    // -------------------------------------------------------------------------
+    const s13Prefs = await context.newPage();
+    await s13Prefs.goto(`chrome-extension://${extensionId}/options.html#/preferences`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await s13Prefs.waitForFunction(
+      () =>
+        document.querySelectorAll(
+          '[data-kxc-ui-clean-panel="true"] button[role="switch"]'
+        ).length === 6,
+      { timeout: 8_000 }
+    );
+    await sendKxcCommand(s13Prefs, {
+      type: 'config.patch',
+      patch: {
+        uiClean: {
+          hideSidebarTrends: false,
+          hideSidebarWhoToFollow: false,
+          hideFloatingGrok: false,
+          hideLeftNavBloat: true,
+          defaultFollowingTab: true,
+          hideRepostsInFollowing: false,
+        },
+        quickPeek: {
+          enabled: true,
+          replyLoadMode: 'on_demand',
+          enableShortcuts: true,
+          dismissedIntroTip: true,
+        },
+      },
+    });
+    await s13Prefs.close();
+
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: 'https://x.com',
+    });
+    const s13XPage = await context.newPage();
+    const s13Errors = attachErrorCollector(s13XPage, 's13-v090');
+    const s13Payload = buildMockV090RichTimelinePayload();
+    const s13Html = buildMockV090HomeHtml();
+    await s13XPage.route('https://x.com/**', async (route) => {
+      const u = route.request().url();
+      if (u.includes('/i/api/graphql/')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(s13Payload),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: s13Html,
+      });
+    });
+    await s13XPage.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+    await waitForMainConfigSync(
+      s13XPage,
+      (c) => Boolean((c as { uiClean?: { hideLeftNavBloat?: boolean } }).uiClean?.hideLeftNavBloat),
+      10_000,
+      's13 uiClean v0.9 sync'
+    );
+
+    // 1. Verify XHR subclass GraphQL parsing & uBOL coexistence
+    await verifyXhrSubclassCoexistence(s13XPage);
+
+    // 2. Verify hideLeftNavBloat & one-time defaultFollowingTab applied
+    await s13XPage.waitForFunction(
+      () =>
+        document.documentElement.getAttribute('data-kxc-hide-left-nav-bloat') === 'true' &&
+        (window as unknown as { __kxcTabClicks?: number }).__kxcTabClicks === 1,
+      { timeout: 8_000 }
+    );
+
+    // 3. Verify Post X-Ray Community Note strip rendered & Top Signal Radar was NOT polluted
+    await s13XPage.waitForFunction(() => {
+      const hosts = Array.from(document.querySelectorAll('#cell-99001 kxc-inline'));
+      return hosts.some((h) =>
+        (h.shadowRoot?.textContent ?? '').includes('Community Note')
+      );
+    }, { timeout: 8_000 });
+    const topSignalsAfterNote = await getStorageLocal<Array<{ tweetId: string }>>(
+      worker,
+      'kxc_top_signals_v1'
+    );
+    assert(
+      !(topSignalsAfterNote ?? []).some((e) => e.tweetId === '99001'),
+      'Community-Note-flagged viral post 99001 must NOT be auto-captured into Top Signal Radar'
+    );
+
+    // 4. Right-click tweet 99001 to open Quick Peek 2.5 and inspect Community Note & Poll
+    await s13XPage.locator('#cell-99001 [data-testid="tweetText"]').click({
+      button: 'right',
+    });
+    await s13XPage.waitForFunction(() => {
+      const host = document.querySelector('kxc-main-ui');
+      const root = host?.shadowRoot;
+      if (!root) return false;
+      const cn = root.querySelector('[data-kxc-qp-community-note="true"]');
+      const poll = root.querySelector('[data-kxc-qp-poll="true"]');
+      return (
+        Boolean(cn?.textContent?.includes('Community Note verified in real Chromium E2E')) &&
+        Boolean(poll?.textContent?.includes('75%'))
+      );
+    }, { timeout: 8_000 });
+
+    // 5. Press `?` for Shortcut Cheat-Sheet, Esc to dismiss cheat-sheet, C to copy Markdown, J to step to tweet 99002
+    await s13XPage.keyboard.press('Shift+?');
+    await s13XPage.waitForFunction(() => {
+      const root = document.querySelector('kxc-main-ui')?.shadowRoot;
+      return Boolean(root?.querySelector('[data-kxc-qp-shortcut-help="true"]'));
+    }, { timeout: 5_000 });
+    await s13XPage.keyboard.press('Escape');
+    await s13XPage.waitForFunction(() => {
+      const root = document.querySelector('kxc-main-ui')?.shadowRoot;
+      return (
+        !root?.querySelector('[data-kxc-qp-shortcut-help="true"]') &&
+        Boolean(root?.querySelector('[data-kxc-qp-community-note="true"]'))
+      );
+    }, { timeout: 5_000 });
+
+    await s13XPage.bringToFront();
+    await s13XPage.keyboard.press('c');
+    let copiedMarkdown = '';
+    const copyDeadline = Date.now() + 5_000;
+    while (Date.now() < copyDeadline) {
+      copiedMarkdown = await s13XPage
+        .evaluate(() => navigator.clipboard.readText().catch(() => ''))
+        .catch(() => '');
+      if (
+        copiedMarkdown.includes('> [!NOTE] Readers added context') &&
+        copiedMarkdown.includes('**Quick Peek** — 75%')
+      ) {
+        break;
+      }
+      await s13XPage.waitForTimeout(120);
+    }
+    assert(
+      copiedMarkdown.includes('> [!NOTE] Readers added context') &&
+        copiedMarkdown.includes('**Quick Peek** — 75%'),
+      `Expected Markdown clipboard copy to contain Community Note & Poll, got: ${JSON.stringify(copiedMarkdown.slice(0, 200))}`
+    );
+
+    await s13XPage.keyboard.press('j');
+    await s13XPage.waitForFunction(() => {
+      const root = document.querySelector('kxc-main-ui')?.shadowRoot;
+      return Boolean(
+        root
+          ?.querySelector('[data-kxc-qp-text="true"]')
+          ?.textContent?.includes('Second clean timeline post reached via J shortcut!')
+      );
+    }, { timeout: 6_000 });
+
+    assert(s13Errors.length === 0, `Scenario 13 errors: ${s13Errors.join('; ')}`);
+    await s13XPage.close();
+    await closeExtensionPages(context, extensionId);
     console.log(
-      '[browser-e2e] ALL 16 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0 + 1 v0.5.0) PASSED'
+      '[browser-e2e] ✓ Scenario 13 (v0.6.1–v0.9.0): XHR coexistence, Community Note veto, Quick Peek 2.5 (Poll/CN/?/C/J) & uiClean verified'
+    );
+
+    console.log(
+      '[browser-e2e] ALL 17 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0 + 1 v0.5.0 + 1 v0.9.0) PASSED'
     );
   } finally {
     await context?.close().catch(() => undefined);

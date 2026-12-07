@@ -44,6 +44,9 @@ export interface QuickPeekVideoCoordinator {
       pause: () => void;
       getStageEl: () => HTMLElement | null;
       isPaused: () => boolean;
+      toggleMute?: () => void;
+      toggleFullscreen?: () => void;
+      seekBy?: (deltaSec: number) => void;
     }
   ) => () => void;
   notifyVideoPlay: (videoId: string) => void;

@@ -1,27 +1,27 @@
-A free, open-source browser extension for a cleaner X (Twitter) timeline, search results and replies.
+A free, open-source, local-first cockpit for X (Twitter) — combining < 1ms spam/bot/ad defense, Post X-Ray & 48h Top Signal Radar, and Right-Click Quick Peek 2.5 with zero login and strictly 2 permissions (storage + alarms).
 
 FEATURES
 
-• Make room for better posts — without collateral false positives.
-Filter spam replies, same-thread copy-paste duplicates, impersonators and promoted ads while protecting real multi-turn thread discussions, author self-threads, substantive Quote Tweets, saved Bookmarks, and official @grok / institutional accounts. Configure For You, Following, Lists, Replies and Search scene modes independently.
+• Right-Click Quick Peek 2.5 — Complete X Reading Cockpit
+Right-click any post or collapsed bar (Shift + Right-Click keeps the browser menu) to read full threads, full X Articles, Community Notes, Polls, clean Link Cards, and 4K original photos without losing timeline scroll position. Features 0ms Sticky Floating Video & Split-Theatre expansion, 0.75×–2× playback speed, single-key shortcuts (L/B/T/R/C/S/W/M/F/?), J/K continuous timeline stepping, native in-window interactions (Reply, Repost, Like, Bookmark, Quote, Follow), and 1-click Obsidian/Notion-ready Markdown (.md) export with YAML Frontmatter.
 
-• Your feed. Your rules.
-10-language public keyword packs (45 built-in rules), structured external-link domain filtering, custom keywords with plain-text exclude words and regex, real-timestamp Snowflake sliding windows, plus offline shareable .kxc-pack.json rule packs.
+• Click-to-Toggle Post X-Ray, 48h Local Top Signal Radar & Author X-Ray
+Keeps ordinary posts clutter-free (0px) while surfacing Rising Hit, High-Save, and High-Views/Low-Replies gems (automatically vetoing Community-Note-flagged posts). Click to inspect velocity/save metrics, affiliate ?ref= disclosures, and author content diet, or export your 48h local Top Signal Radar as a Markdown digest. Hover any avatar for zero-polling X-Ray HoverCard context, local @handle rename history, full-scene impersonator detection, and 2-second private notebook tags.
 
-• Clean up without losing context.
-Collapse unwanted posts, inspect the reason, jump straight to adjust the matched rule or disable a specific item in one click, test rules locally in < 1 ms in the Dry-Run Sandbox, review suspected false positives in History, and export a local Battle Report PNG.
+• Precision Spam, Bot, AI-Slop & Ad Defense — Without Collateral
+Filter reply spam, < 5s sniper bots, same-thread & cross-thread copypasta, local AI-slop replies (Strict preset), lookalike impersonators, external scam X Cards, GraphQL feed clutter ("Discover more" / "Who to follow" / Premium upsells), and promoted ads — while protecting real multi-turn threads, self-threads, substantive Quote Tweets, saved Bookmarks, Notifications, and official @grok / institutional accounts.
 
-• Keep the people you trust — with X-Ray context and private notes.
-Inspect account age, list inclusions, Parody labels, and local @handle rename history inside X HoverCards; catch lookalike impersonators across timelines and replies; attach private 2-second notebook tags; and import your existing X blocked or muted accounts by permanent ID.
+• Your Feed, Your Rules & Optional X UI Clean
+Configure 7 per-scene modes (For You, Following, Lists, Communities, Explore, Replies, Search), 10-language public keyword packs (45 built-in rules), inline + Exclude Word exceptions, Timed Mute (24h/7d/30d), custom domains/keywords/regex, offline .kxc-pack.json rule packs, < 1ms Dry-Run Sandbox, local Battle Report PNG export, and optional X UI declutter switches (sidebar, floating Grok, left-nav bloat, default Following tab, hide pure reposts in Following).
 
-• Local filtering. Clear choices.
-10 languages and light or dark themes, plus local-only parse health self-check. Optional chrome.storage.sync cross-device settings sync, X block sync and community reporting are all off by default.
+• Local Filtering. Clear Choices.
+10 native languages, light and dark themes, clean uBlock Origin Lite coexistence, and local-only parse health self-check. Optional chrome.storage.sync cross-device settings sync, native X Mute/Block sync, and community reporting are all OFF by default.
 
 LOCAL-FIRST PRIVACY
 
-KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X, never sent to KeepXClean servers. Optional community reporting is described in the privacy policy.
+KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X, never sent to KeepXClean servers. One-click Markdown (.md) exports run strictly locally in your browser. Optional community reporting is described in the privacy policy.
 
-Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules, settings and private account notes while local blocklists, allowlists and logs stay on device; parse health checks run strictly locally with zero telemetry.
+Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules, settings and private account notes while local blocklists, allowlists, Top Signal caches and logs stay on device; parse health checks run strictly locally with zero telemetry.
 
 KeepXClean is an independent project. It is not affiliated with, endorsed by, or produced by X Corp.
 

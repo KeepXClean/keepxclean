@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.8.0',
+    downloadCta: 'Get v0.9.0',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Local-first X cockpit running directly on X GraphQL in < 1ms: Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h local Signal Radar, Avatar dHash Impersonation Radar, Private Cyber Notebook, and zero new permissions.',
-    ctaDownload: 'Download Release (v0.8.0)',
-    ctaPrimary: 'Download Release (v0.8.0)',
+    ctaDownload: 'Download Release (v0.9.0)',
+    ctaPrimary: 'Download Release (v0.9.0)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.8.0 is live! Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h Signal Radar, Avatar dHash Impersonation Radar, and <1ms local filtering — still strictly 2 permissions.',
+        'KeepXClean v0.9.0 is live! Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h Signal Radar, Avatar dHash Impersonation Radar, and <1ms local filtering — still strictly 2 permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -326,6 +326,30 @@ export const en: TranslationDictionary = {
         desc: 'Defaults Post X-Ray to signals_only (0px clutter on normal posts) with click-to-toggle diagnostics and embedded Author X-Ray alerts, plus an ES6 XMLHttpRequest subclass coexisting cleanly with uBlock Origin Lite.',
       },
     },
+    v090Highlights: {
+      badge: 'New in v0.9 · Complete Reading & Signal Cockpit',
+      title: 'Community Notes, Polls, Speed & Keyboard Mastery — Zero Extra API Calls',
+      communityNotesAndPolls: {
+        tag: 'Full Fidelity',
+        title: 'Community Notes, Polls & Rich Link Cards',
+        desc: 'Extracts birdwatch Community Notes, 2–4 choice Polls, and rich Link Cards straight from GraphQL — surfacing Notes in Quick Peek and Post X-Ray while automatically vetoing Community-Note posts from polluting Top Signal Radar.',
+      },
+      speedAndShortcuts: {
+        tag: 'Keyboard Flow',
+        title: '0.75×–2× Video Speed & Single-Key Shortcuts',
+        desc: 'Cycle playback speed directly inside Quick Peek inline & Split-Theatre docks, and fly through feeds with L (Like), B (Bookmark), T (Repost), R (Reply), C (Copy), S (Pin), W (Wide), M/F (Video), and ? cheat-sheet.',
+      },
+      markdownVaultExport: {
+        tag: 'Knowledge Clip',
+        title: 'YAML Frontmatter .md Clipping, Quote & Signal Digest',
+        desc: 'Download Obsidian/Notion-ready .md files containing threads, X Articles, Polls, Link Cards, and Community Notes; trigger 1-click Quote; or export your 48h Top Signal Radar as a clean Markdown digest.',
+      },
+      aiSlopAndUiClean: {
+        tag: 'Calm Feed',
+        title: 'Local AI-Slop Reply Guard & Expanded Feed Controls',
+        desc: 'Adds a zero-network deterministic AI-slop reply heuristic (strict default, full exemptions), plus opt-in left-sidebar Grok/Premium cleanup, one-time Default Following tab, and pure Repost hiding in Following & Lists.',
+      },
+    },
     v080Highlights: {
       badge: 'New in v0.8 · Quick Peek 2.0 Workbench',
       title: 'Zero-Navigation Interactions, J/K Feed Stepping, X Articles & Markdown Export',
@@ -408,10 +432,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.8.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.9.0 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.8.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.9.0) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -480,7 +504,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.8.0 (.zip)',
+    releaseZip: 'Release v0.9.0 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

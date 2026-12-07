@@ -3,9 +3,14 @@ import type {
   ExtractedArticleBlock,
   ExtractedArticleSpan,
   ExtractedAuthor,
+  ExtractedCommunityNote,
+  ExtractedLinkCard,
   ExtractedMediaItem,
+  ExtractedPoll,
   ExtractedTweet,
+  TopSignalEntry,
 } from './types';
+import { stripXTrackingParams } from './graphql-parser';
 
 export interface QuickPeekExportInput {
   tweet: ExtractedTweet;
@@ -19,7 +24,21 @@ function buildExportTweetUrl(
 ): string {
   const safeHandle =
     screenName && /^[a-zA-Z0-9_]{1,15}$/.test(screenName) ? screenName : 'i';
-  return `https://x.com/${safeHandle}/status/${tweetId}`;
+  const trimmedId = String(tweetId ?? '').trim();
+  const safeId = /^[a-zA-Z0-9_-]{1,64}$/.test(trimmedId)
+    ? trimmedId
+    : encodeURIComponent(trimmedId || '0');
+  return `https://x.com/${safeHandle}/status/${safeId}`;
+}
+
+function escapeMarkdownLinkUrl(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\r\n\t ]+/g, '')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29')
+    .replace(/</g, '%3C')
+    .replace(/>/g, '%3E');
 }
 
 function isSafeExportUrl(raw: string | undefined): raw is string {
@@ -282,6 +301,66 @@ function formatMediaLinesMarkdown(items: ExtractedMediaItem[] | undefined): stri
   return lines;
 }
 
+function formatCommunityNoteMarkdown(
+  note: ExtractedCommunityNote | undefined,
+  prefix = ''
+): string {
+  if (!note?.text?.trim()) return '';
+  const heading =
+    note.shortTitle?.replace(/[\r\n]+/g, ' ').trim() || 'Community Note';
+  const lines: string[] = [`${prefix}> [!NOTE] ${heading}`];
+  for (const l of note.text.trim().split(/\r?\n/)) {
+    lines.push(`${prefix}> ${l}`);
+  }
+  if (note.urls && note.urls.length > 0) {
+    const safeLinks = note.urls
+      .filter((u) => isSafeExportUrl(u.url))
+      .map(
+        (u) =>
+          `[${escapeMarkdownLinkLabel((u.label || u.url).replace(/[\r\n]+/g, ' ').trim())}](${escapeMarkdownLinkUrl(u.url)})`
+      );
+    if (safeLinks.length > 0) {
+      lines.push(`${prefix}>`);
+      lines.push(`${prefix}> Sources: ${safeLinks.join(' · ')}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function formatPollMarkdown(
+  poll: ExtractedPoll | undefined,
+  prefix = ''
+): string {
+  if (!poll || poll.choices.length < 2) return '';
+  const maxPct = Math.max(...poll.choices.map((c) => c.pct));
+  const lines: string[] = [];
+  for (const c of poll.choices) {
+    const isLeader = poll.totalVotes > 0 && c.pct === maxPct;
+    const label = isLeader ? `**${c.label}**` : c.label;
+    lines.push(`${prefix}- ${label} — ${c.pct}% (${c.count.toLocaleString('en-US')})`);
+  }
+  const footer = poll.isFinal
+    ? `${poll.totalVotes.toLocaleString('en-US')} votes · Final results`
+    : `${poll.totalVotes.toLocaleString('en-US')} votes`;
+  lines.push(`${prefix}*${footer}*`);
+  return lines.join('\n');
+}
+
+function formatLinkCardMarkdown(
+  card: ExtractedLinkCard | undefined,
+  prefix = ''
+): string {
+  if (!card || !isSafeExportUrl(card.url)) return '';
+  const cleanUrl = stripXTrackingParams(card.url);
+  const title = escapeMarkdownLinkLabel(
+    (card.title || card.domain || cleanUrl).replace(/[\r\n]+/g, ' ').trim()
+  );
+  const safeDomain = card.domain.replace(/[\r\n]+/g, ' ').trim();
+  const head = `${prefix}> **[${title}](${escapeMarkdownLinkUrl(cleanUrl)})** (${safeDomain})`;
+  if (!card.description) return head;
+  return `${head}\n${prefix}> ${card.description.replace(/\s+/g, ' ').trim()}`;
+}
+
 export function formatQuickPeekAsMarkdown({
   tweet,
   author,
@@ -321,7 +400,12 @@ export function formatQuickPeekAsMarkdown({
     const mainBody = unwindTextTcoLinks(
       rawMainText,
       tweet.urlMap,
-      Boolean(tweet.mediaItems?.length || tweet.quotedText || tweet.articleTitle),
+      Boolean(
+        tweet.mediaItems?.length ||
+          tweet.quotedText ||
+          tweet.articleTitle ||
+          tweet.linkCard
+      ),
       tweet.hiddenTcoUrls
     );
     if (mainBody) sections.push(mainBody);
@@ -334,7 +418,22 @@ export function formatQuickPeekAsMarkdown({
     if (mediaLines.length > 0) sections.push(mediaLines.join('\n'));
   }
 
-  if (tweet.quotedText || tweet.quotedCardText) {
+  const pollMd = formatPollMarkdown(tweet.poll);
+  if (pollMd) sections.push(pollMd);
+
+  const linkCardMd = formatLinkCardMarkdown(tweet.linkCard);
+  if (linkCardMd) sections.push(linkCardMd);
+
+  const noteMd = formatCommunityNoteMarkdown(tweet.communityNote);
+  if (noteMd) sections.push(noteMd);
+
+  if (
+    tweet.quotedText ||
+    tweet.quotedCardText ||
+    tweet.quotedPoll ||
+    tweet.quotedLinkCard ||
+    tweet.quotedCommunityNote
+  ) {
     const qHandle = tweet.quotedAuthor?.screenName
       ? `@${tweet.quotedAuthor.screenName}`
       : 'Quoted Post';
@@ -344,17 +443,26 @@ export function formatQuickPeekAsMarkdown({
     const qText = unwindTextTcoLinks(
       tweet.quotedText ?? tweet.quotedCardText ?? '',
       tweet.urlMap,
-      Boolean(tweet.quotedMediaItems?.length),
+      Boolean(tweet.quotedMediaItems?.length || tweet.quotedLinkCard),
       tweet.hiddenTcoUrls
     );
     const quoteHeader = qUrl ? `> **${qHandle}** ([source](${qUrl}))` : `> **${qHandle}**`;
-    const quotedLines = qText
-      ? qText
+    const quotedParts: string[] = [quoteHeader];
+    if (qText) {
+      quotedParts.push(
+        qText
           .split('\n')
           .map((l) => `> ${l}`)
           .join('\n')
-      : '';
-    sections.push(quotedLines ? `${quoteHeader}\n>\n${quotedLines}` : quoteHeader);
+      );
+    }
+    const qPollMd = formatPollMarkdown(tweet.quotedPoll, '> ');
+    if (qPollMd) quotedParts.push(qPollMd);
+    const qCardMd = formatLinkCardMarkdown(tweet.quotedLinkCard, '> ');
+    if (qCardMd) quotedParts.push(qCardMd);
+    const qNoteMd = formatCommunityNoteMarkdown(tweet.quotedCommunityNote, '> ');
+    if (qNoteMd) quotedParts.push(qNoteMd);
+    sections.push(quotedParts.join('\n>\n'));
   }
 
   for (let i = 0; i < selfThread.length; i++) {
@@ -362,17 +470,179 @@ export function formatQuickPeekAsMarkdown({
     const stBody = unwindTextTcoLinks(
       st.text,
       st.urlMap,
-      Boolean(st.mediaItems?.length),
+      Boolean(st.mediaItems?.length || st.linkCard),
       st.hiddenTcoUrls
     );
     const stMedia = formatMediaLinesMarkdown(st.mediaItems);
-    const chunk = [stBody, ...stMedia].filter(Boolean).join('\n\n');
+    const stPoll = formatPollMarkdown(st.poll);
+    const stCard = formatLinkCardMarkdown(st.linkCard);
+    const stNote = formatCommunityNoteMarkdown(st.communityNote);
+    const chunk = [stBody, ...stMedia, stPoll, stCard, stNote]
+      .filter(Boolean)
+      .join('\n\n');
     if (chunk) {
       sections.push(`---\n\n${chunk}`);
     }
   }
 
-  return sections.filter(Boolean).join('\n\n').trim();
+  return sections
+    .filter(Boolean)
+    .join('\n\n')
+    .replace(/\r\n?|\u0085|\u2028|\u2029/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .trim();
+}
+
+function escapeYamlDoubleQuoted(raw: string): string {
+  return raw
+    .replace(/[\r\n\u0085\u2028\u2029]+/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .trim();
+}
+
+export function buildQuickPeekMarkdownFilename(
+  tweet: ExtractedTweet,
+  author: ExtractedAuthor
+): string {
+  const isPureRetweet = tweet.retweetedText !== undefined;
+  const effectiveAuthor =
+    isPureRetweet && tweet.retweetedAuthor ? tweet.retweetedAuthor : author;
+  const effectiveTweetId =
+    isPureRetweet && tweet.retweetedTweetId
+      ? tweet.retweetedTweetId
+      : tweet.tweetId;
+  const effectiveCreatedAt =
+    isPureRetweet && tweet.retweetedCreatedAtMs
+      ? tweet.retweetedCreatedAtMs
+      : tweet.createdAtMs;
+  let datePrefix = '';
+  if (effectiveCreatedAt && Number.isFinite(effectiveCreatedAt)) {
+    try {
+      datePrefix = new Date(effectiveCreatedAt).toISOString().slice(0, 10);
+    } catch {
+      datePrefix = '';
+    }
+  }
+  if (!datePrefix) {
+    datePrefix = new Date().toISOString().slice(0, 10);
+  }
+  const safeHandle = (effectiveAuthor.screenName || 'x_post')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 32) || 'x_post';
+  const safeId = (effectiveTweetId || 'post')
+    .replace(/[^0-9a-zA-Z_-]/g, '')
+    .slice(0, 32) || 'post';
+  return `${datePrefix}-${safeHandle}-${safeId}.md`;
+}
+
+export function formatQuickPeekAsMarkdownFile(
+  input: QuickPeekExportInput
+): string {
+  const { tweet, author } = input;
+  const isPureRetweet = tweet.retweetedText !== undefined;
+  const effectiveAuthor =
+    isPureRetweet && tweet.retweetedAuthor ? tweet.retweetedAuthor : author;
+  const effectiveTweetId =
+    isPureRetweet && tweet.retweetedTweetId
+      ? tweet.retweetedTweetId
+      : tweet.tweetId;
+  const effectiveCreatedAt =
+    isPureRetweet && tweet.retweetedCreatedAtMs
+      ? tweet.retweetedCreatedAtMs
+      : tweet.createdAtMs;
+  const tweetUrl = buildExportTweetUrl(
+    effectiveAuthor.screenName,
+    effectiveTweetId
+  );
+  const rawTitle =
+    tweet.article?.title ||
+    tweet.articleTitle ||
+    (isPureRetweet ? tweet.retweetedText : tweet.text) ||
+    `Post by @${effectiveAuthor.screenName}`;
+  const cleanTitle = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 100);
+  const dateStr = formatUtcIsoDate(effectiveCreatedAt);
+  const views = isPureRetweet
+    ? Math.max(tweet.retweetedViewCount ?? 0, tweet.viewCount ?? 0)
+    : (tweet.viewCount ?? 0);
+  const likes = isPureRetweet
+    ? Math.max(tweet.retweetedFavoriteCount ?? 0, tweet.favoriteCount ?? 0)
+    : (tweet.favoriteCount ?? 0);
+  const bookmarks = isPureRetweet
+    ? Math.max(tweet.retweetedBookmarkCount ?? 0, tweet.bookmarkCount ?? 0)
+    : (tweet.bookmarkCount ?? 0);
+
+  const safeInt = (n: number): number =>
+    Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+
+  const frontmatter: string[] = [
+    '---',
+    `title: "${escapeYamlDoubleQuoted(cleanTitle)}"`,
+    `author: "${escapeYamlDoubleQuoted(effectiveAuthor.name || effectiveAuthor.screenName)}"`,
+    `handle: "@${escapeYamlDoubleQuoted(effectiveAuthor.screenName)}"`,
+    `url: "${escapeYamlDoubleQuoted(tweetUrl)}"`,
+    ...(dateStr ? [`published: "${dateStr}"`] : []),
+    `views: ${safeInt(views)}`,
+    `likes: ${safeInt(likes)}`,
+    `bookmarks: ${safeInt(bookmarks)}`,
+    'source: "x.com"',
+    'clipped_with: "KeepXClean"',
+    '---',
+  ];
+
+  const body = formatQuickPeekAsMarkdown(input);
+  return `${frontmatter.join('\n')}\n\n${body}\n`;
+}
+
+export function formatTopSignalsDigestMarkdown(
+  entries: readonly TopSignalEntry[],
+  options: { title?: string; generatedAtMs?: number } = {}
+): string {
+  const nowIso = formatUtcIsoDate(options.generatedAtMs ?? Date.now());
+  const title =
+    options.title?.replace(/[\r\n]+/g, ' ').trim() ||
+    'KeepXClean Top Signals Digest';
+  const lines: string[] = [
+    `# ${title}`,
+    '',
+    `> Generated ${nowIso} · ${entries.length} ${entries.length === 1 ? 'post' : 'posts'}`,
+    '',
+  ];
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i]!;
+    const url = buildExportTweetUrl(item.authorScreenName, item.tweetId);
+    const badges: string[] = [];
+    if (item.pinned) badges.push('📌 Pinned');
+    if (item.isEarlyBreakout) badges.push('🚀 Rising Hit');
+    if (item.isBookmarkGem) badges.push('💎 High-Save');
+    if (item.isLowReplyViral) badges.push('🎯 Low-Reply Viral');
+    const pub = formatUtcIsoDate(item.publishedAtMs);
+    const safeAuthorName = (item.authorName || item.authorScreenName)
+      .replace(/[\r\n]+/g, ' ')
+      .trim();
+    const safeHandle = item.authorScreenName.replace(/[\r\n]+/g, '').trim();
+    lines.push(`## ${i + 1}. ${safeAuthorName} (@${safeHandle})`);
+    lines.push(
+      `${badges.join(' · ')}${badges.length ? ' · ' : ''}${pub ? `${pub} · ` : ''}[Original Post](${escapeMarkdownLinkUrl(url)})`
+    );
+    lines.push('');
+    if (item.textSnippet) {
+      lines.push(item.textSnippet);
+      lines.push('');
+    }
+    const stats = [
+      `Views: ${item.viewCount.toLocaleString('en-US')}`,
+      `Likes: ${item.favoriteCount.toLocaleString('en-US')}`,
+      `Bookmarks: ${item.bookmarkCount.toLocaleString('en-US')}`,
+      ...(item.primaryDomain ? [`Link: \`${item.primaryDomain}\``] : []),
+    ];
+    lines.push(`*${stats.join(' · ')}*`);
+    lines.push('');
+  }
+  return lines.join('\n').trim() + '\n';
 }
 
 export function formatQuickPeekAsPlainText({
@@ -400,17 +670,37 @@ export function formatQuickPeekAsPlainText({
     const mainBody = unwindTextTcoLinks(
       rawMainText,
       tweet.urlMap,
-      Boolean(tweet.mediaItems?.length || tweet.quotedText || tweet.articleTitle),
+      Boolean(
+        tweet.mediaItems?.length ||
+          tweet.quotedText ||
+          tweet.articleTitle ||
+          tweet.linkCard
+      ),
       tweet.hiddenTcoUrls
     );
     if (mainBody) parts.push(mainBody);
+  }
+
+  if (tweet.poll && tweet.poll.choices.length >= 2) {
+    const pollLines = tweet.poll.choices.map(
+      (c) => `- ${c.label}: ${c.pct}% (${c.count})`
+    );
+    parts.push(`Poll (${tweet.poll.totalVotes} votes):\n${pollLines.join('\n')}`);
+  }
+  if (tweet.linkCard && isSafeExportUrl(tweet.linkCard.url)) {
+    parts.push(
+      `${tweet.linkCard.title} (${tweet.linkCard.domain}) — ${stripXTrackingParams(tweet.linkCard.url)}`
+    );
+  }
+  if (tweet.communityNote?.text) {
+    parts.push(`[Community Note] ${tweet.communityNote.text}`);
   }
 
   for (const st of selfThread) {
     const stBody = unwindTextTcoLinks(
       st.text,
       st.urlMap,
-      Boolean(st.mediaItems?.length),
+      Boolean(st.mediaItems?.length || st.linkCard),
       st.hiddenTcoUrls
     );
     if (stBody) parts.push(stBody);

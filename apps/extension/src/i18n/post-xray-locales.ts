@@ -88,6 +88,19 @@ export interface PostXRayUiMessages {
   hideWhoToFollowSidebarDesc: string;
   hideFloatingGrokTitle: string;
   hideFloatingGrokDesc: string;
+  communityNoteTitle: string;
+  aiSlopReplyTitle: string;
+  aiSlopReplyDesc: string;
+  hideLeftNavBloatTitle: string;
+  hideLeftNavBloatDesc: string;
+  defaultFollowingTabTitle: string;
+  defaultFollowingTabDesc: string;
+  hideRepostsInFollowingTitle: string;
+  hideRepostsInFollowingDesc: string;
+  exportDigestCopyBtn: string;
+  exportDigestDownloadBtn: string;
+  exportDigestCopiedToast: (count: number) => string;
+  exportDigestDownloadedToast: (count: number) => string;
 }
 
 export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
@@ -185,6 +198,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Hides account suggestion cards in the right column',
       hideFloatingGrokTitle: 'Hide floating Grok drawer button',
       hideFloatingGrokDesc: 'Hides the fixed bottom-right Grok chat overlay button',
+      communityNoteTitle: 'Community Note',
+      aiSlopReplyTitle: 'Filter templated AI-slop replies',
+      aiSlopReplyDesc:
+        'Catches low-follower Blue/fast replies using formulaic LLM openers + bullet/cliché templates (exempts followed, OP, institutional & high-like replies)',
+      hideLeftNavBloatTitle: 'Hide left sidebar Grok / Premium promos',
+      hideLeftNavBloatDesc:
+        'Hides Grok, Premium, Verified Orgs, and Jobs upsell links in the left navigation rail',
+      defaultFollowingTabTitle: 'Default Home feed to Following tab',
+      defaultFollowingTabDesc:
+        'Automatically switches /home to the Following tab once on initial load (never overrides manual clicks back to For You)',
+      hideRepostsInFollowingTitle: 'Hide pure reposts in Following & Lists',
+      hideRepostsInFollowingDesc:
+        'Strips plain reposts (RTs) in Following and Lists feeds while keeping original posts and Quote Tweets',
+      exportDigestCopyBtn: 'Copy Markdown',
+      exportDigestDownloadBtn: 'Download .md',
+      exportDigestCopiedToast: (n) => `Copied Markdown digest (${n} posts)`,
+      exportDigestDownloadedToast: (n) => `Downloaded Markdown digest (${n} posts)`,
     },
     'zh-CN': {
       popoverTitle: '推文 X-Ray 透视诊断',
@@ -276,6 +306,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: '隐藏桌面端右栏固定推荐关注框',
       hideFloatingGrokTitle: '隐藏右下角悬浮 Grok 聊天入口',
       hideFloatingGrokDesc: '隐藏页面右下角常驻悬浮的 Grok 抽屉按钮',
+      communityNoteTitle: '社区附注',
+      aiSlopReplyTitle: '拦截 AI 模板水评',
+      aiSlopReplyDesc:
+        '拦截低粉蓝标或秒回账号发出的典型 LLM 套话起手式 + 分点复述模板水评（严格豁免楼主、关注、白名单、机构认证与高赞评论）',
+      hideLeftNavBloatTitle: '隐藏左侧栏 Grok / Premium 推广入口',
+      hideLeftNavBloatDesc:
+        '隐藏左侧导航栏中的 Grok、Premium 会员、认证组织与招聘等推广链接',
+      defaultFollowingTabTitle: '首页默认切至「正在关注」',
+      defaultFollowingTabDesc:
+        '首次进入 /home 时自动优先切至「正在关注」标签（手动切回「为你推荐」后不再干扰）',
+      hideRepostsInFollowingTitle: '在「正在关注」与「列表」中隐藏纯转推',
+      hideRepostsInFollowingDesc:
+        '仅保留原创帖与带评引用帖（QT），自动隐藏信息流中的纯转发（RT）',
+      exportDigestCopyBtn: '复制 Markdown 日报',
+      exportDigestDownloadBtn: '下载 .md',
+      exportDigestCopiedToast: (n) => `已复制高信号 Markdown 日报（${n} 条）`,
+      exportDigestDownloadedToast: (n) => `已下载高信号 Markdown 日报（${n} 条）`,
     },
     'zh-TW': {
       popoverTitle: '推文 X-Ray 透視診斷',
@@ -364,6 +411,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: '隱藏桌面版右欄固定推薦跟隨框',
       hideFloatingGrokTitle: '隱藏右下角懸浮 Grok 聊天按鈕',
       hideFloatingGrokDesc: '隱藏頁面右下角常駐的 Grok 抽屜入口',
+      communityNoteTitle: '社群備註',
+      aiSlopReplyTitle: '攔截 AI 模板灌水留言',
+      aiSlopReplyDesc:
+        '攔截低粉藍勾或秒回帳號發出的典型 LLM 套話起手式 + 分點模板留言（豁免樓主、已追蹤、白名單、機構認證與高讚留言）',
+      hideLeftNavBloatTitle: '隱藏左側欄 Grok / Premium 推廣入口',
+      hideLeftNavBloatDesc:
+        '隱藏左側導覽列中的 Grok、Premium、認證組織與職缺等推廣項目',
+      defaultFollowingTabTitle: '首頁預設切換至「正在跟隨」',
+      defaultFollowingTabDesc:
+        '首次進入 /home 時自動優先切至「正在跟隨」（手動切回「為你推薦」後不再干擾）',
+      hideRepostsInFollowingTitle: '在「正在跟隨」與「列表」隱藏純轉推',
+      hideRepostsInFollowingDesc:
+        '保留原創貼文與引用貼文（QT），自動隱藏純轉發（RT）',
+      exportDigestCopyBtn: '複製 Markdown 日報',
+      exportDigestDownloadBtn: '下載 .md',
+      exportDigestCopiedToast: (n) => `已複製高訊號 Markdown 日報（${n} 則）`,
+      exportDigestDownloadedToast: (n) => `已下載高訊號 Markdown 日報（${n} 則）`,
     },
     ja: {
       popoverTitle: 'ポスト X-Ray 診断',
@@ -453,6 +517,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: '右カラムのおすすめ枠を非表示にします',
       hideFloatingGrokTitle: '右下のフローティング Grok ボタンを隠す',
       hideFloatingGrokDesc: '画面右下に常駐する Grok チャットボタンを隠します',
+      communityNoteTitle: 'コミュニティノート',
+      aiSlopReplyTitle: 'AI テンプレート返信をフィルタ',
+      aiSlopReplyDesc:
+        '低フォロワー認証/即レスアカウントの定型 AI 称賛＋箇条書き返信を除外（フォロー中・投稿主・高評価返信は保護）',
+      hideLeftNavBloatTitle: '左メニューの Grok / Premium 宣伝を隠す',
+      hideLeftNavBloatDesc:
+        '左ナビゲーションの Grok、Premium、認証済み組織、求人リンクを非表示にします',
+      defaultFollowingTabTitle: 'ホームを「フォロー中」タブで開く',
+      defaultFollowingTabDesc:
+        '/home 初回表示時に自動で「フォロー中」へ切り替えます（手動で「おすすめ」へ戻した場合は維持）',
+      hideRepostsInFollowingTitle: 'フォロー中・リストの単純リポストを隠す',
+      hideRepostsInFollowingDesc:
+        'オリジナル投稿と引用ポスト（QT）を残し、単純リポスト（RT）のみ非表示にします',
+      exportDigestCopyBtn: 'Markdown コピー',
+      exportDigestDownloadBtn: '.md 保存',
+      exportDigestCopiedToast: (n) => `Markdown ダイジェストをコピー（${n}件）`,
+      exportDigestDownloadedToast: (n) => `Markdown ダイジェストを保存（${n}件）`,
     },
     ko: {
       popoverTitle: '게시물 X-Ray 진단',
@@ -541,6 +622,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: '우측 컬럼의 팔로우 추천 패널을 숨깁니다',
       hideFloatingGrokTitle: '우측 하단 플로팅 Grok 버튼 숨기기',
       hideFloatingGrokDesc: '화면 우측 하단에 떠 있는 Grok 버튼을 숨깁니다',
+      communityNoteTitle: '커뮤니티 노트',
+      aiSlopReplyTitle: 'AI 템플릿 스팸 답글 차단',
+      aiSlopReplyDesc:
+        '저팔로워 블루/초고속 계정의 정형화된 AI 칭찬 + 목록형 답글 차단 (팔로우/작성자/고좋아요 답글은 보호)',
+      hideLeftNavBloatTitle: '왼쪽 메뉴 Grok / Premium 홍보 숨기기',
+      hideLeftNavBloatDesc:
+        '왼쪽 탐색 바의 Grok, Premium, 인증 조직, 채용 링크를 숨깁니다',
+      defaultFollowingTabTitle: '홈 피드 기본값을 팔로잉 탭으로 설정',
+      defaultFollowingTabDesc:
+        '/home 최초 진입 시 팔로잉 탭으로 자동 전환합니다 (수동으로 추천 탭 전환 시 유지)',
+      hideRepostsInFollowingTitle: '팔로잉·리스트에서 단순 재게시 숨기기',
+      hideRepostsInFollowingDesc:
+        '원본 글과 인용 게시물(QT)은 유지하고 단순 재게시(RT)만 숨깁니다',
+      exportDigestCopyBtn: 'Markdown 복사',
+      exportDigestDownloadBtn: '.md 저장',
+      exportDigestCopiedToast: (n) => `Markdown 요약 복사 완료 (${n}건)`,
+      exportDigestDownloadedToast: (n) => `Markdown 요약 다운로드 완료 (${n}건)`,
     },
     es: {
       popoverTitle: 'Diagnóstico X-Ray del post',
@@ -630,6 +728,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Oculta sugerencias de cuentas en la columna derecha',
       hideFloatingGrokTitle: 'Ocultar botón flotante de Grok',
       hideFloatingGrokDesc: 'Oculta el botón flotante inferior derecho de Grok',
+      communityNoteTitle: 'Nota de la comunidad',
+      aiSlopReplyTitle: 'Filtrar respuestas plantilla de IA',
+      aiSlopReplyDesc:
+        'Detecta respuestas repetitivas de IA con aperturas genéricas y listas de cuentas con pocos seguidores (respeta seguidos, autor y respuestas muy valoradas)',
+      hideLeftNavBloatTitle: 'Ocultar promos de Grok / Premium en la barra izquierda',
+      hideLeftNavBloatDesc:
+        'Oculta accesos promocionales de Grok, Premium, Organizaciones verificadas y Empleos',
+      defaultFollowingTabTitle: 'Abrir Inicio en la pestaña Siguiendo',
+      defaultFollowingTabDesc:
+        'Cambia automáticamente /home a Siguiendo una vez al cargar (no interfiere si vuelves manualmente a Para ti)',
+      hideRepostsInFollowingTitle: 'Ocultar reposts simples en Siguiendo y Listas',
+      hideRepostsInFollowingDesc:
+        'Elimina reposts sin comentario (RT) manteniendo posts originales y citas (QT)',
+      exportDigestCopyBtn: 'Copiar Markdown',
+      exportDigestDownloadBtn: 'Descargar .md',
+      exportDigestCopiedToast: (n) => `Resumen Markdown copiado (${n} posts)`,
+      exportDigestDownloadedToast: (n) => `Resumen Markdown descargado (${n} posts)`,
     },
     pt: {
       popoverTitle: 'Diagnóstico X-Ray do post',
@@ -719,6 +834,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Oculta sugestões de contas na coluna direita',
       hideFloatingGrokTitle: 'Ocultar botão flutuante do Grok',
       hideFloatingGrokDesc: 'Oculta o botão flutuante do Grok no canto inferior direito',
+      communityNoteTitle: 'Nota da comunidade',
+      aiSlopReplyTitle: 'Filtrar respostas genéricas de IA',
+      aiSlopReplyDesc:
+        'Intercepta respostas padronizadas de IA de contas pequenas/rápidas (protege seguidos, autor e respostas bem curtidas)',
+      hideLeftNavBloatTitle: 'Ocultar promos do Grok / Premium na barra esquerda',
+      hideLeftNavBloatDesc:
+        'Oculta links promocionais de Grok, Premium, Organizações verificadas e Vagas',
+      defaultFollowingTabTitle: 'Abrir Início na aba Seguindo por padrão',
+      defaultFollowingTabDesc:
+        'Muda /home automaticamente para Seguindo ao carregar (respeita clique manual de volta a Para você)',
+      hideRepostsInFollowingTitle: 'Ocultar reposts simples em Seguindo e Listas',
+      hideRepostsInFollowingDesc:
+        'Remove reposts puros (RT) mantendo posts originais e citações (QT)',
+      exportDigestCopyBtn: 'Copiar Markdown',
+      exportDigestDownloadBtn: 'Baixar .md',
+      exportDigestCopiedToast: (n) => `Resumo Markdown copiado (${n} posts)`,
+      exportDigestDownloadedToast: (n) => `Resumo Markdown baixado (${n} posts)`,
     },
     fr: {
       popoverTitle: 'Diagnostic X-Ray du post',
@@ -808,6 +940,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Masque les suggestions de comptes à droite',
       hideFloatingGrokTitle: 'Masquer le bouton flottant Grok',
       hideFloatingGrokDesc: 'Masque le bouton flottant Grok en bas à droite',
+      communityNoteTitle: 'Note de la communauté',
+      aiSlopReplyTitle: 'Filtrer les réponses IA standardisées',
+      aiSlopReplyDesc:
+        'Bloque les réponses IA à modèle fixe issues de petits comptes/bots rapides (épargne abonnements, auteur et réponses populaires)',
+      hideLeftNavBloatTitle: 'Masquer les promos Grok / Premium à gauche',
+      hideLeftNavBloatDesc:
+        'Masque les liens Grok, Premium, Organisations vérifiées et Emplois du menu latéral gauche',
+      defaultFollowingTabTitle: 'Ouvrir l’accueil sur l’onglet Abonnements',
+      defaultFollowingTabDesc:
+        'Bascule automatiquement /home vers Abonnements au premier chargement (respecte un retour manuel vers Pour vous)',
+      hideRepostsInFollowingTitle: 'Masquer les reposts simples (Abonnements & Listes)',
+      hideRepostsInFollowingDesc:
+        'Masque les reposts purs (RT) tout en conservant les posts originaux et citations (QT)',
+      exportDigestCopyBtn: 'Copier Markdown',
+      exportDigestDownloadBtn: 'Télécharger .md',
+      exportDigestCopiedToast: (n) => `Synthèse Markdown copiée (${n} posts)`,
+      exportDigestDownloadedToast: (n) => `Synthèse Markdown téléchargée (${n} posts)`,
     },
     de: {
       popoverTitle: 'Post-X-Ray-Diagnose',
@@ -897,6 +1046,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Blendet Account-Vorschläge in der rechten Spalte aus',
       hideFloatingGrokTitle: 'Schwebenden Grok-Button ausblenden',
       hideFloatingGrokDesc: 'Blendet den Grok-Button unten rechts aus',
+      communityNoteTitle: 'Community-Hinweis',
+      aiSlopReplyTitle: 'Schablonenhafte KI-Antworten filtern',
+      aiSlopReplyDesc:
+        'Erkennt typische KI-Floskeln + Aufzählungsvorlagen von kleinen/schnellen Konten (schützt Gefolgte, Autor & beliebte Antworten)',
+      hideLeftNavBloatTitle: 'Grok / Premium-Links links ausblenden',
+      hideLeftNavBloatDesc:
+        'Blendet Grok-, Premium-, Verifizierte-Org- und Jobs-Einträge in der linken Seitenleiste aus',
+      defaultFollowingTabTitle: 'Startseite standardmäßig auf „Folge ich“',
+      defaultFollowingTabDesc:
+        'Wechselt auf /home beim ersten Laden automatisch zu „Folge ich“ (respektiert manuellen Wechsel zu „Für dich“)',
+      hideRepostsInFollowingTitle: 'Reine Reposts in „Folge ich“ & Listen ausblenden',
+      hideRepostsInFollowingDesc:
+        'Entfernt reine Reposts (RTs), behält Originalposts und Zitatposts (QTs)',
+      exportDigestCopyBtn: 'Markdown kopieren',
+      exportDigestDownloadBtn: '.md laden',
+      exportDigestCopiedToast: (n) => `Markdown-Digest kopiert (${n} Posts)`,
+      exportDigestDownloadedToast: (n) => `Markdown-Digest geladen (${n} Posts)`,
     },
     ru: {
       popoverTitle: 'X-Ray диагностика поста',
@@ -986,6 +1152,23 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideWhoToFollowSidebarDesc: 'Скрывает блок рекомендаций в правой колонке',
       hideFloatingGrokTitle: 'Скрыть плавающую кнопку Grok',
       hideFloatingGrokDesc: 'Скрывает плавающую кнопку чата Grok внизу справа',
+      communityNoteTitle: 'Заметка сообщества',
+      aiSlopReplyTitle: 'Фильтровать шаблонные ИИ-ответы',
+      aiSlopReplyDesc:
+        'Отсеивает типичные шаблоны ИИ-ботов от малых аккаунтов (сохраняет подписки, автора и популярные ответы)',
+      hideLeftNavBloatTitle: 'Скрыть промо Grok / Premium в левом меню',
+      hideLeftNavBloatDesc:
+        'Скрывает пункты Grok, Premium, Verified Orgs и Jobs в левой панели навигации',
+      defaultFollowingTabTitle: 'Открывать главную на вкладке «Подписки»',
+      defaultFollowingTabDesc:
+        'При первом открытии /home автоматически переключает на «Подписки» (не мешает ручному переходу в «Для вас»)',
+      hideRepostsInFollowingTitle: 'Скрыть чистые репосты в Подписках и Списках',
+      hideRepostsInFollowingDesc:
+        'Убирает чистые репосты (RT), сохраняя оригинальные посты и цитаты (QT)',
+      exportDigestCopyBtn: 'Копировать Markdown',
+      exportDigestDownloadBtn: 'Скачать .md',
+      exportDigestCopiedToast: (n) => `Markdown-дайджест скопирован (${n} постов)`,
+      exportDigestDownloadedToast: (n) => `Markdown-дайджест скачан (${n} постов)`,
     },
   };
 

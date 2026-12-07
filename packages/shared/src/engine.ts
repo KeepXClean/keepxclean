@@ -1,3 +1,70 @@
+import { detectAiSlopReply, type AiSlopContext, type AiSlopDetectionResult } from './engine/ai-slop';
+import {
+  extractCandidateHosts,
+  extractFreeTextUrls,
+  extractHostnameFromUrl,
+  FREE_TEXT_URL_EXTRACT_RE,
+  getValidNormalizedDomain,
+  isValidDomainRule,
+  matchesDomainRule,
+  normalizeDomainRule,
+  SCHEMELESS_HOST_PORT_RE,
+  SCHEMELESS_USERINFO_HOST_RE,
+} from './engine/domain-utils';
+import {
+  isSuspectedFalsePositiveLog,
+  pruneExpiredConfigItems,
+} from './engine/post-actions';
+import {
+  commonPrefixLength,
+  computeWeightedTextLength,
+  computeWeightedTextLengthBounded,
+  desensitizeQuotedCitations,
+  editDistanceAtMost2,
+  findFirstNonReplyDecorationIndex,
+  hasSubstantiveQuoteComment,
+  isLowEffortReply,
+  isLowEffortReplyFrom,
+  isPureEmojiOrSymbol,
+  isPureEmojiOrSymbolFrom,
+  LOW_EFFORT_REPLY_PREFIX_RE,
+  NON_REPLY_DECORATION_CHAR_RE,
+  normalizeReplyForDedup,
+  RT_TEXT_PREFIX_RE,
+  stripMentionsAndUrls,
+} from './engine/text-utils';
+import {
+  deriveTweetTimestampMs,
+  SlidingWindowTracker,
+  ThreadDuplicateTracker,
+} from './engine/trackers';
+
+export {
+  computeWeightedTextLength,
+  deriveTweetTimestampMs,
+  desensitizeQuotedCitations,
+  detectAiSlopReply,
+  extractHostnameFromUrl,
+  hasSubstantiveQuoteComment,
+  isLowEffortReply,
+  isPureEmojiOrSymbol,
+  isSuspectedFalsePositiveLog,
+  isValidDomainRule,
+  LOW_EFFORT_REPLY_PREFIX_RE,
+  matchesDomainRule,
+  NON_REPLY_DECORATION_CHAR_RE,
+  normalizeDomainRule,
+  normalizeReplyForDedup,
+  pruneExpiredConfigItems,
+  RT_TEXT_PREFIX_RE,
+  SCHEMELESS_HOST_PORT_RE,
+  SCHEMELESS_USERINFO_HOST_RE,
+  SlidingWindowTracker,
+  stripMentionsAndUrls,
+  ThreadDuplicateTracker,
+  type AiSlopContext,
+  type AiSlopDetectionResult,
+};
 import {
   BLUE_REPLY_SPAM_DAILY_RATE_THRESHOLD,
   BLUE_REPLY_SPAM_MIN_STATUSES_FOR_RATE,
@@ -50,7 +117,6 @@ import {
   type FocalTweetAuthor,
   type ImpersonatedTargetInfo,
   type InterceptionDecision,
-  type InterceptionLogEntry,
   type InterceptionMode,
   type KeywordMatchScope,
   type KeywordRuleItem,
@@ -70,10 +136,7 @@ import {
 import { computeReplyLatencyMs, evaluateTweetXRay } from './post-xray';
 
 const MAX_REGEX_CACHE_ENTRIES = 2000;
-const MAX_DOMAIN_CACHE_ENTRIES = 2000;
 const regexCache = new Map<string, RegExp | null>();
-const validDomainRuleCache = new Map<string, string | null>();
-const hostnameCache = new Map<string, string | null>();
 
 interface CachedBlockedUidIndex {
   refs: AccountListEntry[];
@@ -251,15 +314,8 @@ const NON_LINGUISTIC_LANGS = new Set([
   'art',
 ]);
 
-const CJK_CHAR_RE =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const HAN_SCRIPT_RE = /\p{Script=Han}/u;
 const KANA_SCRIPT_RE = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const ALNUM_CHAR_RE = /[\p{L}\p{N}]/u;
-
-export const NON_REPLY_DECORATION_CHAR_RE = /[^\p{P}\p{S}\s\uFE0E\uFE0F\u200D]/u;
-export const LOW_EFFORT_REPLY_PREFIX_RE =
-  /^(?:this|so\s+true|true|agreed|facts|real|nice|great\s+post|great|good\s+project|lfg|gm|gn|bullish|interesting|wow|amazing|100%|exactly|exact|well\s+said|spot\s+on|沙发|顶|好贴|好文|太强了|牛逼|支持|码住|mark|插眼|同感|确实|学到了)/i;
 
 const BLUE_IMPRESSION_FILLER_RE =
   /^(?:couldn['’]?t\s+agree\s+more|underrated\s+(?:take|post|thread)|this\s+right\s+here|louder\s+for\s+the\s+people(?:\s+in\s+the\s+back)?|bookmarking\s+this|thanks\s+for\s+sharing(?:\s+this)?|big\s+w|huge\s+w|so\s+based|based\s+take|real\s+af|facts\s+only|先赞后看|前排围观|前排插眼|火钳刘明|说得太好了支持|强烈赞同)[.!！。~～\s]*$/i;
@@ -273,87 +329,11 @@ const CREATOR_BIO_LINK_RE =
 const IMPERSONATOR_LURE_RE =
   /(?:telegram|(?:^|[^a-z0-9-])(?:t\.me\/|wa\.me\/)|whatsapp|signal\b|dm\s+me|message\s+me|send\s+(?:a\s+)?dm|official\s+support|help\s*desk|customer\s+(?:care|service|support)|私信我|看私信|加我\s*(?:v|vx|微信|tg|电报)|联系客服|助理)/i;
 
-export const RT_TEXT_PREFIX_RE = /^\s*RT\s+@([a-zA-Z0-9_]{1,15}):\s*/i;
-
-const FREE_TEXT_URL_EXTRACT_RE =
-  /https?:\/\/[^\s"'<>“”‘’，。；！？、：（）【】「」『』《》«»〔〕]+/gi;
-
-const MENTION_TOKEN_RE = /(?<![a-zA-Z0-9_])@[a-zA-Z0-9_@]+/gi;
-
-const NON_SUBSTANTIVE_NOISE_RE =
-  /(?:[\p{P}\p{Cc}\s]|(?!\p{Emoji_Modifier})[\p{Sm}\p{Sc}\p{Sk}]|(?!\u200D|[\u{E0020}-\u{E007F}])\p{Cf})+/gu;
-
-const PURE_EMOJI_MODIFIERS_OR_MARKS_RE =
-  /^(?:\u200D|[\uFE0E\uFE0F\p{Emoji_Modifier}\p{M}]|[\u{E0020}-\u{E007F}])+$/u;
-
-const SINGLE_EMOJI_OR_SYMBOL_GRAPHEME_RE =
-  /^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{1,2}|[\p{Extended_Pictographic}\p{So}](?:[\uFE0E\uFE0F\p{Emoji_Modifier}]|[\u{E0020}-\u{E007F}]|\u200D[\p{Extended_Pictographic}\p{So}])*)$/u;
-
-const QUICK_QUOTE_CHAR_RE = /["“「『《«]/;
-const CITED_SNIPPET_RE =
-  /「[^「」\n]{1,40}」|『[^『』\n]{1,40}』|“[^“”\n]{1,40}”|"[^"\n]{1,40}"|《[^《》\n]{1,40}》|«[^«»\n]{1,40}»/g;
-
 const SKIP_PRIMARY_CLOUD_CATS_NESTED: ReadonlySet<string> = new Set(['cliche']);
 const SKIP_PRIMARY_CLOUD_CATS_TRUSTED: ReadonlySet<string> = new Set([
   'cliche',
   'follow',
 ]);
-
-const TWITTER_SNOWFLAKE_EPOCH = 1288834974657n;
-const MAX_SNOWFLAKE_BIGINT = (1n << 63n) - 1n;
-const TWITTER_FOUNDING_MS = 1142908800000; // March 2006
-const TWITTER_SNOWFLAKE_START_MS = 1288834974657; // Nov 2010
-const MAX_TWEET_FUTURE_SKEW_MS = 86_400_000; // 24h local clock skew tolerance
-
-/**
- * Derives a tweet's real creation timestamp in milliseconds from explicit GraphQL
- * `created_at_ms` / `created_at` fields or its 64-bit X Snowflake `tweetId`.
- * Returns `undefined` for non-Snowflake synthetic IDs or out-of-range dates.
- */
-export function deriveTweetTimestampMs(
-  tweetId?: string,
-  createdAtStr?: string,
-  createdAtMs?: number,
-  nowMs = Date.now()
-): number | undefined {
-  const maxAllowedMs = nowMs + MAX_TWEET_FUTURE_SKEW_MS;
-  if (
-    typeof createdAtMs === 'number' &&
-    Number.isFinite(createdAtMs) &&
-    createdAtMs >= TWITTER_FOUNDING_MS &&
-    createdAtMs <= maxAllowedMs
-  ) {
-    return Math.floor(createdAtMs);
-  }
-  if (typeof createdAtStr === 'string' && createdAtStr.trim()) {
-    const parsed = Date.parse(createdAtStr);
-    if (
-      Number.isFinite(parsed) &&
-      parsed >= TWITTER_FOUNDING_MS &&
-      parsed <= maxAllowedMs
-    ) {
-      return parsed;
-    }
-  }
-  if (typeof tweetId === 'string' && /^\d+$/.test(tweetId)) {
-    try {
-      const idBig = BigInt(tweetId);
-      if (idBig >= 100_000_000_000_000n && idBig <= MAX_SNOWFLAKE_BIGINT) {
-        const snowMs = Number((idBig >> 22n) + TWITTER_SNOWFLAKE_EPOCH);
-        if (
-          Number.isFinite(snowMs) &&
-          snowMs >= TWITTER_SNOWFLAKE_START_MS &&
-          snowMs <= maxAllowedMs
-        ) {
-          return snowMs;
-        }
-      }
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
 
 const COMMENT_GIVEAWAY_TRIGGER_RE =
   /(?:\b(?:comment|reply|drop|must\s+be\s+following)\b|\b(?:like|rt|retweet)|回复|评论|扣|留|打|转赞评|转发|点赞)/i;
@@ -433,16 +413,6 @@ const FOLLOW_BACK_BAIT_RE =
 
 const GROK_MENTION_RE = /(?:^|[^\w.+/-])@grok(?![\w]|\.[a-z]{2,}\b)/i;
 const STRIP_GROK_MENTION_RE = /(?:^|([^\w.+/-]))@grok(?![\w]|\.[a-z]{2,}\b)/gi;
-
-const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const DOMAIN_TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
-const DOUBLE_TRAILING_DOT_RE = /[.。\uFF0E\uFF61]{2}$/;
-const EXPLICIT_NON_HTTP_SCHEME_RE =
-  /^(?:mailto|javascript|data|vbscript|file|blob|ftp|ftps|tel|about|ws|wss|chrome|edge|moz-extension|view-source|intent|sms|urn|magnet|geo|sip|sips|xmpp|irc|ircs|ssh|git|svn|news|nntp):/i;
-export const SCHEMELESS_HOST_PORT_RE =
-  /^[^/?#\\:@.]+\.[^/?#\\:@]+:\d+(?:[/?#\\]|$)/;
-export const SCHEMELESS_USERINFO_HOST_RE =
-  /^[^/?#\\@:]+:[^/?#\\@]*@[^/?#\\:@.]+\.[^/?#\\:@]+(?:[:/?#\\]|$)/;
 
 const DEFAULT_RULE_TARGET_ID: Record<TriggeredRuleId, string> = {
   local_blocklist: 'local_blocklist',
@@ -1061,485 +1031,6 @@ function shouldCheckDailyAverageRate(
   return author.friendsCount >= minFollowing && author.followRatio > maxRatio;
 }
 
-function hasNonAscii(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 0x7f) return true;
-  }
-  return false;
-}
-
-/**
- * Normalizes a user-supplied domain rule (strips scheme, auth, port, path, query, fragment, leading `*./www.`, trailing dots, and converts IDN to ASCII punycode).
- */
-export function normalizeDomainRule(raw: string): string {
-  let s = raw.trim().toLowerCase();
-  if (!s) return '';
-  if (EXPLICIT_NON_HTTP_SCHEME_RE.test(s)) {
-    return '';
-  }
-  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^\/\//, '');
-  const cut = s.search(/[/?#\\]/);
-  if (cut !== -1) s = s.slice(0, cut);
-  const atIdx = s.lastIndexOf('@');
-  if (atIdx !== -1) s = s.slice(atIdx + 1);
-  if (!s.startsWith('[')) {
-    const colonIdx = s.indexOf(':');
-    if (colonIdx !== -1) s = s.slice(0, colonIdx);
-  }
-  s = s.replace(/^(?:\*\.)+/, '').replace(/^\.+/, '');
-  if (DOUBLE_TRAILING_DOT_RE.test(s)) {
-    return s;
-  }
-  if (hasNonAscii(s)) {
-    try {
-      const parsed = new URL(`https://${s}`);
-      if (
-        parsed.pathname !== '/' ||
-        parsed.search ||
-        parsed.hash ||
-        parsed.port ||
-        parsed.username ||
-        parsed.password
-      ) {
-        return s;
-      }
-      s = parsed.hostname.toLowerCase();
-    } catch {
-      return s;
-    }
-  }
-  s = s.replace(/\.$/, '');
-  if (s.endsWith('.')) {
-    return s;
-  }
-  if (s.startsWith('www.') && s.indexOf('.', 4) > 4) {
-    s = s.slice(4);
-  }
-  return s;
-}
-
-/**
- * Validates a normalized hostname rule (requires >= 2 DNS labels, valid ASCII/punycode TLD, rejects IPs/localhost/wildcards).
- */
-export function isValidDomainRule(domain: string): boolean {
-  if (!domain || domain.length > 253) return false;
-  const labels = domain.split('.');
-  if (labels.length < 2) return false;
-  for (const label of labels) {
-    if (!DOMAIN_LABEL_RE.test(label)) return false;
-  }
-  return DOMAIN_TLD_RE.test(labels[labels.length - 1]!);
-}
-
-function getValidNormalizedDomain(rawDomain: string): string | null {
-  if (validDomainRuleCache.has(rawDomain)) {
-    return validDomainRuleCache.get(rawDomain) ?? null;
-  }
-  const normalized = normalizeDomainRule(rawDomain);
-  const valid = isValidDomainRule(normalized) ? normalized : null;
-  if (validDomainRuleCache.size >= MAX_DOMAIN_CACHE_ENTRIES) {
-    const oldestKey = validDomainRuleCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      validDomainRuleCache.delete(oldestKey);
-    }
-  }
-  validDomainRuleCache.set(rawDomain, valid);
-  return valid;
-}
-
-/**
- * Extracts lowercase hostname (without trailing dot) from an http(s) or scheme-less URL.
- * Rejects non-http(s) schemes (javascript:, mailto:, data:, etc.) and malformed double trailing dots.
- */
-export function extractHostnameFromUrl(rawUrl: string): string | null {
-  if (hostnameCache.has(rawUrl)) {
-    return hostnameCache.get(rawUrl) ?? null;
-  }
-  const trimmed = rawUrl.trim();
-  let result: string | null = null;
-  if (trimmed && !/\s/.test(trimmed)) {
-    let candidate: string | null = null;
-    if (/^https?:\/\//i.test(trimmed)) {
-      candidate = trimmed;
-    } else if (/^\/\//.test(trimmed)) {
-      candidate = `https:${trimmed}`;
-    } else if (
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ||
-      EXPLICIT_NON_HTTP_SCHEME_RE.test(trimmed)
-    ) {
-      candidate = null;
-    } else if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
-      if (
-        SCHEMELESS_HOST_PORT_RE.test(trimmed) ||
-        SCHEMELESS_USERINFO_HOST_RE.test(trimmed)
-      ) {
-        candidate = `https://${trimmed}`;
-      }
-    } else if (trimmed.includes('.')) {
-      candidate = `https://${trimmed}`;
-    }
-    if (candidate) {
-      try {
-        const parsed = new URL(candidate);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-          const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-          result = host && !host.endsWith('.') ? host : null;
-        }
-      } catch {
-        result = null;
-      }
-    }
-  }
-  if (hostnameCache.size >= MAX_DOMAIN_CACHE_ENTRIES) {
-    const oldestKey = hostnameCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      hostnameCache.delete(oldestKey);
-    }
-  }
-  hostnameCache.set(rawUrl, result);
-  return result;
-}
-
-/**
- * Matches a hostname strictly against an exact root domain or its subdomains (never arbitrary substring matches).
- */
-export function matchesDomainRule(host: string, ruleDomain: string): boolean {
-  if (!host || /[/?#\\@:\s]/.test(host) || DOUBLE_TRAILING_DOT_RE.test(host)) {
-    return false;
-  }
-  let h = host.toLowerCase();
-  if (hasNonAscii(h)) {
-    try {
-      const parsed = new URL(`https://${h}`);
-      if (
-        parsed.pathname !== '/' ||
-        parsed.search ||
-        parsed.hash ||
-        parsed.port ||
-        parsed.username ||
-        parsed.password
-      ) {
-        return false;
-      }
-      h = parsed.hostname.toLowerCase();
-    } catch {
-      return false;
-    }
-  }
-  h = h.replace(/\.$/, '');
-  const d = getValidNormalizedDomain(ruleDomain);
-  if (!h || h.startsWith('.') || h.endsWith('.') || h.includes('..') || !d) {
-    return false;
-  }
-  return h === d || h.endsWith(`.${d}`);
-}
-
-const MAX_TRACKED_WINDOW_AUTHORS = 3000;
-const MAX_TWEETS_PER_AUTHOR = 256;
-
-/**
- * Tracks how many distinct tweets by each author were published within a configurable
- * real-timestamp sliding window (e.g. 1h), safely handling out-of-order and multi-day search/profile feeds.
- */
-export class SlidingWindowTracker {
-  private history = new Map<string, Map<string, number>>();
-
-  private countInWindow(
-    authorTweets: Map<string, number>,
-    effectiveTs: number,
-    windowMs: number
-  ): number {
-    const near: number[] = [];
-    for (const ts of authorTweets.values()) {
-      if (Math.abs(ts - effectiveTs) <= windowMs) {
-        near.push(ts);
-      }
-    }
-    if (near.length <= 1) return near.length;
-    near.sort((a, b) => a - b);
-    let left = 0;
-    let best = 1;
-    for (let right = 0; right < near.length; right++) {
-      while (near[right]! - near[left]! > windowMs) {
-        left++;
-      }
-      const spanCount = right - left + 1;
-      if (spanCount > best) {
-        best = spanCount;
-      }
-    }
-    return best;
-  }
-
-  public recordAndCount(
-    authorUid: string,
-    tweetId: string,
-    windowHours: number,
-    now = Date.now()
-  ): number {
-    if (!authorUid || !tweetId) return 1;
-    const safeHours = Number.isFinite(windowHours)
-      ? Math.max(0.1, windowHours)
-      : 1;
-    const windowMs = safeHours * 3600_000;
-    const safeNow = Number.isFinite(now) ? now : Date.now();
-
-    let authorTweets = this.history.get(authorUid);
-    if (authorTweets) {
-      this.history.delete(authorUid);
-      this.history.set(authorUid, authorTweets);
-    } else {
-      if (this.history.size >= MAX_TRACKED_WINDOW_AUTHORS) {
-        const oldestAuthor = this.history.keys().next().value;
-        if (oldestAuthor !== undefined) {
-          this.history.delete(oldestAuthor);
-        }
-      }
-      authorTweets = new Map<string, number>();
-      this.history.set(authorUid, authorTweets);
-    }
-
-    const existingTs = authorTweets.get(tweetId);
-    if (existingTs !== undefined) {
-      authorTweets.delete(tweetId);
-      authorTweets.set(tweetId, existingTs);
-      return this.countInWindow(authorTweets, existingTs, windowMs);
-    }
-
-    if (authorTweets.size >= MAX_TWEETS_PER_AUTHOR) {
-      const oldestTweetId = authorTweets.keys().next().value;
-      if (oldestTweetId !== undefined) {
-        authorTweets.delete(oldestTweetId);
-      }
-    }
-    authorTweets.set(tweetId, safeNow);
-    return this.countInWindow(authorTweets, safeNow, windowMs);
-  }
-
-  public clear(): void {
-    this.history.clear();
-  }
-
-  public count(
-    authorUid: string,
-    windowHours: number,
-    now = Date.now(),
-    tweetId?: string
-  ): number {
-    if (!authorUid) return 0;
-    const authorTweets = this.history.get(authorUid);
-    if (!authorTweets || authorTweets.size === 0) return 0;
-    const safeHours = Number.isFinite(windowHours)
-      ? Math.max(0.1, windowHours)
-      : 1;
-    const windowMs = safeHours * 3600_000;
-    const recordedTs = tweetId ? authorTweets.get(tweetId) : undefined;
-    const effectiveTs =
-      recordedTs !== undefined
-        ? recordedTs
-        : Number.isFinite(now)
-          ? now
-          : Date.now();
-    return this.countInWindow(authorTweets, effectiveTs, windowMs);
-  }
-}
-
-interface DuplicateOrigin {
-  firstTweetId: string;
-  firstAuthorUid: string;
-  seenTweetIds: Set<string>;
-}
-
-const MAX_TRACKED_THREADS = 200;
-const MAX_SIGNATURES_PER_THREAD = 500;
-const MAX_SEEN_TWEETS_PER_SIGNATURE = 1000;
-const MAX_TOP_LEVEL_AUTHORS_PER_THREAD = 500;
-const MAX_TOP_LEVEL_TWEETS_PER_AUTHOR = 256;
-const MAX_TRUSTED_MODULES = 500;
-
-/**
- * Bounded-memory tracker detecting identical copy-paste replies, per-author top-level reply ordinals,
- * and trusted conversation thread module persistence across paginated TweetDetail responses.
- */
-export class ThreadDuplicateTracker {
-  private threads = new Map<string, Map<string, DuplicateOrigin>>();
-  private topLevelByThread = new Map<string, Map<string, string[]>>();
-  private trustedModules = new Set<string>();
-  private focalAuthors = new Map<string, FocalTweetAuthor>();
-
-  public recordAndCheck(
-    threadKey: string,
-    tweetId: string,
-    authorUid: string,
-    normalized: string
-  ): boolean {
-    if (!threadKey || !tweetId || !authorUid || !normalized) return false;
-
-    let sigs = this.threads.get(threadKey);
-    if (sigs) {
-      // Touch for LRU recency so the active thread is not evicted
-      this.threads.delete(threadKey);
-      this.threads.set(threadKey, sigs);
-    } else {
-      if (this.threads.size >= MAX_TRACKED_THREADS) {
-        const oldestKey = this.threads.keys().next().value;
-        if (oldestKey !== undefined) this.threads.delete(oldestKey);
-      }
-      sigs = new Map<string, DuplicateOrigin>();
-      this.threads.set(threadKey, sigs);
-    }
-
-    const existing = sigs.get(normalized);
-    if (!existing) {
-      if (sigs.size >= MAX_SIGNATURES_PER_THREAD) {
-        const oldestSig = sigs.keys().next().value;
-        if (oldestSig !== undefined) sigs.delete(oldestSig);
-      }
-      sigs.set(normalized, {
-        firstTweetId: tweetId,
-        firstAuthorUid: authorUid,
-        seenTweetIds: new Set([tweetId]),
-      });
-      return false;
-    }
-
-    // Touch for LRU recency so actively repeating spam templates stay tracked under viral-thread churn
-    sigs.delete(normalized);
-    sigs.set(normalized, existing);
-
-    if (existing.firstTweetId === tweetId) return false;
-    if (existing.firstAuthorUid === authorUid) return false;
-
-    if (existing.seenTweetIds.size < MAX_SEEN_TWEETS_PER_SIGNATURE) {
-      existing.seenTweetIds.add(tweetId);
-    }
-    return true;
-  }
-
-  public isDuplicate(
-    threadKey: string,
-    tweetId: string,
-    authorUid: string,
-    normalized: string
-  ): boolean {
-    if (!threadKey || !tweetId || !authorUid || !normalized) return false;
-    const existing = this.threads.get(threadKey)?.get(normalized);
-    if (!existing || existing.firstTweetId === tweetId) return false;
-    return existing.firstAuthorUid !== authorUid;
-  }
-
-  public getDuplicateCount(threadKey: string, normalized: string): number {
-    if (!threadKey || !normalized) return 0;
-    const existing = this.threads.get(threadKey)?.get(normalized);
-    return existing ? existing.seenTweetIds.size : 0;
-  }
-
-  public recordTopLevelReplyOrdinal(
-    threadKey: string,
-    tweetId: string,
-    authorUid: string,
-    record = true
-  ): number {
-    if (!threadKey || !tweetId || !authorUid) return 1;
-
-    let byAuthor = this.topLevelByThread.get(threadKey);
-    if (!byAuthor) {
-      if (!record) return 1;
-      if (this.topLevelByThread.size >= MAX_TRACKED_THREADS) {
-        const oldestThread = this.topLevelByThread.keys().next().value;
-        if (oldestThread !== undefined) {
-          this.topLevelByThread.delete(oldestThread);
-        }
-      }
-      byAuthor = new Map<string, string[]>();
-      this.topLevelByThread.set(threadKey, byAuthor);
-    } else if (record) {
-      this.topLevelByThread.delete(threadKey);
-      this.topLevelByThread.set(threadKey, byAuthor);
-    }
-
-    const orderedIds = byAuthor.get(authorUid);
-    if (!orderedIds) {
-      if (!record) return 1;
-      if (byAuthor.size >= MAX_TOP_LEVEL_AUTHORS_PER_THREAD) {
-        const oldestAuthor = byAuthor.keys().next().value;
-        if (oldestAuthor !== undefined) {
-          byAuthor.delete(oldestAuthor);
-        }
-      }
-      byAuthor.set(authorUid, [tweetId]);
-      return 1;
-    }
-
-    const existingIdx = orderedIds.indexOf(tweetId);
-    if (existingIdx !== -1) {
-      if (record) {
-        byAuthor.delete(authorUid);
-        byAuthor.set(authorUid, orderedIds);
-      }
-      return existingIdx + 1;
-    }
-
-    if (!record) {
-      return orderedIds.length + 1;
-    }
-
-    byAuthor.delete(authorUid);
-    byAuthor.set(authorUid, orderedIds);
-    if (orderedIds.length < MAX_TOP_LEVEL_TWEETS_PER_AUTHOR) {
-      orderedIds.push(tweetId);
-      return orderedIds.length;
-    }
-    return orderedIds.length + 1;
-  }
-
-  public markTrustedModule(entryId: string): void {
-    if (!entryId) return;
-    if (this.trustedModules.has(entryId)) {
-      this.trustedModules.delete(entryId);
-    } else if (this.trustedModules.size >= MAX_TRUSTED_MODULES) {
-      const oldest = this.trustedModules.values().next().value;
-      if (oldest !== undefined) {
-        this.trustedModules.delete(oldest);
-      }
-    }
-    this.trustedModules.add(entryId);
-  }
-
-  public isTrustedModule(entryId: string): boolean {
-    if (!entryId) return false;
-    return this.trustedModules.has(entryId);
-  }
-
-  public recordFocalAuthor(
-    focalTweetId: string,
-    focalAuthor: FocalTweetAuthor
-  ): void {
-    if (!focalTweetId || !focalAuthor?.restId) return;
-    if (this.focalAuthors.has(focalTweetId)) {
-      this.focalAuthors.delete(focalTweetId);
-    } else if (this.focalAuthors.size >= MAX_TRACKED_THREADS) {
-      const oldest = this.focalAuthors.keys().next().value;
-      if (oldest !== undefined) {
-        this.focalAuthors.delete(oldest);
-      }
-    }
-    this.focalAuthors.set(focalTweetId, focalAuthor);
-  }
-
-  public getFocalAuthor(focalTweetId: string): FocalTweetAuthor | undefined {
-    if (!focalTweetId) return undefined;
-    return this.focalAuthors.get(focalTweetId);
-  }
-
-  public clear(): void {
-    this.threads.clear();
-    this.topLevelByThread.clear();
-    this.trustedModules.clear();
-    this.focalAuthors.clear();
-  }
-}
-
 interface KeywordCandidate {
   slot: AuthorSlot;
   author: ExtractedAuthor;
@@ -1553,37 +1044,6 @@ interface DomainCandidate {
 }
 
 type AuthorSlot = 'primary' | 'rt' | 'qt';
-
-function isTrailingAsciiUrlPunct(code: number): boolean {
-  return (
-    code === 46 || // .
-    code === 44 || // ,
-    code === 59 || // ;
-    code === 58 || // :
-    code === 33 || // !
-    code === 63 || // ?
-    code === 41 || // )
-    code === 93 // ]
-  );
-}
-
-function extractFreeTextUrls(raw: string): string[] {
-  if (!raw || !raw.includes('://')) return [];
-  const matches = raw.match(FREE_TEXT_URL_EXTRACT_RE);
-  if (!matches) return [];
-  const out: string[] = [];
-  for (let i = 0; i < matches.length; i++) {
-    const rawMatch = matches[i]!;
-    let end = rawMatch.length;
-    while (end > 0 && isTrailingAsciiUrlPunct(rawMatch.charCodeAt(end - 1))) {
-      end--;
-    }
-    if (end > 8) {
-      out.push(end === rawMatch.length ? rawMatch : rawMatch.slice(0, end));
-    }
-  }
-  return out;
-}
 
 function makeVirtualSecondaryAuthor(screenName = ''): ExtractedAuthor {
   return {
@@ -1605,30 +1065,6 @@ function makeVirtualSecondaryAuthor(screenName = ''): ExtractedAuthor {
     following: false,
     defaultProfileImage: false,
   };
-}
-
-function extractCandidateHosts(
-  urlList: string[],
-  bioUrlList: string[]
-): Array<{ host: string; scope: 'url' | 'bio' }> {
-  if (urlList.length === 0 && bioUrlList.length === 0) return [];
-  const hosts: Array<{ host: string; scope: 'url' | 'bio' }> = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < urlList.length; i++) {
-    const host = extractHostnameFromUrl(urlList[i]!);
-    if (host && !seen.has(`u:${host}`)) {
-      seen.add(`u:${host}`);
-      hosts.push({ host, scope: 'url' });
-    }
-  }
-  for (let i = 0; i < bioUrlList.length; i++) {
-    const host = extractHostnameFromUrl(bioUrlList[i]!);
-    if (host && !seen.has(`b:${host}`)) {
-      seen.add(`b:${host}`);
-      hosts.push({ host, scope: 'bio' });
-    }
-  }
-  return hosts;
 }
 
 class TweetMatchContext {
@@ -2278,433 +1714,6 @@ function matchDomainList(
     matchedAuthor: best.matchedAuthor,
     matchedSlot: best.matchedSlot,
   };
-}
-
-/**
- * Strips leading/inline @mentions, URLs, and whitespace from a tweet to inspect its substantive text.
- */
-export function stripMentionsAndUrls(rawText: string): string {
-  if (!rawText) return '';
-  let s = rawText.includes('://')
-    ? rawText.replace(FREE_TEXT_URL_EXTRACT_RE, ' ')
-    : rawText;
-  if (s.includes('@')) {
-    s = s.replace(MENTION_TOKEN_RE, ' ');
-  }
-  return s.trim();
-}
-
-function isAsciiReplyDecoration(c: number): boolean {
-  if (c === 32 || (c >= 9 && c <= 13)) return true;
-  return (
-    (c >= 33 && c <= 47) ||
-    (c >= 58 && c <= 64) ||
-    (c >= 91 && c <= 96) ||
-    (c >= 123 && c <= 126)
-  );
-}
-
-function isGuaranteedReplyDecorationNonAscii(cp: number): boolean {
-  return (
-    cp === 0x200d ||
-    cp === 0xfe0e ||
-    cp === 0xfe0f ||
-    (cp >= 0x2000 && cp <= 0x200a) ||
-    (cp >= 0x2010 && cp <= 0x2029) ||
-    (cp >= 0x202f && cp <= 0x205f) ||
-    (cp >= 0x2190 && cp <= 0x23ff) ||
-    (cp >= 0x2500 && cp <= 0x2775) ||
-    (cp >= 0x1f300 && cp <= 0x1f64f) ||
-    (cp >= 0x1f680 && cp <= 0x1f6d7) ||
-    (cp >= 0x1f900 && cp <= 0x1f9ff)
-  );
-}
-
-function findFirstNonReplyDecorationIndex(
-  text: string,
-  fromIdx = 0
-): number {
-  const len = text.length;
-  for (let i = fromIdx; i < len; i++) {
-    const c = text.charCodeAt(i);
-    if (c < 128) {
-      if (isAsciiReplyDecoration(c)) continue;
-      return i;
-    }
-    let cp = c;
-    let step = 1;
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
-      const lo = text.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        cp = ((c - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
-        step = 2;
-      }
-    }
-    if (isGuaranteedReplyDecorationNonAscii(cp)) {
-      i += step - 1;
-      continue;
-    }
-    const ch = step === 2 ? text.slice(i, i + 2) : text[i]!;
-    if (NON_REPLY_DECORATION_CHAR_RE.test(ch)) {
-      return i;
-    }
-    i += step - 1;
-  }
-  return -1;
-}
-
-function isPureEmojiOrSymbolFrom(
-  cleanedText: string,
-  fromIdx = 0
-): boolean {
-  const len = cleanedText.length;
-  if (len === 0) return false;
-  for (let i = fromIdx; i < len; i++) {
-    const c = cleanedText.charCodeAt(i);
-    if (c < 128) {
-      if (
-        (c >= 48 && c <= 57) ||
-        (c >= 65 && c <= 90) ||
-        (c >= 97 && c <= 122)
-      ) {
-        return false;
-      }
-      continue;
-    }
-    let cp = c;
-    let step = 1;
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
-      const lo = cleanedText.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        cp = ((c - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
-        step = 2;
-      }
-    }
-    if (isGuaranteedReplyDecorationNonAscii(cp)) {
-      i += step - 1;
-      continue;
-    }
-    if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7a3)) {
-      return false;
-    }
-    const ch = step === 2 ? cleanedText.slice(i, i + 2) : cleanedText[i]!;
-    if (ALNUM_CHAR_RE.test(ch)) {
-      return false;
-    }
-    i += step - 1;
-  }
-  return true;
-}
-
-/**
- * Checks whether a non-empty string consists strictly of emojis, symbols, or punctuation with no letters/CJK/numbers.
- */
-export function isPureEmojiOrSymbol(cleanedText: string): boolean {
-  return isPureEmojiOrSymbolFrom(cleanedText, 0);
-}
-
-function isLowEffortReplyFrom(
-  cleanedText: string,
-  knownFirstIdx?: number
-): boolean {
-  if (!cleanedText) return false;
-  const firstIdx =
-    knownFirstIdx !== undefined
-      ? knownFirstIdx
-      : findFirstNonReplyDecorationIndex(cleanedText, 0);
-  if (firstIdx === -1) return false;
-  const rest =
-    firstIdx === 0 ? cleanedText : cleanedText.slice(firstIdx);
-  const match = LOW_EFFORT_REPLY_PREFIX_RE.exec(rest);
-  if (!match) return false;
-  return findFirstNonReplyDecorationIndex(rest, match[0].length) === -1;
-}
-
-/**
- * Checks whether a reply (after stripping @mentions/URLs and optional citation desensitization)
- * consists solely of a single low-effort water phrase wrapped in symmetric leading/trailing
- * punctuation, symbols, emojis, variation selectors, or ZWJ characters in O(N) linear time.
- */
-export function isLowEffortReply(cleanedText: string): boolean {
-  return isLowEffortReplyFrom(cleanedText);
-}
-
-function isZeroWeightFastRange(cp: number): boolean {
-  if (cp >= 0x2000 && cp <= 0x206f) return true;
-  if (
-    cp >= 0x2190 &&
-    cp <= 0x2bff &&
-    !(cp >= 0x2460 && cp <= 0x24ff) &&
-    !(cp >= 0x2776 && cp <= 0x2793)
-  ) {
-    return true;
-  }
-  if (cp >= 0xfe00 && cp <= 0xfe0f) return true;
-  return cp >= 0x1f300 && cp <= 0x1faff;
-}
-
-function computeWeightedTextLengthBounded(
-  cleanedText: string,
-  maxNeeded: number,
-  fromIdx = 0
-): number {
-  let weight = 0;
-  const len = cleanedText.length;
-  for (let i = fromIdx; i < len; i++) {
-    if (weight >= maxNeeded) return weight;
-    const c = cleanedText.charCodeAt(i);
-    if (c < 128) {
-      if (
-        (c >= 48 && c <= 57) ||
-        (c >= 65 && c <= 90) ||
-        (c >= 97 && c <= 122)
-      ) {
-        weight += 1;
-      }
-      continue;
-    }
-    let cp = c;
-    let step = 1;
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
-      const lo = cleanedText.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        cp = ((c - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
-        step = 2;
-      }
-    }
-    if (isZeroWeightFastRange(cp)) {
-      i += step - 1;
-      continue;
-    }
-    if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7a3)) {
-      weight += 2;
-      i += step - 1;
-      continue;
-    }
-    const ch = step === 2 ? cleanedText.slice(i, i + 2) : cleanedText[i]!;
-    if (CJK_CHAR_RE.test(ch)) {
-      weight += 2;
-    } else if (ALNUM_CHAR_RE.test(ch)) {
-      weight += 1;
-    }
-    i += step - 1;
-  }
-  return weight;
-}
-
-/**
- * Computes information-weighted text length:
- * - CJK / Hiragana / Katakana / Hangul characters count as 2
- * - Other letters and digits count as 1
- * - Punctuation, spaces, and emojis count as 0
- */
-export function computeWeightedTextLength(cleanedText: string): number {
-  return computeWeightedTextLengthBounded(cleanedText, Infinity);
-}
-
-function isBmpNfkcInertNonAlnum(c: number): boolean {
-  if (c < 0x80) {
-    return !(
-      (c >= 0x30 && c <= 0x39) ||
-      (c >= 0x41 && c <= 0x5a) ||
-      (c >= 0x61 && c <= 0x7a)
-    );
-  }
-  return (
-    (c >= 0x200b && c <= 0x200f) ||
-    (c >= 0x2600 && c <= 0x2775) ||
-    (c >= 0xfe00 && c <= 0xfe0f)
-  );
-}
-
-function compactNfkcInertNonAlnum(text: string): string {
-  const len = text.length;
-  let out = '';
-  let keepStart = 0;
-  let lastWasSep = false;
-  let i = 0;
-  while (i < len) {
-    const c = text.charCodeAt(i);
-    let inertStep = 0;
-    if (isBmpNfkcInertNonAlnum(c)) {
-      inertStep = 1;
-    } else if (c >= 0xd83c && c <= 0xd83e && i + 1 < len) {
-      const lo = text.charCodeAt(i + 1);
-      if (
-        (c === 0xd83c && lo >= 0xdf00 && lo <= 0xdfff) ||
-        (c === 0xd83d && lo >= 0xdc00 && lo <= 0xdfff) ||
-        (c === 0xd83e && lo >= 0xdc00 && lo <= 0xdeff)
-      ) {
-        inertStep = 2;
-      }
-    }
-    if (inertStep > 0) {
-      if (keepStart < i) {
-        out += text.slice(keepStart, i);
-        lastWasSep = false;
-      }
-      if (!lastWasSep) {
-        out += '\n';
-        lastWasSep = true;
-      }
-      i += inertStep;
-      keepStart = i;
-    } else {
-      lastWasSep = false;
-      i += 1;
-    }
-  }
-  if (keepStart === 0) return text;
-  if (keepStart < len) out += text.slice(keepStart);
-  return out;
-}
-
-/**
- * Normalizes a reply for deterministic exact duplicate matching:
- * strips @mentions and URLs, NFKC-lowercases and removes punctuation/whitespace, then computes NFKC-invariant weighted length.
- */
-export function normalizeReplyForDedup(rawText: string): {
-  normalized: string;
-  weightedLength: number;
-} {
-  const stripped = stripMentionsAndUrls(rawText);
-  const compacted = compactNfkcInertNonAlnum(stripped);
-  if (!hasNonAscii(compacted)) {
-    const normalized = compacted.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    return { normalized, weightedLength: normalized.length };
-  }
-  const normalized = compacted
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '');
-  const weightedLength = computeWeightedTextLength(normalized);
-  return { normalized, weightedLength };
-}
-
-/**
- * Checks whether a Quote Tweet's outer commentary has substantive content
- * (non-empty and not a single emoji/symbol or pure punctuation after stripping @mentions and URLs).
- */
-export function hasSubstantiveQuoteComment(rawText: string): boolean {
-  if (typeof rawText !== 'string') return false;
-  const cleaned = stripMentionsAndUrls(rawText);
-  if (!cleaned) return false;
-  const stripped = cleaned.replace(NON_SUBSTANTIVE_NOISE_RE, '');
-  if (!stripped) return false;
-  let start = 0;
-  let end = stripped.length;
-  while (start < end && stripped.charCodeAt(start) === 0x200d) {
-    start++;
-  }
-  while (end > start && stripped.charCodeAt(end - 1) === 0x200d) {
-    end--;
-  }
-  if (start >= end) return false;
-  const core =
-    start > 0 || end < stripped.length ? stripped.slice(start, end) : stripped;
-  if (PURE_EMOJI_MODIFIERS_OR_MARKS_RE.test(core)) return false;
-  return !SINGLE_EMOJI_OR_SYMBOL_GRAPHEME_RE.test(core);
-}
-
-/**
- * Strips short quoted/guillemet snippets in reply meta-discussions when the surrounding
- * unquoted commentary has >= 4 weighted characters, preventing false hits when discussing cliché words.
- */
-export function desensitizeQuotedCitations(rawText: string): string {
-  if (!rawText || !QUICK_QUOTE_CHAR_RE.test(rawText)) return rawText;
-  const stripped = rawText.replace(CITED_SNIPPET_RE, ' ');
-  if (stripped === rawText) return rawText;
-  if (computeWeightedTextLength(stripMentionsAndUrls(stripped)) < 4) {
-    return rawText;
-  }
-  return stripped;
-}
-
-function editDistanceAtMost2(a: string, b: string): number {
-  if (a === b) return 0;
-  const n = a.length;
-  const m = b.length;
-  const diff = m - n;
-  if (diff < -2 || diff > 2) return 3;
-  if (n === 0) return m;
-  if (m === 0) return n;
-
-  // Ukkonen exact k = 2 diagonal band (offsets d = j - i in [-2, -1, 0, +1, +2]; INF = 4 > 2)
-  let b0 = 4;
-  let b1 = 4;
-  let b2 = 0;
-  let b3 = m >= 1 ? 1 : 4;
-  let b4 = m >= 2 ? 2 : 4;
-
-  for (let i = 1; i <= n; i++) {
-    const ca = a.charCodeAt(i - 1);
-
-    const j0 = i - 2;
-    let n0 = 4;
-    if (j0 === 0) {
-      n0 = i;
-    } else if (j0 > 0 && j0 <= m) {
-      const diag = b0 + (ca === b.charCodeAt(j0 - 1) ? 0 : 1);
-      const top = b1 + 1;
-      n0 = diag < top ? diag : top;
-    }
-
-    const j1 = i - 1;
-    let n1 = 4;
-    if (j1 === 0) {
-      n1 = i;
-    } else if (j1 <= m) {
-      const diag = b1 + (ca === b.charCodeAt(j1 - 1) ? 0 : 1);
-      const top = b2 + 1;
-      const left = n0 + 1;
-      n1 = diag < top ? (diag < left ? diag : left) : top < left ? top : left;
-    }
-
-    let n2 = 4;
-    if (i <= m) {
-      const diag = b2 + (ca === b.charCodeAt(i - 1) ? 0 : 1);
-      const top = b3 + 1;
-      const left = n1 + 1;
-      n2 = diag < top ? (diag < left ? diag : left) : top < left ? top : left;
-    }
-
-    const j3 = i + 1;
-    let n3 = 4;
-    if (j3 <= m) {
-      const diag = b3 + (ca === b.charCodeAt(j3 - 1) ? 0 : 1);
-      const top = b4 + 1;
-      const left = n2 + 1;
-      n3 = diag < top ? (diag < left ? diag : left) : top < left ? top : left;
-    }
-
-    const j4 = i + 2;
-    let n4 = 4;
-    if (j4 <= m) {
-      const diag = b4 + (ca === b.charCodeAt(j4 - 1) ? 0 : 1);
-      const left = n3 + 1;
-      n4 = diag < left ? diag : left;
-    }
-
-    if (n0 > 2 && n1 > 2 && n2 > 2 && n3 > 2 && n4 > 2) {
-      return 3;
-    }
-    b0 = n0;
-    b1 = n1;
-    b2 = n2;
-    b3 = n3;
-    b4 = n4;
-  }
-
-  const ans =
-    diff === -2 ? b0 : diff === -1 ? b1 : diff === 0 ? b2 : diff === 1 ? b3 : b4;
-  return ans > 2 ? 3 : ans;
-}
-
-function commonPrefixLength(a: string, b: string): number {
-  const len = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < len && a[i] === b[i]) i++;
-  return i;
 }
 
 export function isLikelyImpersonator(
@@ -4392,6 +3401,33 @@ function evaluateTweetCore(
         }
       }
     }
+
+    // Local Deterministic AI-Slop Reply Defense (strictly top-level, non-institutional, non-exempted)
+    if (
+      !triggeredRuleId &&
+      !softReplyExempt &&
+      !institutionalVerified &&
+      Boolean(r.blockAiSlopReplies) &&
+      cleanedReply.length >= 24
+    ) {
+      const aiSlopLatencyMs = computeReplyLatencyMs(tweet, nowMs);
+      const aiSlopHit = detectAiSlopReply(getDesensitizedReply(), {
+        followersCount: author.followersCount,
+        isBlueVerified: Boolean(author.isBlueVerified),
+        replyLatencyMs: aiSlopLatencyMs,
+        urls: tweet.urls,
+        rawText: tweet.text,
+      });
+      if (aiSlopHit.matched) {
+        const postMsg = getPostXRayMessages(locale);
+        trigger('reply_spam', postMsg.replyAiSlopReason, [
+          { label: msg.evidence.followers, value: author.followersCount },
+          ...(aiSlopHit.signal
+            ? [{ label: postMsg.evidenceAiSlopSignal, value: aiSlopHit.signal }]
+            : []),
+        ]);
+      }
+    }
   }
 
   // Rule F: Hashtag / Crypto Cashtag Spam
@@ -4616,23 +3652,6 @@ export function evaluateTweet(
     recordObservation,
     duplicateTracker,
     options
-  );
-}
-
-/**
- * Checks whether an interception log entry carries suspected false-positive review signals
- * (excluding promoted_ad and explicit local_blocklist entries).
- */
-export function isSuspectedFalsePositiveLog(
-  entry?: Partial<InterceptionLogEntry> | null
-): boolean {
-  if (!entry || typeof entry !== 'object') return false;
-  if (entry.ruleId === 'promoted_ad' || entry.ruleId === 'local_blocklist') {
-    return false;
-  }
-  if (entry.suspectedFalsePositive === true) return true;
-  return (
-    Array.isArray(entry.suspectedSignals) && entry.suspectedSignals.length > 0
   );
 }
 
@@ -4918,6 +3937,9 @@ export function evaluateDryRun(
     text,
     ...(input?.cardText ? { cardText: input.cardText } : {}),
     ...(input?.mediaAltText ? { mediaAltText: input.mediaAltText } : {}),
+    ...(input?.communityNote ? { communityNote: input.communityNote } : {}),
+    ...(input?.poll ? { poll: input.poll } : {}),
+    ...(input?.linkCard ? { linkCard: input.linkCard } : {}),
     ...(effectiveRetweetedText !== undefined
       ? { retweetedText: effectiveRetweetedText }
       : {}),
@@ -5126,97 +4148,4 @@ export function inferObjectiveBlockTag(
     default:
       return 'other';
   }
-}
-
-/**
- * Pure helper that removes expired Timed Mute entries (`expiresAt <= nowMs`) across
- * custom keywords, custom domains, and `localBlocklistUids`.
- */
-export function pruneExpiredConfigItems(
-  config: FilterConfig,
-  nowMs = Date.now()
-): { nextConfig: FilterConfig; prunedCount: number; earliestNextExpiry?: number } {
-  let prunedCount = 0;
-  let earliestNextExpiry: number | undefined;
-
-  const trackNext = (expiresAt?: number) => {
-    if (
-      typeof expiresAt === 'number' &&
-      Number.isFinite(expiresAt) &&
-      expiresAt > nowMs
-    ) {
-      if (earliestNextExpiry === undefined || expiresAt < earliestNextExpiry) {
-        earliestNextExpiry = expiresAt;
-      }
-    }
-  };
-
-  const origKeywords = config.rules.keywords.items;
-  const nextKeywords = origKeywords.filter((item) => {
-    if (
-      typeof item.expiresAt === 'number' &&
-      Number.isFinite(item.expiresAt) &&
-      item.expiresAt <= nowMs
-    ) {
-      prunedCount += 1;
-      return false;
-    }
-    trackNext(item.expiresAt);
-    return true;
-  });
-
-  const origDomains = config.rules.domainFilter.items;
-  const nextDomains = origDomains.filter((item) => {
-    if (
-      typeof item.expiresAt === 'number' &&
-      Number.isFinite(item.expiresAt) &&
-      item.expiresAt <= nowMs
-    ) {
-      prunedCount += 1;
-      return false;
-    }
-    trackNext(item.expiresAt);
-    return true;
-  });
-
-  const origBlack = config.localBlocklistUids;
-  const nextBlack: Record<string, AccountListEntry> = {};
-  for (const uid of Object.keys(origBlack)) {
-    const entry = getOwnValue(origBlack, uid);
-    if (!entry) continue;
-    if (
-      typeof entry.expiresAt === 'number' &&
-      Number.isFinite(entry.expiresAt) &&
-      entry.expiresAt <= nowMs
-    ) {
-      prunedCount += 1;
-      continue;
-    }
-    trackNext(entry.expiresAt);
-    nextBlack[uid] = entry;
-  }
-
-  if (prunedCount === 0) {
-    return { nextConfig: config, prunedCount: 0, earliestNextExpiry };
-  }
-
-  return {
-    nextConfig: {
-      ...config,
-      localBlocklistUids: nextBlack,
-      rules: {
-        ...config.rules,
-        keywords: {
-          ...config.rules.keywords,
-          items: nextKeywords,
-        },
-        domainFilter: {
-          ...config.rules.domainFilter,
-          items: nextDomains,
-        },
-      },
-    },
-    prunedCount,
-    earliestNextExpiry,
-  };
 }

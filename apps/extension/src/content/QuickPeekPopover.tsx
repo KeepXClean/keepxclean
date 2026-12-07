@@ -7,30 +7,19 @@ import {
 } from 'react';
 import {
   ArrowLeft,
-  ArrowUpRight,
-  Ban,
-  Bookmark,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Download,
   ExternalLink,
-  FileText,
   FlaskConical,
-  Link2,
-  MoreHorizontal,
   Pin,
-  PowerOff,
   ShieldAlert,
-  Sparkles,
-  Tag,
   UserRoundCheck,
-  VolumeX,
   X,
 } from 'lucide-react';
 import {
+  buildQuickPeekMarkdownFilename,
   formatQuickPeekAsMarkdown,
+  formatQuickPeekAsMarkdownFile,
   formatQuickPeekAsPlainText,
   inferObjectiveBlockTag,
   inspectExternalUrl,
@@ -44,6 +33,7 @@ import {
   type PostXRayReport,
   type QuickPeekConfig,
   type QuickPeekCopyFormat,
+  type QuickPeekPlaybackRate,
   type QuickPeekReplyLoadMode,
   type QuickPeekThreadResult,
   type UnwoundUrlInfo,
@@ -70,9 +60,16 @@ import {
 } from './QuickPeekLightbox';
 import { QuickPeekActionsBar } from './quick-peek/QuickPeekActionsBar';
 import { QuickPeekArticleView } from './quick-peek/QuickPeekArticleView';
+import {
+  QuickPeekCommunityNote,
+  QuickPeekLinkCard,
+  QuickPeekPollCard,
+} from './quick-peek/QuickPeekCardSection';
 import { MediaGallery } from './quick-peek/QuickPeekMedia';
 import { RichTweetText, UserAvatar } from './quick-peek/QuickPeekPrimitives';
+import { QuickPeekShortcutHelp } from './quick-peek/QuickPeekShortcutHelp';
 import { QuickPeekThreadSection } from './quick-peek/QuickPeekThreadSection';
+import { QuickPeekToolbar } from './quick-peek/QuickPeekToolbar';
 import type {
   QuickPeekRequest,
   QuickPeekVideoCoordinator,
@@ -89,6 +86,7 @@ import {
   mergeStableMediaItems,
   stripTrailingTcoNoise,
   triggerMediaDownload,
+  triggerTextFileDownload,
 } from './quick-peek/utils';
 
 export type { QuickPeekRequest };
@@ -208,9 +206,13 @@ export function QuickPeekPopover({
         pause: () => void;
         getStageEl: () => HTMLElement | null;
         isPaused: () => boolean;
+        toggleMute?: () => void;
+        toggleFullscreen?: () => void;
+        seekBy?: (deltaSec: number) => void;
       }
     >()
   );
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [threadResult, setThreadResult] =
     useState<QuickPeekThreadResult | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -248,6 +250,9 @@ export function QuickPeekPopover({
     data?.config.quickPeek?.replyLoadMode ?? 'on_demand';
   const copyFormat: QuickPeekCopyFormat =
     data?.config.quickPeek?.copyFormat ?? 'markdown';
+  const enableShortcuts = data?.config.quickPeek?.enableShortcuts !== false;
+  const playbackRate: QuickPeekPlaybackRate =
+    data?.config.quickPeek?.playbackRate ?? 1;
   const closeOnRightClick =
     data?.config.quickPeek?.closeOnRightClick ?? true;
   const closeOnSpace = Boolean(data?.config.quickPeek?.closeOnSpace);
@@ -300,6 +305,7 @@ export function QuickPeekPopover({
     setThreadError('');
     setShowHiddenSpam(false);
     setMoreOpen(false);
+    setShortcutHelpOpen(false);
     setLightbox(null);
     setCinemaActive(false);
     cinemaExitRef.current = null;
@@ -579,6 +585,27 @@ export function QuickPeekPopover({
         : request.tweet.article
           ? { article: request.tweet.article }
           : {}),
+      ...(ft.communityNote || request.tweet.communityNote
+        ? { communityNote: ft.communityNote ?? request.tweet.communityNote }
+        : {}),
+      ...(ft.quotedCommunityNote || request.tweet.quotedCommunityNote
+        ? {
+            quotedCommunityNote:
+              ft.quotedCommunityNote ?? request.tweet.quotedCommunityNote,
+          }
+        : {}),
+      ...(ft.poll || request.tweet.poll
+        ? { poll: ft.poll ?? request.tweet.poll }
+        : {}),
+      ...(ft.quotedPoll || request.tweet.quotedPoll
+        ? { quotedPoll: ft.quotedPoll ?? request.tweet.quotedPoll }
+        : {}),
+      ...(ft.linkCard || request.tweet.linkCard
+        ? { linkCard: ft.linkCard ?? request.tweet.linkCard }
+        : {}),
+      ...(ft.quotedLinkCard || request.tweet.quotedLinkCard
+        ? { quotedLinkCard: ft.quotedLinkCard ?? request.tweet.quotedLinkCard }
+        : {}),
       ...(ft.viewerFavorited !== undefined
         ? { viewerFavorited: ft.viewerFavorited }
         : {}),
@@ -610,7 +637,8 @@ export function QuickPeekPopover({
   const hasMediaOrQuoteOrArticle =
     mediaItems.length > 0 ||
     Boolean(liveTweet.quotedText) ||
-    Boolean(liveTweet.articleTitle);
+    Boolean(liveTweet.articleTitle) ||
+    Boolean(liveTweet.linkCard);
   const displayMainText = stripTrailingTcoNoise(
     rawMainText,
     hasMediaOrQuoteOrArticle,
@@ -799,6 +827,11 @@ export function QuickPeekPopover({
           setLightbox(null);
           return;
         }
+        if (shortcutHelpOpen) {
+          e.preventDefault();
+          setShortcutHelpOpen(false);
+          return;
+        }
         if (moreOpen) {
           setMoreOpen(false);
           return;
@@ -845,6 +878,12 @@ export function QuickPeekPopover({
           setLightbox(null);
           return;
         }
+        if (shortcutHelpOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setShortcutHelpOpen(false);
+          return;
+        }
         if (!isEditableInPath(e)) {
           e.preventDefault();
           e.stopPropagation();
@@ -853,7 +892,7 @@ export function QuickPeekPopover({
         return;
       }
 
-      // Route vertical reading keys & J/K timeline stepping inside Quick Peek
+      // Route vertical reading keys, J/K timeline stepping & v0.9 single-key cockpit shortcuts inside Quick Peek
       if (
         !e.ctrlKey &&
         !e.metaKey &&
@@ -865,6 +904,28 @@ export function QuickPeekPopover({
         bodyRef.current &&
         !isEditableInPath(e)
       ) {
+        if (e.key === '?' && enableShortcuts) {
+          e.preventDefault();
+          e.stopPropagation();
+          setShortcutHelpOpen((v) => !v);
+          return;
+        }
+        if (shortcutHelpOpen) {
+          return;
+        }
+        if (
+          enableShortcuts &&
+          e.shiftKey &&
+          (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        ) {
+          const activeVid = getActiveVideoHandleRef.current();
+          if (activeVid?.seekBy) {
+            e.preventDefault();
+            e.stopPropagation();
+            activeVid.seekBy(e.key === 'ArrowRight' ? 5 : -5);
+            return;
+          }
+        }
         if (
           onStepTimelineRef.current &&
           !e.shiftKey &&
@@ -876,6 +937,69 @@ export function QuickPeekPopover({
             e.key === 'j' || e.key === 'J' ? 'next' : 'prev'
           );
           return;
+        }
+        if (enableShortcuts && !e.shiftKey) {
+          const lowerKey = e.key.toLowerCase();
+          if (lowerKey === 'l' && shortcutActionsRef.current.canTweetAction) {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.toggleLike();
+            return;
+          }
+          if (lowerKey === 'b' && shortcutActionsRef.current.canTweetAction) {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.toggleBookmark();
+            return;
+          }
+          if (lowerKey === 't' && shortcutActionsRef.current.canTweetAction) {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.toggleRetweet();
+            return;
+          }
+          if (lowerKey === 'r') {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.reply();
+            return;
+          }
+          if (lowerKey === 'c') {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.copyFormatted();
+            return;
+          }
+          if (lowerKey === 's') {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.pinSignal();
+            return;
+          }
+          if (lowerKey === 'w') {
+            e.preventDefault();
+            e.stopPropagation();
+            shortcutActionsRef.current.toggleWide();
+            return;
+          }
+          if (lowerKey === 'm') {
+            const activeVid = getActiveVideoHandleRef.current();
+            if (activeVid?.toggleMute) {
+              e.preventDefault();
+              e.stopPropagation();
+              activeVid.toggleMute();
+              return;
+            }
+          }
+          if (lowerKey === 'f') {
+            const activeVid = getActiveVideoHandleRef.current();
+            if (activeVid?.toggleFullscreen) {
+              e.preventDefault();
+              e.stopPropagation();
+              activeVid.toggleFullscreen();
+              return;
+            }
+          }
         }
         const bodyEl = bodyRef.current;
         const pageStep = Math.max(160, Math.round(bodyEl.clientHeight * 0.82));
@@ -917,7 +1041,15 @@ export function QuickPeekPopover({
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [moreOpen, closeOnSpace, lightbox, hasSubPopover, canGoBack]);
+  }, [
+    moreOpen,
+    shortcutHelpOpen,
+    enableShortcuts,
+    closeOnSpace,
+    lightbox,
+    hasSubPopover,
+    canGoBack,
+  ]);
 
   const syncedExternalTimeRef = useRef<Map<HTMLVideoElement, number>>(
     new Map()
@@ -1290,6 +1422,14 @@ export function QuickPeekPopover({
     }
     return out.length > 0 ? out : request.postXRay.unwoundUrls;
   }, [liveTweet, request.tweet, request.postXRay.unwoundUrls, isPureRetweet]);
+  const renderedUnwoundUrls = useMemo(() => {
+    const cardUrl = liveTweet.linkCard?.url;
+    if (!cardUrl) return liveUnwoundUrls;
+    const normCard = cardUrl.replace(/\/+$/, '').toLowerCase();
+    return liveUnwoundUrls.filter(
+      (u) => u.url.replace(/\/+$/, '').toLowerCase() !== normCard
+    );
+  }, [liveUnwoundUrls, liveTweet.linkCard?.url]);
   const primaryUnwound = liveUnwoundUrls[0];
   const effectivePrimaryDomain =
     liveUnwoundUrls[0]?.domain ?? request.postXRay.primaryDomain;
@@ -1393,6 +1533,35 @@ export function QuickPeekPopover({
 
   async function handleCopyFullText() {
     await handleCopyFormatted(copyFormat);
+  }
+
+  function handleDownloadMarkdown() {
+    try {
+      const content = formatQuickPeekAsMarkdownFile({
+        tweet: liveTweet,
+        author: effectiveAuthor,
+        selfThread: threadResult?.selfThread,
+      });
+      const filename = buildQuickPeekMarkdownFilename(
+        liveTweet,
+        effectiveAuthor
+      );
+      triggerTextFileDownload(content, filename);
+      onToast('success', qp.downloadedMarkdownToast);
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    }
+  }
+
+  function handleNativeQuote() {
+    if (!/^\d{1,30}$/.test(effectiveTweetId)) return;
+    const quoteUrl = `https://x.com/intent/post?url=${encodeURIComponent(cleanTweetUrl)}`;
+    if (!isExtensionContextValid()) {
+      window.open(quoteUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      void handleOpenBackground(quoteUrl, false, true);
+    }
+    onToast('success', qp.actionQuoteIntentToast);
   }
 
   const effectiveTweetIdRef = useRef(effectiveTweetId);
@@ -1589,7 +1758,7 @@ export function QuickPeekPopover({
         ...threadResult.selfThread.map((st) =>
           stripTrailingTcoNoise(
             st.text,
-            Boolean(st.mediaItems?.length),
+            Boolean(st.mediaItems?.length || st.linkCard),
             st.urlMap,
             st.hiddenTcoUrls
           )
@@ -1643,6 +1812,13 @@ export function QuickPeekPopover({
       ...(liveTweet.quotedMediaItems?.length
         ? { hasMedia: true, mediaItems: liveTweet.quotedMediaItems }
         : {}),
+      ...(liveTweet.quotedCommunityNote
+        ? { communityNote: liveTweet.quotedCommunityNote }
+        : {}),
+      ...(liveTweet.quotedPoll ? { poll: liveTweet.quotedPoll } : {}),
+      ...(liveTweet.quotedLinkCard
+        ? { linkCard: liveTweet.quotedLinkCard }
+        : {}),
       urls: liveTweet.quotedUrls ?? [],
       ...(liveTweet.urlMap ? { urlMap: liveTweet.urlMap } : {}),
       hashtagCount: 0,
@@ -1659,12 +1835,14 @@ export function QuickPeekPopover({
 
   async function handlePinTopSignal() {
     try {
+      let saved = false;
       if (topSignalEntry) {
         await mutate({
           type: 'topSignal.pin',
           tweetId: topSignalEntry.tweetId,
           pinned: !isPinnedSignal,
         });
+        saved = true;
       } else {
         const syntheticReport: PostXRayReport = {
           ...request.postXRay,
@@ -1684,16 +1862,19 @@ export function QuickPeekPopover({
         const created = toTopSignalEntry(
           canonicalTweet,
           syntheticReport,
-          Date.now()
+          Date.now(),
+          undefined,
+          { forcePin: true }
         );
         if (created) {
           await mutate({
             type: 'topSignal.upsert',
             entries: [{ ...created, pinned: true }],
           });
+          saved = true;
         }
       }
-      if (!isPinnedSignal) {
+      if (saved && !isPinnedSignal) {
         onToast('success', px.pinnedSignalToast);
       }
     } catch (err) {
@@ -1803,6 +1984,12 @@ export function QuickPeekPopover({
           ...(cur?.copyFormat !== undefined
             ? { copyFormat: cur.copyFormat }
             : {}),
+          ...(cur?.enableShortcuts !== undefined
+            ? { enableShortcuts: cur.enableShortcuts }
+            : {}),
+          ...(cur?.playbackRate !== undefined
+            ? { playbackRate: cur.playbackRate }
+            : {}),
           ...(cur?.closeOnRightClick !== undefined
             ? { closeOnRightClick: cur.closeOnRightClick }
             : {}),
@@ -1836,6 +2023,60 @@ export function QuickPeekPopover({
       replyLoadMode === 'auto' ? 'on_demand' : 'auto';
     patchQuickPeek({ replyLoadMode: nextMode });
   }
+
+  const getActiveVideoHandleRef = useRef<
+    () =>
+      | {
+          toggleMute?: () => void;
+          toggleFullscreen?: () => void;
+          seekBy?: (deltaSec: number) => void;
+        }
+      | undefined
+  >(() => undefined);
+  getActiveVideoHandleRef.current = () => {
+    const activeId = activePlayingVideoIdRef.current ?? stickyVideoIdRef.current;
+    if (activeId && videoRegistryRef.current.has(activeId)) {
+      return videoRegistryRef.current.get(activeId);
+    }
+    const first = videoRegistryRef.current.values().next().value;
+    return first;
+  };
+
+  const shortcutActionsRef = useRef({
+    canTweetAction: false,
+    toggleLike: () => undefined as void,
+    toggleBookmark: () => undefined as void,
+    toggleRetweet: () => undefined as void,
+    reply: () => undefined as void,
+    copyFormatted: () => undefined as void,
+    pinSignal: () => undefined as void,
+    toggleWide: () => undefined as void,
+  });
+  shortcutActionsRef.current = {
+    canTweetAction: Boolean(onNativeTweetAction),
+    toggleLike: () =>
+      void handleNativeTweetAction(
+        effectiveFavorited ? 'unfavorite' : 'favorite'
+      ),
+    toggleBookmark: () =>
+      void handleNativeTweetAction(
+        effectiveBookmarked ? 'unbookmark' : 'bookmark'
+      ),
+    toggleRetweet: () =>
+      void handleNativeTweetAction(
+        effectiveRetweeted ? 'unretweet' : 'retweet'
+      ),
+    reply: () => handleNativeReply(),
+    copyFormatted: () => void handleCopyFullText(),
+    pinSignal: () => void handlePinTopSignal(),
+    toggleWide: () => {
+      if (stickyVideoIdRef.current) {
+        videoCoordinator.togglePipLarge();
+      } else {
+        setArticleWide((v) => !v);
+      }
+    },
+  };
 
   const activeCloseHints: string[] = [];
   if (closeOnRightClick) activeCloseHints.push(qp.hintRightClick);
@@ -1911,6 +2152,7 @@ export function QuickPeekPopover({
               !closeOnMouseLeave ||
               pinned ||
               moreOpen ||
+              shortcutHelpOpen ||
               hasSubPopover ||
               Boolean(lightbox) ||
               cinemaActive ||
@@ -1918,7 +2160,11 @@ export function QuickPeekPopover({
                 typeof document !== 'undefined' && document.fullscreenElement
               ) ||
               !hasEnteredWinRef.current ||
-              Boolean(rel?.closest?.('.toast-region, .kxc-quick-tag-popover'))
+              Boolean(
+                rel?.closest?.(
+                  '.toast-region, .kxc-quick-tag-popover, .kxc-qp-shortcut-backdrop'
+                )
+              )
             ) {
               return;
             }
@@ -2191,358 +2437,49 @@ export function QuickPeekPopover({
         </div>
 
         {/* 2. Sleek Single-Row Action Bar (Left: Read/Copy/Save · Right: Curate/Moderate/More) */}
-        <div
-          className="kxc-qp-toolbar"
-          role="toolbar"
-          aria-label={qp.windowTitle}
-        >
-          <div className="kxc-qp-tool-group">
-            <button
-              type="button"
-              className="kxc-qp-tool-btn primary"
-              data-kxc-qp-action="open-bg"
-              onClick={() => void handleOpenBackground(cleanTweetUrl, true)}
-            >
-              <ArrowUpRight size={14} />
-              <span>{qp.openBgTab}</span>
-            </button>
-            <button
-              type="button"
-              className="kxc-qp-tool-btn"
-              data-kxc-qp-action="copy-url"
-              onClick={() => void handleCopyCleanUrl()}
-            >
-              <Link2 size={14} />
-              <span>{qp.copyCleanLink}</span>
-            </button>
-            <button
-              type="button"
-              className="kxc-qp-tool-btn"
-              data-kxc-qp-action="copy-text"
-              data-copy-format={copyFormat}
-              onClick={() => void handleCopyFullText()}
-            >
-              <Copy size={13.5} />
-              <span>
-                {copyFormat === 'markdown'
-                  ? qp.copyMarkdownBtn
-                  : qp.copyPlainBtn}
-              </span>
-            </button>
-            {primaryPhoto && (
-              <button
-                type="button"
-                className="kxc-qp-tool-btn"
-                data-kxc-qp-action="save-image"
-                onClick={() => {
-                  onToast('success', qp.downloadingToast);
-                  const orig = primaryPhoto.origUrl || primaryPhoto.url;
-                  void triggerMediaDownload(
-                    orig,
-                    `${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}.jpg`
-                  );
-                }}
-              >
-                <Download size={13.5} />
-                <span>{qp.downloadImage}</span>
-              </button>
-            )}
-            {!primaryPhoto && primaryVideo?.videoUrl && (
-              <button
-                type="button"
-                className="kxc-qp-tool-btn"
-                data-kxc-qp-action="save-video"
-                onClick={() => {
-                  onToast('success', qp.downloadingToast);
-                  void triggerMediaDownload(
-                    primaryVideo.videoUrl!,
-                    `${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}.mp4`
-                  );
-                }}
-              >
-                <Download size={13.5} />
-                <span>{qp.downloadVideo}</span>
-              </button>
-            )}
-          </div>
-
-          <div className="kxc-qp-tool-group">
-            <button
-              type="button"
-              className="kxc-qp-tool-btn accent"
-              data-kxc-qp-action="pin-signal"
-              aria-pressed={isPinnedSignal}
-              onClick={() => void handlePinTopSignal()}
-            >
-              <Bookmark size={13.5} />
-              <span>
-                {isPinnedSignal ? qp.pinnedSignalShort : qp.pinSignalShort}
-              </span>
-            </button>
-            {!request.isSelf && hasValidUid && (
-              <>
-                <button
-                  type="button"
-                  className="kxc-qp-tool-btn"
-                  data-kxc-qp-action="quick-tag"
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    onOpenQuickTag({
-                      author: effectiveAuthor,
-                      tweet: liveTweet,
-                      anchorRect: {
-                        top: rect.top,
-                        left: rect.left,
-                        bottom: rect.bottom,
-                        right: rect.right,
-                      },
-                    });
-                  }}
-                >
-                  <Tag size={13.5} />
-                  <span>{qp.tagAuthor}</span>
-                </button>
-                <button
-                  type="button"
-                  className="kxc-qp-tool-btn danger"
-                  data-kxc-qp-action="block-author"
-                  onClick={handleBlockPermanent}
-                >
-                  <Ban size={13.5} />
-                  <span>{qp.blockAuthor}</span>
-                </button>
-              </>
-            )}
-
-            <div className="kxc-qp-more-wrap" ref={moreWrapRef}>
-              <button
-                type="button"
-                className="kxc-qp-tool-btn icon-only"
-                data-kxc-qp-action="more-menu"
-                aria-expanded={moreOpen}
-                aria-label={qp.moreActions}
-                title={qp.moreActions}
-                onClick={() => setMoreOpen((v) => !v)}
-              >
-                <MoreHorizontal size={15} />
-              </button>
-              {moreOpen && (
-                <div className="kxc-qp-more-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="kxc-qp-more-item"
-                    data-kxc-qp-action={
-                      copyFormat === 'markdown' ? 'copy-plain' : 'copy-markdown'
-                    }
-                    onClick={() => {
-                      setMoreOpen(false);
-                      void handleCopyFormatted(
-                        copyFormat === 'markdown' ? 'plain' : 'markdown'
-                      );
-                    }}
-                  >
-                    <FileText size={14} />
-                    <span>
-                      {copyFormat === 'markdown'
-                        ? qp.copyPlainBtn
-                        : qp.copyMarkdownBtn}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={copyFormat === 'markdown'}
-                    data-kxc-qp-copy-opt="markdown"
-                    className="kxc-qp-more-item"
-                    onClick={() =>
-                      patchQuickPeek({
-                        copyFormat:
-                          copyFormat === 'markdown' ? 'plain' : 'markdown',
-                      })
-                    }
-                  >
-                    <Copy size={14} />
-                    <span>{qp.copyMarkdownBtn}</span>
-                    {copyFormat === 'markdown' && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={replyLoadMode === 'auto'}
-                    className="kxc-qp-more-item"
-                    onClick={() => {
-                      toggleReplyLoadMode();
-                      setMoreOpen(false);
-                    }}
-                  >
-                    <Sparkles size={14} />
-                    <span>{qp.modeToggleAuto}</span>
-                    {replyLoadMode === 'auto' && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-
-                  {primaryPhoto && primaryVideo?.videoUrl && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kxc-qp-more-item"
-                      data-kxc-qp-action="save-video"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        onToast('success', qp.downloadingToast);
-                        void triggerMediaDownload(
-                          primaryVideo.videoUrl!,
-                          `${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}.mp4`
-                        );
-                      }}
-                    >
-                      <Download size={14} />
-                      <span>{qp.downloadVideo}</span>
-                    </button>
-                  )}
-
-                  {primaryUnwound && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kxc-qp-more-item"
-                      data-kxc-qp-action="open-dest"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        void handleOpenBackground(
-                          primaryUnwound.url,
-                          false,
-                          true
-                        );
-                      }}
-                    >
-                      <ExternalLink size={14} />
-                      <span className="ellipsis">
-                        {qp.openDestLink(primaryUnwound.domain)}
-                      </span>
-                    </button>
-                  )}
-
-                  {!request.isSelf && hasValidUid && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kxc-qp-more-item"
-                      data-kxc-qp-action="mute-24h"
-                      onClick={() => void handleMute24h()}
-                    >
-                      <VolumeX size={14} />
-                      <span>{qp.mute24hLabel}</span>
-                    </button>
-                  )}
-
-                  {!request.isSelf &&
-                    effectivePrimaryDomain &&
-                    !domainAlreadyBlocked && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="kxc-qp-more-item danger"
-                        data-kxc-qp-action="block-domain"
-                        onClick={() =>
-                          void handleBlockDomain(effectivePrimaryDomain)
-                        }
-                      >
-                        <ShieldAlert size={14} />
-                        <span className="ellipsis">
-                          {px.actionBlockDomain(effectivePrimaryDomain)}
-                        </span>
-                      </button>
-                    )}
-
-                  <div className="kxc-qp-more-sep" role="separator" />
-                  <div className="kxc-qp-more-label">
-                    {qp.prefCloseSchemesTitle}
-                  </div>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={closeOnRightClick}
-                    data-kxc-qp-close-opt="right-click"
-                    className="kxc-qp-more-item"
-                    onClick={() =>
-                      patchQuickPeek({ closeOnRightClick: !closeOnRightClick })
-                    }
-                  >
-                    <span>{qp.closeSchemeRightClick}</span>
-                    {closeOnRightClick && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={closeOnSpace}
-                    data-kxc-qp-close-opt="space"
-                    className="kxc-qp-more-item"
-                    onClick={() =>
-                      patchQuickPeek({ closeOnSpace: !closeOnSpace })
-                    }
-                  >
-                    <span>{qp.closeSchemeSpace}</span>
-                    {closeOnSpace && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={closeOnMidOrDblClick}
-                    data-kxc-qp-close-opt="mid-dbl"
-                    className="kxc-qp-more-item"
-                    onClick={() =>
-                      patchQuickPeek({
-                        closeOnMidOrDblClick: !closeOnMidOrDblClick,
-                      })
-                    }
-                  >
-                    <span>{qp.closeSchemeMidOrDbl}</span>
-                    {closeOnMidOrDblClick && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={closeOnMouseLeave}
-                    data-kxc-qp-close-opt="mouse-leave"
-                    className="kxc-qp-more-item"
-                    onClick={() =>
-                      patchQuickPeek({ closeOnMouseLeave: !closeOnMouseLeave })
-                    }
-                  >
-                    <span>{qp.closeSchemeMouseLeave}</span>
-                    {closeOnMouseLeave && (
-                      <Check size={14} className="kxc-qp-more-check" />
-                    )}
-                  </button>
-
-                  <div className="kxc-qp-more-sep" role="separator" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="kxc-qp-more-item danger"
-                    data-kxc-qp-action="disable-quick-peek-menu"
-                    onClick={handleDisableQuickPeek}
-                  >
-                    <PowerOff size={14} />
-                    <span>{qp.disableQuickPeekBtn}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <QuickPeekToolbar
+          qp={qp}
+          px={px}
+          cleanTweetUrl={cleanTweetUrl}
+          copyFormat={copyFormat}
+          enableShortcuts={enableShortcuts}
+          replyLoadMode={replyLoadMode}
+          closeOnRightClick={closeOnRightClick}
+          closeOnSpace={closeOnSpace}
+          closeOnMidOrDblClick={closeOnMidOrDblClick}
+          closeOnMouseLeave={closeOnMouseLeave}
+          isSelf={request.isSelf}
+          hasValidUid={hasValidUid}
+          isPinnedSignal={isPinnedSignal}
+          effectiveAuthor={effectiveAuthor}
+          effectiveTweetId={effectiveTweetId}
+          liveTweet={liveTweet}
+          primaryPhoto={primaryPhoto}
+          primaryVideo={primaryVideo}
+          primaryUnwound={primaryUnwound}
+          effectivePrimaryDomain={effectivePrimaryDomain}
+          domainAlreadyBlocked={domainAlreadyBlocked}
+          moreOpen={moreOpen}
+          moreWrapRef={moreWrapRef}
+          onSetMoreOpen={setMoreOpen}
+          onOpenBackground={(url, notify, active) =>
+            void handleOpenBackground(url, notify, active)
+          }
+          onCopyCleanUrl={() => void handleCopyCleanUrl()}
+          onCopyFullText={() => void handleCopyFullText()}
+          onCopyFormatted={(mode) => void handleCopyFormatted(mode)}
+          onDownloadMarkdown={handleDownloadMarkdown}
+          onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
+          onPinTopSignal={() => void handlePinTopSignal()}
+          onOpenQuickTag={onOpenQuickTag}
+          onBlockPermanent={handleBlockPermanent}
+          onMute24h={() => void handleMute24h()}
+          onBlockDomain={(domain) => void handleBlockDomain(domain)}
+          onToggleReplyLoadMode={toggleReplyLoadMode}
+          onPatchQuickPeek={patchQuickPeek}
+          onDisableQuickPeek={handleDisableQuickPeek}
+          onToast={onToast}
+        />
 
         {/* Optional One-Time Lightweight First-Run Tip Bar */}
         {!dismissedIntroTip && (
@@ -2747,6 +2684,10 @@ export function QuickPeekPopover({
                           scopeKey={`anc-${anc.tweetId}`}
                           items={anc.mediaItems}
                           qp={qp}
+                          playbackRate={playbackRate}
+                          onChangePlaybackRate={(nextRate) =>
+                            patchQuickPeek({ playbackRate: nextRate })
+                          }
                           downloadPrefix={`${anc.author.screenName || 'x'}-${anc.tweetId}`}
                           closeOnRightClick={closeOnRightClick}
                           videoCoordinator={videoCoordinator}
@@ -2840,6 +2781,10 @@ export function QuickPeekPopover({
               photoCache={request.photoCache}
               handoff={request.videoHandoff}
               videoHandoffs={request.videoHandoffs}
+              playbackRate={playbackRate}
+              onChangePlaybackRate={(nextRate) =>
+                patchQuickPeek({ playbackRate: nextRate })
+              }
               downloadPrefix={`${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}`}
               closeOnRightClick={closeOnRightClick}
               videoCoordinator={videoCoordinator}
@@ -2850,10 +2795,30 @@ export function QuickPeekPopover({
             />
           )}
 
+          {/* X Poll, Rich Link Card & Community Note (v0.9.0) */}
+          {liveTweet.poll && (
+            <QuickPeekPollCard poll={liveTweet.poll} locale={locale} qp={qp} />
+          )}
+          {liveTweet.linkCard && (
+            <QuickPeekLinkCard
+              card={liveTweet.linkCard}
+              qp={qp}
+              px={px}
+              onOpenUrl={(url, e) => handleLinkClick(url, e)}
+            />
+          )}
+          {liveTweet.communityNote && (
+            <QuickPeekCommunityNote
+              note={liveTweet.communityNote}
+              qp={qp}
+              onOpenUrl={(url, e) => handleLinkClick(url, e)}
+            />
+          )}
+
           {/* Unwound Destination URLs */}
-          {liveUnwoundUrls.length > 0 && (
+          {renderedUnwoundUrls.length > 0 && (
             <div className="kxc-unwound-list" style={{ marginTop: 2 }}>
-              {liveUnwoundUrls.slice(0, 3).map((u) => (
+              {renderedUnwoundUrls.slice(0, 3).map((u) => (
                 <div key={u.url} className="kxc-unwound-item">
                   <a
                     href={u.url}
@@ -2879,6 +2844,9 @@ export function QuickPeekPopover({
           {/* Quoted Post Full Card */}
           {(liveTweet.quotedText ||
             liveTweet.quotedCardText ||
+            liveTweet.quotedPoll ||
+            liveTweet.quotedLinkCard ||
+            liveTweet.quotedCommunityNote ||
             (liveTweet.quotedMediaItems?.length ?? 0) > 0) && (
             <div
               className={`kxc-qp-quote-card${liveTweet.quotedTweetId && onNavigateTweet ? ' interactive' : ''}`}
@@ -2952,7 +2920,10 @@ export function QuickPeekPopover({
                   <RichTweetText
                     text={stripTrailingTcoNoise(
                       liveTweet.quotedText,
-                      Boolean(liveTweet.quotedMediaItems?.length),
+                      Boolean(
+                        liveTweet.quotedMediaItems?.length ||
+                          liveTweet.quotedLinkCard
+                      ),
                       liveTweet.urlMap,
                       liveTweet.hiddenTcoUrls
                     )}
@@ -2974,6 +2945,10 @@ export function QuickPeekPopover({
                     photoCache={request.quotedPhotoCache}
                     handoff={request.quotedVideoHandoff}
                     videoHandoffs={request.quotedVideoHandoffs}
+                    playbackRate={playbackRate}
+                    onChangePlaybackRate={(nextRate) =>
+                      patchQuickPeek({ playbackRate: nextRate })
+                    }
                     downloadPrefix={`${liveTweet.quotedAuthor?.screenName || 'quote'}-${liveTweet.quotedTweetId || effectiveTweetId}`}
                     closeOnRightClick={closeOnRightClick}
                     videoCoordinator={videoCoordinator}
@@ -2985,6 +2960,31 @@ export function QuickPeekPopover({
                     onSyncExternalTime={recordExternalVideoTime}
                   />
                 )}
+              {liveTweet.quotedPoll && (
+                <QuickPeekPollCard
+                  poll={liveTweet.quotedPoll}
+                  locale={locale}
+                  qp={qp}
+                  compact
+                />
+              )}
+              {liveTweet.quotedLinkCard && (
+                <QuickPeekLinkCard
+                  card={liveTweet.quotedLinkCard}
+                  qp={qp}
+                  px={px}
+                  compact
+                  onOpenUrl={(url, e) => handleLinkClick(url, e)}
+                />
+              )}
+              {liveTweet.quotedCommunityNote && (
+                <QuickPeekCommunityNote
+                  note={liveTweet.quotedCommunityNote}
+                  qp={qp}
+                  compact
+                  onOpenUrl={(url, e) => handleLinkClick(url, e)}
+                />
+              )}
             </div>
           )}
 
@@ -3007,6 +3007,7 @@ export function QuickPeekPopover({
               replyRestriction={liveTweet.replyRestriction}
               busyActions={busyNativeActions}
               onReply={handleNativeReply}
+              onQuote={handleNativeQuote}
               onTweetAction={(act) => void handleNativeTweetAction(act)}
               onToggleFollow={() => void handleToggleFollow()}
             />
@@ -3043,6 +3044,10 @@ export function QuickPeekPopover({
               threadError={threadError}
               showHiddenSpam={showHiddenSpam}
               replyLoadMode={replyLoadMode}
+              playbackRate={playbackRate}
+              onChangePlaybackRate={(nextRate) =>
+                patchQuickPeek({ playbackRate: nextRate })
+              }
               closeOnRightClick={closeOnRightClick}
               videoCoordinator={videoCoordinator}
               canNavigateTweet={Boolean(onNavigateTweet)}
@@ -3073,6 +3078,13 @@ export function QuickPeekPopover({
         </div>
         </div>
       </div>
+
+      {shortcutHelpOpen && (
+        <QuickPeekShortcutHelp
+          qp={qp}
+          onClose={() => setShortcutHelpOpen(false)}
+        />
+      )}
 
       {lightbox && (
         <QuickPeekMediaLightbox

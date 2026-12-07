@@ -57,6 +57,14 @@ const V060_REPLY_SPAM_NEW_FIELDS = [
   'blockCrossThreadDuplicates',
 ] as const;
 
+const V090_REPLY_SPAM_NEW_FIELDS = ['blockAiSlopReplies'] as const;
+
+const V090_UI_CLEAN_NEW_FIELDS = [
+  'hideLeftNavBloat',
+  'defaultFollowingTab',
+  'hideRepostsInFollowing',
+] as const;
+
 const syncHashTextEncoder = new TextEncoder();
 
 const BACKUP_BUDGET_EXCEEDED = Symbol('BACKUP_BUDGET_EXCEEDED');
@@ -670,8 +678,35 @@ export async function computePreMigrationSyncedHashes(
       typeof rawRules.replySpam === 'object' && rawRules.replySpam !== null
         ? (rawRules.replySpam as Record<string, unknown>)
         : {};
+    const rawUiClean =
+      typeof cleanRaw.uiClean === 'object' && cleanRaw.uiClean !== null
+        ? (cleanRaw.uiClean as Record<string, unknown>)
+        : {};
+
+    const stripV090Additions = (payloadObj: Record<string, unknown>) => {
+      const pUiClean = payloadObj.uiClean as Record<string, unknown> | undefined;
+      if (pUiClean) {
+        for (const field of V090_UI_CLEAN_NEW_FIELDS) {
+          if (!Object.prototype.hasOwnProperty.call(rawUiClean, field)) {
+            delete pUiClean[field];
+          }
+        }
+      }
+      const pRules = payloadObj.rules as Record<string, unknown> | undefined;
+      const normReplySpam = pRules?.replySpam as
+        | Record<string, unknown>
+        | undefined;
+      if (normReplySpam) {
+        for (const field of V090_REPLY_SPAM_NEW_FIELDS) {
+          if (!Object.prototype.hasOwnProperty.call(rawReplySpam, field)) {
+            delete normReplySpam[field];
+          }
+        }
+      }
+    };
 
     const stripV060Additions = (payloadObj: Record<string, unknown>) => {
+      stripV090Additions(payloadObj);
       if (!Object.prototype.hasOwnProperty.call(cleanRaw, 'postXRay')) {
         delete payloadObj.postXRay;
       }
@@ -809,6 +844,7 @@ export async function computePreMigrationSyncedHashes(
 
     // 3e. Exact v0.6.x (presetVersion: 6) pre-migration payload where telemetryMode defaulted to 'always_main'
     const normalizedV060 = structuredClone(prePresetPayload);
+    stripV090Additions(normalizedV060);
     normalizedV060.presetVersion =
       typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 6;
     if (
@@ -826,6 +862,13 @@ export async function computePreMigrationSyncedHashes(
     }
     canonicalCandidates.add(canonicalJson(normalizedV060));
 
+    // 3f. Exact v0.7.x / v0.8.0 (presetVersion: 7) pre-migration payload shape
+    const normalizedV070 = structuredClone(prePresetPayload);
+    stripV090Additions(normalizedV070);
+    normalizedV070.presetVersion =
+      typeof cleanRaw.presetVersion === 'number' ? cleanRaw.presetVersion : 7;
+    canonicalCandidates.add(canonicalJson(normalizedV070));
+
     // 4. Direct extractSyncedPayload(cleanRaw) shape if computed prior to migration
     try {
       if (
@@ -837,6 +880,9 @@ export async function computePreMigrationSyncedHashes(
           cleanRaw as unknown as FilterConfig
         ) as unknown as Record<string, unknown>;
         canonicalCandidates.add(canonicalJson(directPayload));
+        const directPreV090 = structuredClone(directPayload);
+        stripV090Additions(directPreV090);
+        canonicalCandidates.add(canonicalJson(directPreV090));
         const directPreV060 = structuredClone(directPayload);
         stripV060Additions(directPreV060);
         canonicalCandidates.add(canonicalJson(directPreV060));

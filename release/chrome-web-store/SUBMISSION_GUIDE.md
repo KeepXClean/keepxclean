@@ -1,4 +1,4 @@
-# KeepXClean — Chrome Web Store 提交与更新指南 (v0.8.0)
+# KeepXClean — Chrome Web Store 提交与更新指南 (v0.9.0)
 
 本文档整理了 Chrome Web Store Developer Dashboard 所需的全部产物路径、优化后的通俗商店标题/副标题/详情页文案、官方网址与开源说明、权限理由及隐私合规问卷答案，可直接复制粘贴使用。
 
@@ -8,7 +8,7 @@
 
 | 用途 | 规格要求 | 项目内文件路径 |
 | --- | --- | --- |
-| **扩展上传包 (ZIP)** | Manifest V3 `.zip` | `apps/extension/.output/keepxcleanextension-0.8.0-chrome.zip` |
+| **扩展上传包 (ZIP)** | Manifest V3 `.zip` | `apps/extension/.output/keepxcleanextension-0.9.0-chrome.zip` |
 | **商店图标 (Store Icon)** | `128×128` PNG | `apps/extension/public/icon/icon-128.png` |
 | **本地化截图（10 种语言 × 5 张）** | 每张 `1280×800`，RGB PNG | `release/chrome-web-store/assets/locales/<lang>/01-rules.png` 至 `05-preferences.png` |
 | **小型宣传图块** | `440×280`，RGB PNG | `release/chrome-web-store/assets/promo-small-440x280.png` |
@@ -54,30 +54,30 @@ Free, open-source filter for X (Twitter): auto-collapse or hide spam replies, bo
 
 **Detailed Description**:
 ```text
-A free, open-source browser extension for a cleaner X (Twitter) timeline, search results and replies.
+A free, open-source, local-first cockpit for X (Twitter) — combining < 1ms spam/bot/ad defense, Post X-Ray & 48h Top Signal Radar, and Right-Click Quick Peek 2.5 with zero login and strictly 2 permissions (storage + alarms).
 
 FEATURES
 
-• Make room for better posts — without collateral false positives.
-Filter spam replies, same-thread copy-paste duplicates, impersonators and promoted ads while protecting real multi-turn thread discussions, author self-threads, substantive Quote Tweets, saved Bookmarks, and official @grok / institutional accounts. Configure For You, Following, Lists, Replies and Search scene modes independently.
+• Right-Click Quick Peek 2.5 — Complete X Reading Cockpit
+Right-click any post or collapsed bar (Shift + Right-Click keeps the browser menu) to read full threads, full X Articles, Community Notes, Polls, clean Link Cards, and 4K original photos without losing timeline scroll position. Features 0ms Sticky Floating Video & Split-Theatre expansion, 0.75×–2× playback speed, single-key shortcuts (L/B/T/R/C/S/W/M/F/?), J/K continuous timeline stepping, native in-window interactions (Reply, Repost, Like, Bookmark, Quote, Follow), and 1-click Obsidian/Notion-ready Markdown (.md) export with YAML Frontmatter.
 
-• Your feed. Your rules.
-10-language public keyword packs (45 built-in rules), structured external-link domain filtering, custom keywords with plain-text exclude words and regex, real-timestamp Snowflake sliding windows, plus offline shareable .kxc-pack.json rule packs.
+• Click-to-Toggle Post X-Ray, 48h Local Top Signal Radar & Author X-Ray
+Keeps ordinary posts clutter-free (0px) while surfacing Rising Hit, High-Save, and High-Views/Low-Replies gems (automatically vetoing Community-Note-flagged posts). Click to inspect velocity/save metrics, affiliate ?ref= disclosures, and author content diet, or export your 48h local Top Signal Radar as a Markdown digest. Hover any avatar for zero-polling X-Ray HoverCard context, local @handle rename history, full-scene impersonator detection, and 2-second private notebook tags.
 
-• Clean up without losing context.
-Collapse unwanted posts, inspect the reason, jump straight to adjust the matched rule or disable a specific item in one click, test rules locally in < 1 ms in the Dry-Run Sandbox, review suspected false positives in History, and export a local Battle Report PNG.
+• Precision Spam, Bot, AI-Slop & Ad Defense — Without Collateral
+Filter reply spam, < 5s sniper bots, same-thread & cross-thread copypasta, local AI-slop replies (Strict preset), lookalike impersonators, external scam X Cards, GraphQL feed clutter ("Discover more" / "Who to follow" / Premium upsells), and promoted ads — while protecting real multi-turn threads, self-threads, substantive Quote Tweets, saved Bookmarks, Notifications, and official @grok / institutional accounts.
 
-• Keep the people you trust — with X-Ray context and private notes.
-Inspect account age, list inclusions, Parody labels, and local @handle rename history inside X HoverCards; catch lookalike impersonators across timelines and replies; attach private 2-second notebook tags; and import your existing X blocked or muted accounts by permanent ID.
+• Your Feed, Your Rules & Optional X UI Clean
+Configure 7 per-scene modes (For You, Following, Lists, Communities, Explore, Replies, Search), 10-language public keyword packs (45 built-in rules), inline + Exclude Word exceptions, Timed Mute (24h/7d/30d), custom domains/keywords/regex, offline .kxc-pack.json rule packs, < 1ms Dry-Run Sandbox, local Battle Report PNG export, and optional X UI declutter switches (sidebar, floating Grok, left-nav bloat, default Following tab, hide pure reposts in Following).
 
-• Local filtering. Clear choices.
-10 languages and light or dark themes, plus local-only parse health self-check. Optional chrome.storage.sync cross-device settings sync, X block sync and community reporting are all off by default.
+• Local Filtering. Clear Choices.
+10 native languages, light and dark themes, clean uBlock Origin Lite coexistence, and local-only parse health self-check. Optional chrome.storage.sync cross-device settings sync, native X Mute/Block sync, and community reporting are all OFF by default.
 
 LOCAL-FIRST PRIVACY
 
-KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X, never sent to KeepXClean servers. Optional community reporting is described in the privacy policy.
+KeepXClean does not request passwords or DMs. It reads X account cookies locally for account identification and user-triggered X operations. Session cookies and web-client authorization values are used only with X, never sent to KeepXClean servers. One-click Markdown (.md) exports run strictly locally in your browser. Optional community reporting is described in the privacy policy.
 
-Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules, settings and private account notes while local blocklists, allowlists and logs stay on device; parse health checks run strictly locally with zero telemetry.
+Optional reports include public details of the reported account, a reason, and a SHA-256-derived reporter identifier with account age. X session cookies and authorization values are not sent to KeepXClean servers. Optional chrome.storage.sync (off by default) syncs only filter rules, settings and private account notes while local blocklists, allowlists, Top Signal caches and logs stay on device; parse health checks run strictly locally with zero telemetry.
 
 KeepXClean is an independent project. It is not affiliated with, endorsed by, or produced by X Corp.
 
@@ -102,30 +102,30 @@ KeepXClean - 屏蔽 X (Twitter) 垃圾评论、水军与广告
 
 **Detailed Description**:
 ```text
-KeepXClean 是免费开源的浏览器扩展，帮助你管理 X（Twitter）时间线、搜索结果与评论区中的不想看内容。
+KeepXClean 是免费开源、本地优先的 X（Twitter）高信噪比阅读与净化驾驶舱：集 < 1ms 垃圾水军/广告过滤、推文 X-Ray 与 48 小时高价值雷达、右键原地速览 Quick Peek 2.5 于一体，零账号登录、仅需 2 项权限（storage + alarms）。
 
 功能亮点
 
-• 把注意力留给值得读的内容，不误伤真实讨论
-过滤垃圾回复、同贴复读水军、高仿账号与推广广告，同时保护评论区多轮对话分支、连载长推串、关注人的带评引用贴、书签收藏以及官方 @grok 与金标/灰标机构账号；支持「为你推荐」「正在关注」「列表」「评论」「搜索」独立分场景策略。
+• 右键原地速览 Quick Peek 2.5 — 完整 X 阅读驾驶舱
+在时间线或折叠条上右键原地看全帖（Shift + 右键保留原生菜单），绝不丢失时间线滚动位置；零额外请求完整呈现 X 长文（Articles）、社区备注（Community Notes）、投票结果、干净外链卡片与 4K 原图灯箱。内置 0ms 吸顶悬浮画中画与分屏影院（Split-Theatre）、0.75×–2× 视频倍速、单键快捷键（L/B/T/R/C/S/W/M/F/?）、J/K 连续刷推、窗内原生互动（回复/转推/点赞/书签/引用/关注）以及一键下载 Obsidian/Notion 规范 YAML Frontmatter Markdown（.md）文件。
 
-• 你的信息流，你来定规则
-内置 10 语种公共词库包（45 条规则）、结构化外链域名过滤、支持排除词（例外词）的自定义关键词与正则、基于真实发布时间的滑动窗口，并支持纯离线 .kxc-pack.json 主题规则包导入导出。
+• 点击式推文 X-Ray、48h 本机高价值雷达与账号透视镜
+普通推文保持 0px 零打扰，自动标亮飙升爆款、高收藏干货与高曝低评内容（被社区备注标记的帖子自动否决）；点击展开流速/收藏比诊断、返佣参数（?ref=）揭露与作者发帖成分，并支持一键复制或下载 48 小时本机高价值 Markdown 日报。原生头像悬浮卡零额外请求显示注册时长、改名历史与全场景高仿预警，并支持 2 秒私人备注标签。
 
-• 收起噪音，也保留上下文
-折叠不想看的帖子，查看命中原因；展开后可直达调整规则或一键停用命中词条，内置 < 1ms 纯本地规则试运行沙盒、拦截历史「疑似误伤」快捷筛选与本地净空战报 PNG 导出。
+• 精准拦截垃圾回复、秒评水军、AI 废话与广告，不误伤真实讨论
+过滤垃圾评论、< 5 秒秒评 Bot、同贴/跨贴复读水军、纯本地 AI 废话评论（强力预设开启）、高仿账号、外链诈骗卡片、GraphQL「发现更多 / 推荐关注 / Premium 促销」杂项与推广广告；同时保护多轮真实对话、连载长推串、带评引用贴（QT）、书签、通知及官方 @grok 与机构账号。
 
-• 账号透视镜、全场景防高仿与私人备注本
-在原生头像悬浮卡中零额外请求查看注册时长、列表收录数、恶搞声明与同 UID 曾用名；全场景识别高仿李鬼并保护真身锚点；2 秒贴上私人备注标签，并用永久账号 ID 导入已有的 X 拉黑或静音名单。
+• 你的信息流、你定规则，加可选极简界面开关
+支持 7 大场景独立模式、10 语种公共词库包（45 条规则）、折叠条内联「+ 例外词」、定时静默（24h/7d/30d）、结构化域名/关键词/正则、离线 .kxc-pack.json 规则包、< 1ms 本机规则试运行沙盒与本地战报 PNG 导出；并提供右侧栏、悬浮 Grok、左侧冗余导航、默认「正在关注」标签页与关注流隐藏纯转推（保留带评引用）等可选极简开关。
 
 • 本地过滤，每项选择都清楚
-界面支持 10 种语言与明暗主题，并内置纯本地解析健康自检；可选 chrome.storage.sync 跨设备配置同步、同步 X 拉黑与社区举报均默认关闭。
+内置 10 种原生语言与明暗主题，与 uBlock Origin Lite 完美共存并带纯本地解析健康自检；可选 chrome.storage.sync 跨设备配置同步、同步 X 静音/拉黑与社区举报均默认关闭。
 
 本地优先与隐私
 
-KeepXClean 不索取密码或私信。扩展会在本地读取 X 账号 Cookie，用于账号识别及用户触发的 X 操作；会话 Cookie 和网页客户端授权值仅用于与 X 通信，不会发送至 KeepXClean 服务器。可选社区举报的数据范围见隐私政策。
+KeepXClean 不索取密码或私信。扩展会在本地读取 X 账号 Cookie，用于账号识别及用户触发的 X 操作；会话 Cookie 和网页客户端授权值仅用于与 X 通信，不会发送至 KeepXClean 服务器。一键导出 Markdown（.md）文件全程在浏览器本地完成。可选社区举报的数据范围见隐私政策。
 
-可选举报包含被举报账号的公开资料、原因，以及提交者的 SHA-256 派生标识和账号年龄；X 会话 Cookie 与授权值不发送至 KeepXClean 服务器。可选跨设备同步（chrome.storage.sync，默认关闭）仅同步规则、偏好设置与私人备注标签，本地黑白名单与日志始终留存本机；解析健康自检全程本地运行，零遥测。
+可选举报包含被举报账号的公开资料、原因，以及提交者的 SHA-256 派生标识和账号年龄；X 会话 Cookie 与授权值不发送至 KeepXClean 服务器。可选跨设备同步（chrome.storage.sync，默认关闭）仅同步规则、偏好设置与私人备注标签，本地黑白名单、高价值缓存与日志始终留存本机；解析健康自检全程本地运行，零遥测。
 
 KeepXClean 是独立项目，与 X Corp. 无关联，未经其背书，也非其出品。
 
@@ -205,8 +205,8 @@ https://keepxclean.com/privacy/
 
 ```text
 No KeepXClean account or login is required.
-1. Open the extension popup or Full Settings (Options) to inspect Rules, Dry-Run Sandbox, Keywords/Packs, Accounts (Block/Allow/Private Notes/Protected Anchors), History, and Preferences (10 languages).
-2. Visit https://x.com/home or any public thread: spam/promoted posts collapse locally; hover any avatar to inspect the local X-Ray HoverCard dock or click the tag icon on a post to attach a private local note. All sharing/sync options default to OFF.
+1. Open Popup or Options to inspect Rules (local AI-Slop shield, Dry-Run Sandbox), Keywords/Packs, Accounts, History (Top Signal Radar & Markdown export), and Preferences (Quick Peek 2.5, UI Clean, 10 languages).
+2. On https://x.com/home or any public thread, right-click a post to open Quick Peek 2.5 (Community Notes, Polls, playback speed, ? shortcuts, .md export). All sharing/sync options default to OFF.
 ```
 
 ---
@@ -220,4 +220,4 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter @keep
 ```
 
 生成的上传包位于：
-`apps/extension/.output/keepxcleanextension-0.8.0-chrome.zip`
+`apps/extension/.output/keepxcleanextension-0.9.0-chrome.zip`

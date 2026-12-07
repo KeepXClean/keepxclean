@@ -13,7 +13,18 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { ExtractedMediaItem } from '@keepxclean/shared';
+import type {
+  ExtractedMediaItem,
+  QuickPeekPlaybackRate,
+} from '@keepxclean/shared';
+
+const PLAYBACK_RATE_CYCLE: readonly QuickPeekPlaybackRate[] = [
+  1, 1.25, 1.5, 2, 0.75,
+];
+
+function formatSpeedPillLabel(rate: number): string {
+  return `${String(rate)}×`;
+}
 import type { useQuickPeekUiI18n } from '../../i18n';
 import { mutate } from '../../state/store';
 import {
@@ -170,6 +181,8 @@ export function ExpandedVideoItem({
   qp,
   shouldAutoPlay,
   handoff,
+  playbackRate = 1,
+  onChangePlaybackRate,
   closeOnRightClick = true,
   videoCoordinator,
   onCinemaChange,
@@ -182,6 +195,8 @@ export function ExpandedVideoItem({
   qp: ReturnType<typeof useQuickPeekUiI18n>;
   shouldAutoPlay: boolean;
   handoff?: QuickPeekVideoHandoff;
+  playbackRate?: QuickPeekPlaybackRate;
+  onChangePlaybackRate?: (rate: QuickPeekPlaybackRate) => void;
   closeOnRightClick?: boolean;
   videoCoordinator?: QuickPeekVideoCoordinator;
   onCinemaChange?: (active: boolean, exitFn?: () => void) => void;
@@ -282,6 +297,10 @@ export function ExpandedVideoItem({
   const notifyCoordinatorPlayRef = useRef(notifyCoordinatorPlay);
   notifyCoordinatorPlayRef.current = notifyCoordinatorPlay;
 
+  const toggleMuteActionRef = useRef<() => void>(() => undefined);
+  const toggleFullscreenActionRef = useRef<() => void>(() => undefined);
+  const seekByActionRef = useRef<(deltaSec: number) => void>(() => undefined);
+
   useEffect(() => {
     if (item.type !== 'video' || !videoId || !coordinatorRef.current) return;
     return coordinatorRef.current.registerVideo(videoId, {
@@ -306,8 +325,53 @@ export function ExpandedVideoItem({
       },
       getStageEl: () => stageRef.current,
       isPaused: () => !playingStateRef.current,
+      toggleMute: () => toggleMuteActionRef.current(),
+      toggleFullscreen: () => toggleFullscreenActionRef.current(),
+      seekBy: (deltaSec: number) => seekByActionRef.current(deltaSec),
     });
   }, [item.type, videoId]);
+
+  const effectivePlaybackRate: QuickPeekPlaybackRate =
+    item.type === 'video' ? playbackRate : 1;
+  const effectivePlaybackRateRef = useRef(effectivePlaybackRate);
+  effectivePlaybackRateRef.current = effectivePlaybackRate;
+
+  useEffect(() => {
+    if (item.type !== 'video') return;
+    if (bridgeActive && handoff?.element?.isConnected) {
+      try {
+        handoff.element.playbackRate = effectivePlaybackRate;
+      } catch {
+        // Ignore playbackRate rejection
+      }
+      return () => {
+        if (handoff.element.isConnected) {
+          try {
+            handoff.element.playbackRate = handoff.initialPlaybackRate || 1;
+          } catch {
+            // Ignore restore error
+          }
+        }
+      };
+    }
+    const el = videoRef.current;
+    if (el) {
+      try {
+        el.defaultPlaybackRate = effectivePlaybackRate;
+        el.playbackRate = effectivePlaybackRate;
+      } catch {
+        // Ignore playbackRate rejection
+      }
+    }
+    return undefined;
+  }, [bridgeActive, effectivePlaybackRate, handoff, item.type]);
+
+  const cyclePlaybackRate = () => {
+    if (item.type !== 'video' || !onChangePlaybackRate) return;
+    const idx = PLAYBACK_RATE_CYCLE.indexOf(effectivePlaybackRate);
+    const next = PLAYBACK_RATE_CYCLE[(idx + 1) % PLAYBACK_RATE_CYCLE.length]!;
+    onChangePlaybackRate(next);
+  };
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -535,7 +599,11 @@ export function ExpandedVideoItem({
     if (wantUnmuted && handoff) {
       el.volume = handoff.initialVolume;
     }
-    if (handoff?.initialPlaybackRate && handoff.initialPlaybackRate !== 1) {
+    if (effectivePlaybackRateRef.current !== 1) {
+      el.defaultPlaybackRate = effectivePlaybackRateRef.current;
+      el.playbackRate = effectivePlaybackRateRef.current;
+    } else if (handoff?.initialPlaybackRate && handoff.initialPlaybackRate !== 1) {
+      el.defaultPlaybackRate = handoff.initialPlaybackRate;
       el.playbackRate = handoff.initialPlaybackRate;
     }
     const startAt = fallbackStartTimeRef.current ?? handoff?.initialTime ?? 0;
@@ -773,6 +841,47 @@ export function ExpandedVideoItem({
   const activeTime = bridgeActive ? bridgeTime : fallbackTime;
   const activeDuration = bridgeActive ? bridgeDuration : fallbackDuration;
 
+  toggleMuteActionRef.current = () => {
+    if (bridgeActive) toggleBridgeMute();
+    else toggleFallbackMute();
+  };
+  toggleFullscreenActionRef.current = () => {
+    toggleFullscreen();
+  };
+  seekByActionRef.current = (deltaSec: number) => {
+    if (bridgeActive && handoff?.element?.isConnected) {
+      const dur = Number.isFinite(handoff.element.duration)
+        ? handoff.element.duration
+        : activeDuration;
+      const target = Math.max(
+        0,
+        Math.min(dur > 0 ? dur : Infinity, (handoff.element.currentTime || 0) + deltaSec)
+      );
+      try {
+        handoff.element.currentTime = target;
+        setBridgeTime(target);
+      } catch {
+        // Ignore seek error
+      }
+      return;
+    }
+    const el = videoRef.current;
+    if (!el) return;
+    const dur = Number.isFinite(el.duration) ? el.duration : activeDuration;
+    const target = Math.max(
+      0,
+      Math.min(dur > 0 ? dur : Infinity, (el.currentTime || 0) + deltaSec)
+    );
+    try {
+      el.currentTime = target;
+      setFallbackTime(target);
+    } catch {
+      // Ignore seek error
+    }
+  };
+
+  const speedLabel = formatSpeedPillLabel(effectivePlaybackRate);
+
   const pipDockPanel = showIsolatedDock && (
     <div
       className="kxc-qp-pip-dock"
@@ -836,6 +945,23 @@ export function ExpandedVideoItem({
           </span>
         </div>
         <div className="kxc-qp-pip-dock-right">
+          {item.type === 'video' && onChangePlaybackRate && (
+            <button
+              type="button"
+              className={`kxc-qp-pip-chip-btn kxc-qp-speed-btn${effectivePlaybackRate !== 1 ? ' active' : ''}`}
+              data-kxc-qp-speed-btn="true"
+              data-playback-rate={String(effectivePlaybackRate)}
+              title={qp.playbackSpeedTitle(speedLabel)}
+              aria-label={qp.playbackSpeedTitle(speedLabel)}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                cyclePlaybackRate();
+              }}
+            >
+              <span>{speedLabel}</span>
+            </button>
+          )}
           {isStickyPip && !isFullscreen && videoCoordinator && (
             <button
               type="button"
@@ -1095,6 +1221,23 @@ export function ExpandedVideoItem({
                       <Volume2 size={14} />
                     )}
                   </button>
+                  {item.type === 'video' && onChangePlaybackRate && (
+                    <button
+                      type="button"
+                      className={`kxc-qp-bridge-btn kxc-qp-speed-btn${effectivePlaybackRate !== 1 ? ' active' : ''}`}
+                      data-kxc-qp-speed-btn="true"
+                      data-playback-rate={String(effectivePlaybackRate)}
+                      title={qp.playbackSpeedTitle(speedLabel)}
+                      aria-label={qp.playbackSpeedTitle(speedLabel)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        cyclePlaybackRate();
+                      }}
+                    >
+                      <span>{speedLabel}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="kxc-qp-bridge-btn"
@@ -1191,20 +1334,39 @@ export function ExpandedVideoItem({
                   <X size={18} />
                 </button>
               ) : !showIsolatedDock ? (
-                <button
-                  type="button"
-                  className="kxc-qp-video-cinema-btn"
-                  data-kxc-qp-video-cinema-btn="true"
-                  title={qp.cinemaExpand}
-                  aria-label={qp.cinemaExpand}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setCinema(true);
-                  }}
-                >
-                  <Maximize2 size={13.5} />
-                </button>
+                <>
+                  {item.type === 'video' && onChangePlaybackRate && (
+                    <button
+                      type="button"
+                      className={`kxc-qp-video-speed-btn${effectivePlaybackRate !== 1 ? ' active' : ''}`}
+                      data-kxc-qp-speed-btn="true"
+                      data-playback-rate={String(effectivePlaybackRate)}
+                      title={qp.playbackSpeedTitle(speedLabel)}
+                      aria-label={qp.playbackSpeedTitle(speedLabel)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        cyclePlaybackRate();
+                      }}
+                    >
+                      {speedLabel}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="kxc-qp-video-cinema-btn"
+                    data-kxc-qp-video-cinema-btn="true"
+                    title={qp.cinemaExpand}
+                    aria-label={qp.cinemaExpand}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCinema(true);
+                    }}
+                  >
+                    <Maximize2 size={13.5} />
+                  </button>
+                </>
               ) : null}
               <video
                 ref={videoRef}
@@ -1273,6 +1435,14 @@ export function ExpandedVideoItem({
                   if (Number.isFinite(el.duration) && el.duration > 0) {
                     setFallbackDuration(el.duration);
                   }
+                  if (item.type === 'video') {
+                    try {
+                      el.defaultPlaybackRate = effectivePlaybackRateRef.current;
+                      el.playbackRate = effectivePlaybackRateRef.current;
+                    } catch {
+                      // Ignore playbackRate rejection
+                    }
+                  }
                   const startAt =
                     fallbackStartTimeRef.current ?? handoff?.initialTime ?? 0;
                   if (!appliedInitialSeekRef.current && startAt > 0.08) {
@@ -1335,6 +1505,8 @@ export function MediaGallery({
   photoCache,
   handoff,
   videoHandoffs,
+  playbackRate = 1,
+  onChangePlaybackRate,
   downloadPrefix,
   closeOnRightClick = true,
   videoCoordinator,
@@ -1350,6 +1522,8 @@ export function MediaGallery({
   photoCache?: QuickPeekPhotoCacheEntry[];
   handoff?: QuickPeekVideoHandoff;
   videoHandoffs?: QuickPeekVideoHandoff[];
+  playbackRate?: QuickPeekPlaybackRate;
+  onChangePlaybackRate?: (rate: QuickPeekPlaybackRate) => void;
   downloadPrefix?: string;
   closeOnRightClick?: boolean;
   videoCoordinator?: QuickPeekVideoCoordinator;
@@ -1468,6 +1642,8 @@ export function MediaGallery({
             qp={qp}
             shouldAutoPlay={shouldAutoPlayItem}
             handoff={matchedVideoHandoff}
+            playbackRate={playbackRate}
+            onChangePlaybackRate={onChangePlaybackRate}
             closeOnRightClick={closeOnRightClick}
             videoCoordinator={videoCoordinator}
             onCinemaChange={onCinemaChange}

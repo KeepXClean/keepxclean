@@ -223,7 +223,11 @@ export function buildCleanTweetUrl(
     screenName && /^[a-zA-Z0-9_]{1,15}$/.test(screenName)
       ? screenName
       : 'i';
-  return `https://x.com/${safeHandle}/status/${tweetId}`;
+  const trimmedId = String(tweetId ?? '').trim();
+  const safeId = /^[a-zA-Z0-9_-]{1,64}$/.test(trimmedId)
+    ? trimmedId
+    : encodeURIComponent(trimmedId || '0');
+  return `https://x.com/${safeHandle}/status/${safeId}`;
 }
 
 export function formatReadableUrlLabel(rawUrl: string): string {
@@ -239,6 +243,21 @@ export function formatReadableUrlLabel(rawUrl: string): string {
   } catch {
     return rawUrl.length > 48 ? `${rawUrl.slice(0, 46)}…` : rawUrl;
   }
+}
+
+export function triggerTextFileDownload(
+  content: string,
+  filename: string,
+  mimeType = 'text/markdown;charset=utf-8'
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  a.rel = 'noopener noreferrer';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
 }
 
 export async function triggerMediaDownload(

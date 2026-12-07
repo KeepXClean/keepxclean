@@ -210,6 +210,7 @@ export type PostXRaySignalId =
   | 'early_breakout'
   | 'bookmark_gem'
   | 'low_reply_viral'
+  | 'has_community_note'
   | 'sniper_reply'
   | 'late_copypasta'
   | 'rage_bait'
@@ -261,6 +262,7 @@ export interface PostXRayReport {
   isEarlyBreakout: boolean;
   isBookmarkGem: boolean;
   isLowReplyViral: boolean;
+  hasCommunityNote?: boolean;
   editCount?: number;
   replyRestriction?: ReplyRestrictionKind;
   oldPostYears?: number;
@@ -328,11 +330,16 @@ export interface UICleanConfig {
   hideSidebarTrends: boolean;
   hideSidebarWhoToFollow: boolean;
   hideFloatingGrok: boolean;
+  hideLeftNavBloat?: boolean;
+  defaultFollowingTab?: boolean;
+  hideRepostsInFollowing?: boolean;
 }
 
 export type QuickPeekReplyLoadMode = 'on_demand' | 'auto';
 
 export type QuickPeekCopyFormat = 'markdown' | 'plain';
+
+export type QuickPeekPlaybackRate = 0.75 | 1 | 1.25 | 1.5 | 2;
 
 export type NativeTweetActionKind =
   | 'favorite'
@@ -346,11 +353,48 @@ export interface QuickPeekConfig {
   enabled: boolean;
   replyLoadMode: QuickPeekReplyLoadMode;
   copyFormat?: QuickPeekCopyFormat;
+  enableShortcuts?: boolean;
+  playbackRate?: QuickPeekPlaybackRate;
   closeOnRightClick?: boolean;
   closeOnSpace?: boolean;
   closeOnMidOrDblClick?: boolean;
   closeOnMouseLeave?: boolean;
   dismissedIntroTip?: boolean;
+}
+
+export interface ExtractedCommunityNoteUrl {
+  label: string;
+  url: string;
+}
+
+export interface ExtractedCommunityNote {
+  text: string;
+  shortTitle?: string;
+  subtitle?: string;
+  urls?: ExtractedCommunityNoteUrl[];
+}
+
+export interface ExtractedPollChoice {
+  label: string;
+  count: number;
+  pct: number;
+}
+
+export interface ExtractedPoll {
+  choices: ExtractedPollChoice[];
+  totalVotes: number;
+  isFinal: boolean;
+  endAtMs?: number;
+}
+
+export interface ExtractedLinkCard {
+  url: string;
+  domain: string;
+  title: string;
+  description?: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  cardType?: 'summary' | 'summary_large_image' | 'player' | 'unified';
 }
 
 export type ExtractedMediaType = 'photo' | 'video' | 'animated_gif';
@@ -556,6 +600,7 @@ export interface FilterRulesConfig {
     blockSniperReplies?: boolean;
     sniperMaxLatencySeconds?: number;
     blockCrossThreadDuplicates?: boolean;
+    blockAiSlopReplies?: boolean;
   };
   /**
    * 2. 诱导互动与口令引流过滤 (DM-keyword bait, RT+Follow giveaways, follow-for-follow)
@@ -746,6 +791,12 @@ export interface ExtractedTweet {
   articleTitle?: string;
   articlePreview?: string;
   article?: ExtractedArticle;
+  communityNote?: ExtractedCommunityNote;
+  quotedCommunityNote?: ExtractedCommunityNote;
+  poll?: ExtractedPoll;
+  quotedPoll?: ExtractedPoll;
+  linkCard?: ExtractedLinkCard;
+  quotedLinkCard?: ExtractedLinkCard;
   mediaAltText?: string;
   mediaItems?: ExtractedMediaItem[];
   viewerFavorited?: boolean;
@@ -1002,6 +1053,9 @@ export interface DryRunInput {
   text: string;
   cardText?: string;
   mediaAltText?: string;
+  communityNote?: ExtractedCommunityNote;
+  poll?: ExtractedPoll;
+  linkCard?: ExtractedLinkCard;
   tweetId?: string;
   createdAtMs?: number;
   nowMs?: number;

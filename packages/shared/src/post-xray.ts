@@ -49,6 +49,9 @@ export function createDefaultUICleanConfig(): UICleanConfig {
     hideSidebarTrends: false,
     hideSidebarWhoToFollow: false,
     hideFloatingGrok: false,
+    hideLeftNavBloat: false,
+    defaultFollowingTab: false,
+    hideRepostsInFollowing: false,
   };
 }
 
@@ -67,6 +70,8 @@ export function isDefaultQuickPeekConfig(
     qp.enabled === true &&
     qp.replyLoadMode === 'on_demand' &&
     qp.copyFormat !== 'plain' &&
+    qp.enableShortcuts !== false &&
+    (qp.playbackRate === undefined || qp.playbackRate === 1) &&
     qp.closeOnRightClick !== false &&
     !qp.closeOnSpace &&
     !qp.closeOnMidOrDblClick &&
@@ -667,14 +672,21 @@ export function evaluateTweetXRay(
     replyLatencyMs < sniperMaxMs &&
     !tweet.author.following;
 
-  // --- 2. Positive Discovery Signals (Vetoed by Hollow Likes / Rage-Bait) ---
+  // --- 2. Positive Discovery Signals (Vetoed by Hollow Likes / Rage-Bait / Community Note) ---
+  const hasCommunityNote = Boolean(tweet.communityNote?.text?.trim());
   const isReplyItem =
     tweet.scene === 'reply' && !tweet.isFocalTweet;
   const baselineFollowers = Math.max(80, effectiveFollowers);
   const baselineReachRatio = effectiveViews / baselineFollowers;
 
   let isEarlyBreakout = false;
-  if (!isReplyItem && !isHollowLikes && !isRageBait && !tweet.isPromoted) {
+  if (
+    !isReplyItem &&
+    !isHollowLikes &&
+    !isRageBait &&
+    !hasCommunityNote &&
+    !tweet.isPromoted
+  ) {
     if (sensitivity === 'strict') {
       isEarlyBreakout =
         ageMinutes >= 1.5 &&
@@ -703,7 +715,7 @@ export function evaluateTweetXRay(
   }
 
   let isBookmarkGem = false;
-  if (!isHollowLikes && !tweet.isPromoted) {
+  if (!isHollowLikes && !hasCommunityNote && !tweet.isPromoted) {
     if (sensitivity === 'strict') {
       const minBm = isReplyItem ? 12 : 20;
       const minViews = isReplyItem ? 300 : 800;
@@ -735,6 +747,7 @@ export function evaluateTweetXRay(
     !tweet.isPromoted &&
     !isHollowLikes &&
     !isRageBait &&
+    !hasCommunityNote &&
     ageMs <= 14 * 86_400_000
   ) {
     const repliesPer1kViews =
@@ -766,6 +779,19 @@ export function evaluateTweetXRay(
         effectiveReplies <= 25 &&
         repliesPer1kViews <= 1.5;
     }
+  }
+
+  if (enableForensic && hasCommunityNote) {
+    const notePreview = tweet.communityNote?.text
+      ? tweet.communityNote.text.replace(/\s+/g, ' ').trim().slice(0, 140)
+      : undefined;
+    signals.push({
+      id: 'has_community_note',
+      label: pm.communityNote,
+      detail: pm.explainCommunityNote(notePreview),
+      tone: 'warning',
+      inline: true,
+    });
   }
 
   if (enableForensic && isHollowLikes) {
@@ -957,6 +983,7 @@ export function evaluateTweetXRay(
     isEarlyBreakout: enablePositive && isEarlyBreakout,
     isBookmarkGem: enablePositive && isBookmarkGem,
     isLowReplyViral: enablePositive && isLowReplyViral,
+    ...(hasCommunityNote ? { hasCommunityNote: true } : {}),
     ...(tweet.editCount && tweet.editCount >= 1
       ? { editCount: tweet.editCount }
       : {}),
@@ -976,13 +1003,18 @@ export function toTopSignalEntry(
   tweet: ExtractedTweet,
   report: PostXRayReport,
   nowMs = Date.now(),
-  existing?: TopSignalEntry
+  existing?: TopSignalEntry,
+  options?: { forcePin?: boolean }
 ): TopSignalEntry | null {
+  const allowManualPin = Boolean(existing?.pinned || options?.forcePin);
+  if (report.hasCommunityNote && !allowManualPin) {
+    return null;
+  }
   if (
     !report.isEarlyBreakout &&
     !report.isBookmarkGem &&
     !report.isLowReplyViral &&
-    !existing?.pinned
+    !allowManualPin
   ) {
     return null;
   }
@@ -1059,7 +1091,7 @@ export function toTopSignalEntry(
       : existing?.primaryDomain
         ? { primaryDomain: existing.primaryDomain }
         : {}),
-    ...(existing?.pinned ? { pinned: true } : {}),
+    ...(existing?.pinned || options?.forcePin ? { pinned: true } : {}),
   };
 }
 

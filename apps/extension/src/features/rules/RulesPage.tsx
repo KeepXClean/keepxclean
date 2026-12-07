@@ -126,6 +126,9 @@ export function summarizeRule(
       if (r.blockCrossThreadDuplicates) {
         parts.push(pxr.crossThreadDupTitle);
       }
+      if (r.blockAiSlopReplies) {
+        parts.push(pxr.aiSlopReplyTitle);
+      }
       if (r.blockAllLowFollowerBlueReplies) {
         parts.push(
           m.rules.summary.blueReplyStrict(
@@ -571,6 +574,11 @@ export function RulesPage() {
         field: 'blockCrossThreadDuplicates',
         title: pxr.crossThreadDupTitle,
         desc: pxr.crossThreadDupDesc,
+      },
+      {
+        field: 'blockAiSlopReplies',
+        title: pxr.aiSlopReplyTitle,
+        desc: pxr.aiSlopReplyDesc,
       },
       {
         field: 'blockBlueReplySpam',
