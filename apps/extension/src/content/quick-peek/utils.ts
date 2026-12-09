@@ -91,28 +91,36 @@ export function toCrispAvatarUrl(raw: string): string {
 }
 
 export function formatAgeShort(ageMinutes: number, locale: string): string {
-  const isCjk =
-    locale.startsWith('zh') || locale === 'ja' || locale === 'ko';
+  const units =
+    locale === 'zh-TW'
+      ? { m: '分鐘', h: '小時', d: '天', y: '年' }
+      : locale.startsWith('zh')
+        ? { m: '分钟', h: '小时', d: '天', y: '年' }
+        : locale === 'ja'
+          ? { m: '分', h: '時間', d: '日', y: '年' }
+          : locale === 'ko'
+            ? { m: '분', h: '시간', d: '일', y: '년' }
+            : { m: 'm', h: 'h', d: 'd', y: 'y' };
   if (!Number.isFinite(ageMinutes) || ageMinutes < 1) {
-    return isCjk ? '1分钟' : '1m';
+    return `1${units.m}`;
   }
   if (ageMinutes < 60) {
     const m = Math.round(ageMinutes);
-    return isCjk ? `${m}分钟` : `${m}m`;
+    return `${m}${units.m}`;
   }
   const hours = ageMinutes / 60;
   if (hours < 24) {
     const h = Math.round(hours * 10) / 10;
     const hStr =
       h >= 10 ? String(Math.round(h)) : String(h).replace(/\.0$/, '');
-    return isCjk ? `${hStr}小时` : `${hStr}h`;
+    return `${hStr}${units.h}`;
   }
   const days = Math.round(hours / 24);
   if (days < 365) {
-    return isCjk ? `${days}天` : `${days}d`;
+    return `${days}${units.d}`;
   }
   const years = (days / 365).toFixed(1).replace(/\.0$/, '');
-  return isCjk ? `${years}年` : `${years}y`;
+  return `${years}${units.y}`;
 }
 
 export function formatTimestampAge(

@@ -18,7 +18,7 @@ import {
 import { UID } from '../services/validation';
 import { mutate, useApp } from '../state/store';
 import { Button, Pill } from '../ui/components';
-import { isSafeHttpUrl } from './quick-peek/utils';
+import { formatAgeShort, isSafeHttpUrl } from './quick-peek/utils';
 
 export interface PostXRayPopoverRequest {
   tweet: ExtractedTweet;
@@ -29,25 +29,7 @@ export interface PostXRayPopoverRequest {
 }
 
 function formatAgeLabel(ageMinutes: number, locale: string): string {
-  const isCjk =
-    locale.startsWith('zh') || locale === 'ja' || locale === 'ko';
-  if (ageMinutes < 1) return isCjk ? '1分钟' : '1m';
-  if (ageMinutes < 60) {
-    const m = Math.round(ageMinutes);
-    return isCjk ? `${m}分钟` : `${m}m`;
-  }
-  const hours = ageMinutes / 60;
-  if (hours < 24) {
-    const h = Math.round(hours * 10) / 10;
-    const hStr = h >= 10 ? String(Math.round(h)) : String(h).replace(/\.0$/, '');
-    return isCjk ? `${hStr}小时` : `${hStr}h`;
-  }
-  const days = Math.round(hours / 24);
-  if (days < 365) {
-    return isCjk ? `${days}天` : `${days}d`;
-  }
-  const years = (days / 365).toFixed(1).replace(/\.0$/, '');
-  return isCjk ? `${years}年` : `${years}y`;
+  return formatAgeShort(ageMinutes, locale);
 }
 
 export function PostXRayPopover({

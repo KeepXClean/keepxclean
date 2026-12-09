@@ -9,7 +9,9 @@ import {
   STORAGE_KEYS,
   type ExtractedTweet,
   type InterceptionLogEntry,
+  type TopSignalEntry,
 } from '@keepxclean/shared';
+import storeCatalog from '../../../../release/chrome-web-store/creative/catalog.json';
 import { App as Options } from '../../entrypoints/options/App';
 import { App as Popup } from '../../entrypoints/popup/App';
 import { ContentApp } from '../../src/content/ContentApp';
@@ -25,11 +27,15 @@ import {
   resolveCloudSync,
 } from '../../src/background/cloud-sync';
 import {
+  clearTopSignalsInStorage,
+  deleteTopSignalInStorage,
   dismissParseHealth,
   enqueue,
+  pinTopSignalInStorage,
   readConfig,
   readState,
   updateParseHealth,
+  upsertTopSignalsInStorage,
   writeConfig,
 } from '../../src/background/repository';
 import {
@@ -193,10 +199,89 @@ const healthSeed =
         topKeys: ['data.home'],
       }
     : defaultParseHealth();
+const activeCatalogLang = (
+  langParam && langParam in storeCatalog ? langParam : 'en'
+) as keyof typeof storeCatalog;
+const fx = storeCatalog[activeCatalogLang].fixture;
+const seededNow = Date.now();
+const seededTopSignals: TopSignalEntry[] =
+  scenario === 'empty'
+    ? []
+    : [
+        {
+          tweetId: '12345001',
+          authorUid: '3001001',
+          authorScreenName: fx.xrayHandle,
+          authorName: fx.xrayAuthor,
+          authorFollowers: 6200,
+          textSnippet: fx.radarGems[0] ?? fx.xrayPost,
+          publishedAtMs: seededNow - 35 * 60_000,
+          capturedAtMs: seededNow - 20 * 60_000,
+          updatedAtMs: seededNow - 2 * 60_000,
+          scene: 'timeline',
+          isEarlyBreakout: true,
+          isBookmarkGem: true,
+          isLowReplyViral: true,
+          reachRatio: 23.9,
+          bookmarkToLikeRatio: 0.69,
+          viewsPerMinute: 4228,
+          viewCount: 148_000,
+          favoriteCount: 2840,
+          bookmarkCount: 1960,
+          replyCount: 14,
+          primaryDomain: 'keepxclean.com',
+          pinned: true,
+        },
+        {
+          tweetId: '12345002',
+          authorUid: '3001002',
+          authorScreenName: fx.qpHandle,
+          authorName: fx.qpAuthor,
+          authorFollowers: 7400,
+          textSnippet: fx.radarGems[1] ?? fx.qpPost,
+          publishedAtMs: seededNow - 95 * 60_000,
+          capturedAtMs: seededNow - 50 * 60_000,
+          updatedAtMs: seededNow - 10 * 60_000,
+          scene: 'timeline',
+          isEarlyBreakout: false,
+          isBookmarkGem: true,
+          reachRatio: 8.6,
+          bookmarkToLikeRatio: 0.74,
+          viewsPerMinute: 673,
+          viewCount: 64_000,
+          favoriteCount: 1120,
+          bookmarkCount: 830,
+          replyCount: 19,
+          primaryDomain: 'github.com',
+        },
+        {
+          tweetId: '12345003',
+          authorUid: '3001003',
+          authorScreenName: fx.xrayHandle2,
+          authorName: fx.xrayAuthor2,
+          authorFollowers: 5900,
+          textSnippet: fx.radarGems[2] ?? fx.xrayPost2,
+          publishedAtMs: seededNow - 50 * 60_000,
+          capturedAtMs: seededNow - 30 * 60_000,
+          updatedAtMs: seededNow - 6 * 60_000,
+          scene: 'timeline',
+          isEarlyBreakout: true,
+          isBookmarkGem: false,
+          isLowReplyViral: true,
+          reachRatio: 15.6,
+          bookmarkToLikeRatio: 0.37,
+          viewsPerMinute: 1840,
+          viewCount: 92_000,
+          favoriteCount: 1410,
+          bookmarkCount: 520,
+          replyCount: 11,
+        },
+      ];
 const values: Record<string, unknown> = {
   [STORAGE_KEYS.CONFIG]: config,
   [STORAGE_KEYS.CROWD_SNAPSHOT]: snapshot,
   [STORAGE_KEYS.INTERCEPTION_LOGS]: logs,
+  [STORAGE_KEYS.TOP_SIGNALS]: seededTopSignals,
   [UI_KEYS.stats]: {
     ...defaultStats(),
     todayBlocked: scenario === 'empty' ? 0 : 128,
@@ -479,6 +564,14 @@ async function dispatch(action: Command): Promise<unknown> {
       return changeReason(action.id, action.tag);
     case 'block.retry':
       return retryBlock(action.id, action.stage);
+    case 'topSignal.upsert':
+      return upsertTopSignalsInStorage(action.entries);
+    case 'topSignal.pin':
+      return pinTopSignalInStorage(action.tweetId, action.pinned);
+    case 'topSignal.delete':
+      return deleteTopSignalInStorage(action.tweetId);
+    case 'topSignal.clear':
+      return clearTopSignalsInStorage(action.keepPinned);
     default:
       throw Error('未配置此测试操作');
   }
@@ -487,26 +580,501 @@ Object.assign(window, { __kxcTest: { values, syncValues, nativeCalls } });
 if (surface === 'x') {
   const isDark = params.get('theme') === 'dark';
   const isProfile = params.get('view') === 'profile';
+  const isShowcaseQp = scenario === 'showcase-qp';
+  const isShowcaseXray = scenario === 'showcase-xray';
+  const isShowcaseSpam = scenario === 'showcase-spam';
+  const isRichShowcase = isShowcaseQp || isShowcaseXray || isShowcaseSpam;
   if (isProfile) history.replaceState({}, '', '/sample_3');
   document.body.style.background = isDark ? '#15202b' : '#fff';
-  document.body.innerHTML = `<div style="max-width:1100px;margin:auto;display:grid;grid-template-columns:240px 600px;gap:30px;color:${isDark ? '#fff' : '#172b24'};font:15px system-ui"><header class="fixture-sidebar"><h2>X · 测试宿主</h2><nav role="navigation">${['Home', 'Explore', 'Notifications', 'Profile', 'More'].map((name, i) => `<a href="#fixture-${i}" ${i === 0 ? 'aria-current="page"' : ''}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 10 12 3l8 7v10h-6v-6h-4v6H4z"/></svg><span>${name}</span></a>`).join('')}</nav><button class="fixture-post">Post</button></header><main data-testid="primaryColumn">${isProfile ? `<div style="padding:16px 20px;border:1px solid #8c9c9226;margin-bottom:12px"><div data-testid="UserName" style="margin-bottom:10px"><strong style="font-size:19px">示例账号 3</strong><div style="opacity:.65;font-size:14px">@sample_3</div></div><div style="margin-bottom:10px"><div data-testid="UserDescription">专注技术与产品记录的普通创作者。</div></div><div style="margin-bottom:12px;opacity:.7;font-size:13px"><div data-testid="UserProfileHeader_Items">Joined November 2022</div></div><div style="font-size:13px;opacity:.8"><strong>128</strong> Following &nbsp; <strong>1,000</strong> Followers</div></div>` : `<h2>为你推荐</h2>`}${[1, 2, 3].map((i) => `<div data-testid="cellInnerDiv" style="border:1px solid #8c9c9226;margin:0 0 -1px"><article data-testid="tweet" style="padding:12px 16px"><div style="display:flex;justify-content:space-between;align-items:center"><div data-testid="User-Name"><a href="/sample_${i}/status/${12345000 + i}" style="color:inherit;text-decoration:none"><strong>示例账号 ${i}</strong> <span style="opacity:.65">@sample_${i} · <time>刚刚</time></span></a></div><div style="display:flex;align-items:center;gap:8px"><div><button aria-label="Grok actions" style="background:transparent;border:0;color:inherit;opacity:.65;padding:2px;cursor:pointer" title="Grok">✦</button></div><div><div><button data-testid="caret" aria-label="More" style="background:transparent;border:0;color:inherit;opacity:.65;padding:2px;cursor:pointer">···</button></div></div></div></div><p style="margin:8px 0 0">这是一条用于测试样式隔离与过滤恢复的示例推文。</p></article></div>`).join('')}</main></div><div id="content-root"></div>`;
+  const navLabels = fx.nav.split('|');
+  const navIcons = [
+    '<path d="M4 10 12 3l8 7v10h-6v-6h-4v6H4z"/>',
+    '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  ];
+  const showcaseCards = isShowcaseQp
+    ? [
+        {
+          id: '12345001',
+          uid: '3001011',
+          name: fx.qpAuthor,
+          handle: fx.qpHandle,
+          time: '28m',
+          text: fx.qpPost,
+          avatarBg: '#dcfce7',
+          avatarFg: '#166534',
+        },
+        {
+          id: '12345002',
+          uid: '3001012',
+          name: fx.xrayAuthor,
+          handle: fx.xrayHandle,
+          time: '35m',
+          text: fx.xrayPost,
+          avatarBg: '#e0f2fe',
+          avatarFg: '#075985',
+        },
+        {
+          id: '12345003',
+          uid: '3001013',
+          name: fx.xrayAuthor2,
+          handle: fx.xrayHandle2,
+          time: '1h',
+          text: fx.reading,
+          avatarBg: '#fef3c7',
+          avatarFg: '#92400e',
+        },
+      ]
+    : isShowcaseXray
+      ? [
+          {
+            id: '12345001',
+            uid: '3001021',
+            name: fx.xrayAuthor,
+            handle: fx.xrayHandle,
+            time: '35m',
+            text: fx.xrayPost,
+            avatarBg: '#dcfce7',
+            avatarFg: '#166534',
+          },
+          {
+            id: '12345002',
+            uid: '3001022',
+            name: fx.xrayAuthor2,
+            handle: fx.xrayHandle2,
+            time: '2h',
+            text: fx.xrayPost2,
+            avatarBg: '#e0f2fe',
+            avatarFg: '#075985',
+          },
+          {
+            id: '12345003',
+            uid: '3001023',
+            name: fx.qpAuthor,
+            handle: fx.qpHandle,
+            time: '1h',
+            text: fx.xrayNotePost,
+            avatarBg: '#fef3c7',
+            avatarFg: '#92400e',
+          },
+        ]
+      : isShowcaseSpam
+        ? [
+            {
+              id: '12345001',
+              uid: '2001001',
+              name: 'Daily Alerts',
+              handle: 'promo_alerts_99',
+              time: '2m',
+              text: fx.sample,
+              avatarBg: '#fee2e2',
+              avatarFg: '#991b1b',
+            },
+            {
+              id: '12345002',
+              uid: '3001032',
+              name: fx.xrayAuthor,
+              handle: fx.xrayHandle,
+              time: '18m',
+              text: fx.reading,
+              avatarBg: '#dcfce7',
+              avatarFg: '#166534',
+            },
+            {
+              id: '12345003',
+              uid: '2001002',
+              name: 'Auto Signal Bot',
+              handle: 'fast_reply_bot',
+              time: '4m',
+              text: fx.sample,
+              avatarBg: '#f3f4f6',
+              avatarFg: '#374151',
+            },
+          ]
+        : [1, 2, 3].map((i) => ({
+            id: String(12345000 + i),
+            uid: String(2001000 + i),
+            name: `示例账号 ${i}`,
+            handle: `sample_${i}`,
+            time: '刚刚',
+            text: '这是一条用于测试样式隔离与过滤恢复的示例推文。',
+            avatarBg: '#e8f4ee',
+            avatarFg: '#136f4d',
+          }));
+  document.body.innerHTML = `<div style="max-width:1160px;margin:auto;display:grid;grid-template-columns:230px 640px;gap:28px;color:${isDark ? '#fff' : '#172b24'};font:15px system-ui"><header class="fixture-sidebar"><h2>${isRichShowcase ? fx.timeline : 'X · 测试宿主'}</h2><nav role="navigation">${navLabels.map((name, i) => `<a href="#fixture-${i}" ${i === 0 ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">${navIcons[i] ?? navIcons[0]}</svg><span>${name}</span></a>`).join('')}</nav><button class="fixture-post">${isRichShowcase ? fx.post : 'Post'}</button></header><main data-testid="primaryColumn">${isProfile ? `<div style="padding:16px 20px;border:1px solid #8c9c9226;margin-bottom:12px"><div data-testid="UserName" style="margin-bottom:10px"><strong style="font-size:19px">示例账号 3</strong><div style="opacity:.65;font-size:14px">@sample_3</div></div><div style="margin-bottom:10px"><div data-testid="UserDescription">专注技术与产品记录的普通创作者。</div></div><div style="margin-bottom:12px;opacity:.7;font-size:13px"><div data-testid="UserProfileHeader_Items">Joined November 2022</div></div><div style="font-size:13px;opacity:.8"><strong>128</strong> Following &nbsp; <strong>1,000</strong> Followers</div></div>` : isRichShowcase ? `<div class="fixture-tabs" role="tablist"><span class="active" role="tab" aria-selected="true">${fx.forYou}</span><span role="tab" aria-selected="false">${fx.following}</span></div>` : `<h2>为你推荐</h2>`}${showcaseCards.map((c) => `<div data-testid="cellInnerDiv" style="border:1px solid #8c9c9226;margin:0 0 -1px"><article data-testid="tweet" style="padding:14px 16px"><div style="display:flex;gap:12px;align-items:flex-start">${isRichShowcase ? `<div style="width:38px;height:38px;border-radius:999px;background:${c.avatarBg};color:${c.avatarFg};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0">${Array.from(c.name)[0] ?? 'X'}</div>` : ''}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center"><div data-testid="User-Name"><a href="/${c.handle}/status/${c.id}" style="color:inherit;text-decoration:none"><strong>${c.name}</strong> <span style="opacity:.65">@${c.handle} · <time>${c.time}</time></span></a></div><div style="display:flex;align-items:center;gap:8px"><div><button aria-label="Grok actions" style="background:transparent;border:0;color:inherit;opacity:.65;padding:2px;cursor:pointer" title="Grok">✦</button></div><div><div><button data-testid="caret" aria-label="More" style="background:transparent;border:0;color:inherit;opacity:.65;padding:2px;cursor:pointer">···</button></div></div></div></div><div data-testid="tweetText" style="margin:8px 0 0;line-height:1.45">${c.text}</div></div></div></article></div>`).join('')}</main></div><div id="content-root"></div>`;
   const nativeStyle = document.createElement('style');
   nativeStyle.textContent = `
     .fixture-sidebar nav { display:flex; flex-direction:column; align-items:flex-start; }
-    .fixture-sidebar nav > a { display:flex; gap:20px; align-items:center; padding:12px; text-decoration:none; color:inherit; font:400 20px/26px system-ui; white-space:nowrap; }
+    .fixture-sidebar nav > a { display:flex; gap:18px; align-items:center; padding:11px 12px; text-decoration:none; color:inherit; font:400 18px/24px system-ui; white-space:nowrap; }
     .fixture-sidebar nav > a[aria-current] { font-weight:700; }
     .fixture-sidebar nav svg { flex-shrink:0; }
-    .fixture-post { width:100%; margin-top:12px; border:0; border-radius:28px; background:#0f1419; color:white; padding:14px; font:700 17px system-ui; }
+    .fixture-post { width:100%; margin-top:12px; border:0; border-radius:28px; background:#0f1419; color:white; padding:13px; font:700 16px system-ui; }
+    .fixture-tabs { display:grid; grid-template-columns:1fr 1fr; border:1px solid #8c9c9226; border-bottom:0; font:600 15px system-ui; text-align:center; }
+    .fixture-tabs > span { padding:13px 0; color:#536471; position:relative; }
+    .fixture-tabs > span.active { color:#0f1419; font-weight:700; }
+    .fixture-tabs > span.active::after { content:''; position:absolute; bottom:0; left:50%; transform:translateX(-50%); width:64px; height:3px; border-radius:999px; background:#13865f; }
     @media (max-width:1265px) { .fixture-sidebar { width:72px; } .fixture-sidebar nav { align-items:center; } .fixture-sidebar nav > a span { display:none; } }
   `;
   document.head.append(nativeStyle);
   const controller = new DomController(css);
   const tweets: Record<string, { tweet: ExtractedTweet }> = {};
-  for (let i = 1; i <= 3; i++)
-    tweets[String(12345000 + i)] = {
+  if (isShowcaseQp) {
+    config.quickPeek = {
+      enabled: true,
+      replyLoadMode: 'on_demand',
+      copyFormat: 'markdown',
+      enableShortcuts: true,
+      dismissedIntroTip: true,
+    };
+    config.postXRay = {
+      telemetryMode: 'signals_only',
+      sensitivity: 'balanced',
+      enablePositiveSignals: true,
+      enableForensicSignals: true,
+      captureTopSignals: true,
+    };
+    tweets['12345001'] = {
       tweet: {
-        tweetId: String(12345000 + i),
-        text: '普通示例',
+        tweetId: '12345001',
+        createdAtMs: seededNow - 28 * 60_000,
+        text: fx.qpPost,
+        urls: [],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 28,
+        retweetCount: 94,
+        favoriteCount: 860,
+        bookmarkCount: 310,
+        viewCount: 42_000,
+        scene: 'timeline',
+        poll: {
+          choices: [
+            { label: fx.qpPollA, count: 780, pct: 78 },
+            { label: fx.qpPollB, count: 220, pct: 22 },
+          ],
+          totalVotes: 1000,
+          isFinal: false,
+        },
+        communityNote: {
+          shortTitle: fx.qpNoteTitle,
+          text: fx.qpNoteBody,
+          urls: [
+            {
+              label: 'github.com/KeepXClean',
+              url: 'https://github.com/KeepXClean/keepxclean',
+            },
+          ],
+        },
+        author: {
+          restId: '3001011',
+          screenName: fx.qpHandle,
+          name: fx.qpAuthor,
+          bio: 'Browser performance & open-source tooling',
+          bioUrls: [],
+          createdAt: 'Mon Jan 10 00:00:00 +0000 2021',
+          accountAgeDays: 1800,
+          statusesCount: 840,
+          dailyTweetRate: 0.5,
+          followersCount: 6200,
+          friendsCount: 240,
+          followRatio: 0.04,
+          mediaCount: 45,
+          favouritesCount: 1200,
+          isBlueVerified: true,
+          following: false,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345002'] = {
+      tweet: {
+        tweetId: '12345002',
+        createdAtMs: seededNow - 35 * 60_000,
+        text: fx.xrayPost,
+        urls: ['https://keepxclean.com/bench?ref=demo'],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 14,
+        retweetCount: 210,
+        favoriteCount: 2840,
+        bookmarkCount: 1960,
+        viewCount: 148_000,
+        scene: 'timeline',
+        author: {
+          restId: '3001012',
+          screenName: fx.xrayHandle,
+          name: fx.xrayAuthor,
+          bio: 'Systems engineer',
+          bioUrls: [],
+          createdAt: 'Mon Jan 10 00:00:00 +0000 2020',
+          accountAgeDays: 2100,
+          statusesCount: 1200,
+          dailyTweetRate: 0.6,
+          followersCount: 6200,
+          friendsCount: 310,
+          followRatio: 0.05,
+          mediaCount: 80,
+          favouritesCount: 2400,
+          isBlueVerified: true,
+          following: true,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345003'] = {
+      tweet: {
+        tweetId: '12345003',
+        createdAtMs: seededNow - 65 * 60_000,
+        text: fx.reading,
+        urls: [],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 8,
+        favoriteCount: 180,
+        bookmarkCount: 64,
+        viewCount: 9200,
+        scene: 'timeline',
+        author: {
+          restId: '3001013',
+          screenName: fx.xrayHandle2,
+          name: fx.xrayAuthor2,
+          bio: '',
+          bioUrls: [],
+          createdAt: '',
+          accountAgeDays: 900,
+          statusesCount: 410,
+          dailyTweetRate: 0.4,
+          followersCount: 3400,
+          friendsCount: 190,
+          followRatio: 0.06,
+          mediaCount: 15,
+          favouritesCount: 820,
+          isBlueVerified: false,
+          following: true,
+          defaultProfileImage: false,
+        },
+      },
+    };
+  } else if (isShowcaseXray) {
+    config.postXRay = {
+      telemetryMode: 'signals_only',
+      sensitivity: 'balanced',
+      enablePositiveSignals: true,
+      enableForensicSignals: true,
+      captureTopSignals: true,
+    };
+    tweets['12345001'] = {
+      tweet: {
+        tweetId: '12345001',
+        createdAtMs: seededNow - 35 * 60_000,
+        text: fx.xrayPost,
+        urls: ['https://keepxclean.com/bench?ref=demo'],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 14,
+        retweetCount: 320,
+        favoriteCount: 2840,
+        bookmarkCount: 1960,
+        viewCount: 148_000,
+        scene: 'timeline',
+        author: {
+          restId: '3001021',
+          screenName: fx.xrayHandle,
+          name: fx.xrayAuthor,
+          bio: 'Systems & browser architecture',
+          bioUrls: [],
+          createdAt: 'Mon Jan 10 00:00:00 +0000 2020',
+          accountAgeDays: 2100,
+          statusesCount: 1120,
+          dailyTweetRate: 0.5,
+          followersCount: 6200,
+          friendsCount: 310,
+          followRatio: 0.05,
+          mediaCount: 90,
+          favouritesCount: 2100,
+          isBlueVerified: true,
+          following: false,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345002'] = {
+      tweet: {
+        tweetId: '12345002',
+        createdAtMs: seededNow - 110 * 60_000,
+        text: fx.xrayPost2,
+        urls: ['https://github.com/KeepXClean/keepxclean'],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 24,
+        retweetCount: 112,
+        favoriteCount: 920,
+        bookmarkCount: 680,
+        viewCount: 52_000,
+        scene: 'timeline',
+        author: {
+          restId: '3001022',
+          screenName: fx.xrayHandle2,
+          name: fx.xrayAuthor2,
+          bio: 'Anti-spam heuristics & web tooling',
+          bioUrls: [],
+          createdAt: 'Mon Jan 10 00:00:00 +0000 2021',
+          accountAgeDays: 1700,
+          statusesCount: 740,
+          dailyTweetRate: 0.4,
+          followersCount: 8400,
+          friendsCount: 280,
+          followRatio: 0.03,
+          mediaCount: 30,
+          favouritesCount: 950,
+          isBlueVerified: false,
+          following: true,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345003'] = {
+      tweet: {
+        tweetId: '12345003',
+        createdAtMs: seededNow - 85 * 60_000,
+        text: fx.xrayNotePost,
+        urls: [],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 35,
+        favoriteCount: 1200,
+        bookmarkCount: 700,
+        viewCount: 84_000,
+        scene: 'timeline',
+        communityNote: {
+          shortTitle: fx.qpNoteTitle,
+          text: fx.qpNoteBody,
+          urls: [
+            {
+              label: 'keepxclean.com/privacy',
+              url: 'https://keepxclean.com/privacy/',
+            },
+          ],
+        },
+        author: {
+          restId: '3001023',
+          screenName: fx.qpHandle,
+          name: fx.qpAuthor,
+          bio: '',
+          bioUrls: [],
+          createdAt: '',
+          accountAgeDays: 1400,
+          statusesCount: 620,
+          dailyTweetRate: 0.4,
+          followersCount: 5400,
+          friendsCount: 200,
+          followRatio: 0.04,
+          mediaCount: 22,
+          favouritesCount: 640,
+          isBlueVerified: true,
+          following: false,
+          defaultProfileImage: false,
+        },
+      },
+    };
+  } else if (isShowcaseSpam) {
+    config.postXRay = {
+      telemetryMode: 'signals_only',
+      sensitivity: 'balanced',
+      enablePositiveSignals: true,
+      enableForensicSignals: true,
+      captureTopSignals: true,
+    };
+    tweets['12345001'] = {
+      tweet: {
+        tweetId: '12345001',
+        createdAtMs: seededNow - 2 * 60_000,
+        text: fx.sample,
+        urls: [],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 0,
+        favoriteCount: 1,
+        viewCount: 240,
+        scene: 'timeline',
+        author: {
+          restId: '2001001',
+          screenName: 'promo_alerts_99',
+          name: 'Daily Alerts',
+          bio: '',
+          bioUrls: [],
+          createdAt: '',
+          accountAgeDays: 180,
+          statusesCount: 33_000,
+          dailyTweetRate: 185,
+          followersCount: 420,
+          friendsCount: 3900,
+          followRatio: 9.2,
+          mediaCount: 0,
+          favouritesCount: 12,
+          isBlueVerified: true,
+          following: false,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345002'] = {
+      tweet: {
+        tweetId: '12345002',
+        createdAtMs: seededNow - 24 * 60_000,
+        text: fx.reading,
+        urls: ['https://keepxclean.com'],
+        hashtagCount: 0,
+        cashtagCount: 0,
+        isPromoted: false,
+        isReply: false,
+        replyCount: 12,
+        favoriteCount: 920,
+        bookmarkCount: 650,
+        viewCount: 48_000,
+        scene: 'timeline',
+        author: {
+          restId: '3001032',
+          screenName: fx.xrayHandle,
+          name: fx.xrayAuthor,
+          bio: 'Systems engineer',
+          bioUrls: [],
+          createdAt: '',
+          accountAgeDays: 1900,
+          statusesCount: 820,
+          dailyTweetRate: 0.4,
+          followersCount: 6200,
+          friendsCount: 240,
+          followRatio: 0.04,
+          mediaCount: 40,
+          favouritesCount: 1200,
+          isBlueVerified: true,
+          following: true,
+          defaultProfileImage: false,
+        },
+      },
+    };
+    tweets['12345003'] = {
+      tweet: {
+        tweetId: '12345003',
+        createdAtMs: seededNow - 4 * 60_000,
+        text: fx.sample,
         urls: [],
         hashtagCount: 0,
         cashtagCount: 0,
@@ -514,29 +1082,66 @@ if (surface === 'x') {
         isReply: false,
         replyCount: 0,
         favoriteCount: 0,
-        viewCount: 0,
+        viewCount: 110,
         scene: 'timeline',
         author: {
-          restId: String(2001000 + i),
-          screenName: `sample_${i}`,
-          name: `示例账号 ${i}`,
+          restId: '2001002',
+          screenName: 'fast_reply_bot',
+          name: 'Auto Signal Bot',
           bio: '',
           bioUrls: [],
           createdAt: '',
-          accountAgeDays: 365,
-          statusesCount: 100,
-          dailyTweetRate: i === 2 ? 180 : 1,
-          followersCount: 1000,
-          friendsCount: 100,
-          followRatio: 0.1,
+          accountAgeDays: 90,
+          statusesCount: 21_600,
+          dailyTweetRate: 240,
+          followersCount: 180,
+          friendsCount: 2100,
+          followRatio: 11.6,
           mediaCount: 0,
-          favouritesCount: 0,
+          favouritesCount: 5,
           isBlueVerified: false,
           following: false,
           defaultProfileImage: false,
         },
       },
     };
+  } else {
+    for (let i = 1; i <= 3; i++)
+      tweets[String(12345000 + i)] = {
+        tweet: {
+          tweetId: String(12345000 + i),
+          text: '普通示例',
+          urls: [],
+          hashtagCount: 0,
+          cashtagCount: 0,
+          isPromoted: false,
+          isReply: false,
+          replyCount: 0,
+          favoriteCount: 0,
+          viewCount: 0,
+          scene: 'timeline',
+          author: {
+            restId: String(2001000 + i),
+            screenName: `sample_${i}`,
+            name: `示例账号 ${i}`,
+            bio: '',
+            bioUrls: [],
+            createdAt: '',
+            accountAgeDays: 365,
+            statusesCount: 100,
+            dailyTweetRate: i === 2 ? 180 : 1,
+            followersCount: 1000,
+            friendsCount: 100,
+            followRatio: 0.1,
+            mediaCount: 0,
+            favouritesCount: 0,
+            isBlueVerified: false,
+            following: false,
+            defaultProfileImage: false,
+          },
+        },
+      };
+  }
   config.interceptionMode = 'collapse';
   controller.update(config, snapshot);
   controller.ingest(tweets, {});
@@ -548,7 +1153,20 @@ if (surface === 'x') {
   style.textContent = css;
   const container = document.createElement('div');
   root.append(style, container);
-  createRoot(container).render(<ContentApp controller={controller} />);
+  createRoot(container).render(
+    <ContentApp
+      controller={controller}
+      onNativeTweetAction={
+        isRichShowcase
+          ? async () => ({ ok: true as const, channel: 'dom' as const })
+          : undefined
+      }
+      onNativeFollowUser={
+        isRichShowcase ? async () => ({ ok: true as const }) : undefined
+      }
+      onTriggerNativeReply={isRichShowcase ? () => 'modal' as const : undefined}
+    />
+  );
   let lastConfig = config,
     lastSnapshot = snapshot;
   subscribe(() => {

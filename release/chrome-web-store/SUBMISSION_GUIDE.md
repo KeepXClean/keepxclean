@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | **扩展上传包 (ZIP)** | Manifest V3 `.zip` | `apps/extension/.output/keepxcleanextension-0.9.0-chrome.zip` |
 | **商店图标 (Store Icon)** | `128×128` PNG | `apps/extension/public/icon/icon-128.png` |
-| **本地化截图（10 种语言 × 5 张）** | 每张 `1280×800`，RGB PNG | `release/chrome-web-store/assets/locales/<lang>/01-rules.png` 至 `05-preferences.png` |
+| **本地化截图（10 种语言 × 5 张）** | 每张 `1280×800`，RGB PNG | `release/chrome-web-store/assets/locales/<lang>/01-quick-peek.png` 至 `05-rules-cockpit.png` |
 | **小型宣传图块** | `440×280`，RGB PNG | `release/chrome-web-store/assets/promo-small-440x280.png` |
 | **顶部宣传图块** | `1400×560`，RGB PNG | `release/chrome-web-store/assets/promo-large-1400x560.png` |
 
-语言：`en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`es`、`pt`、`fr`、`ru`。后台对应 `zh_CN`、`zh_TW`、`pt_BR`。每种语言均上传五张：过滤规则、关键词、折叠与恢复、黑白名单、偏好与可选共享；全球通用截图使用英文完整五张。全球宣传图使用英文；额外本地化宣传图保存在各语言目录，供后续渠道使用。
+语言：`en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`es`、`pt`、`fr`、`ru`。后台对应 `zh_CN`、`zh_TW`、`pt_BR`。每种语言均上传五张：`01-quick-peek.png`（Quick Peek 2.5 右键驾驶舱）、`02-post-xray.png`（推文 X-Ray 实时信号诊断）、`03-signal-radar.png`（48 小时本机信息雷达与 Markdown 导出）、`04-spam-shield.png`（零误伤净化上下文）、`05-rules-cockpit.png`（本地优先规则中心）；全球通用截图使用英文完整五张。全球宣传图使用英文；额外本地化宣传图保存在各语言目录，供后续渠道使用。
 
 文案与复现方法见 `release/chrome-web-store/creative/`。所有截图来自实际扩展组件和明确标注的示例数据，含透明盾牌 + x 新品牌；不得继续上传旧 X 图标或只有单张中文的旧截图组合。
 

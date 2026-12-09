@@ -17,7 +17,7 @@
         -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
     }
     body {
-      padding: 32px 56px;
+      padding: 30px 56px;
     }
     header {
       display: flex;
@@ -37,39 +37,40 @@
       letter-spacing: 1.1px;
       font-size: 12px;
       color: #39765b;
+      font-weight: 650;
     }
     h1 {
-      font-size: 49px;
+      font-size: 47px;
       line-height: 1.12;
-      letter-spacing: -1.5px;
-      margin: 25px 0 12px;
+      letter-spacing: -1.4px;
+      margin: 20px 0 10px;
       max-width: 1168px;
-      height: 110px;
+      height: 98px;
       display: flex;
       align-items: center;
       font-weight: 760;
     }
     p {
       position: absolute;
-      top: 205px;
+      top: 192px;
       left: 56px;
-      width: 1150px;
+      width: 1168px;
       margin: 0;
       font-size: 20px;
-      line-height: 1.5;
-      color: #52685d;
+      line-height: 1.45;
+      color: #4f665b;
     }
     .window {
       position: absolute;
       left: 56px;
-      top: 264px;
+      top: 248px;
       width: 1168px;
-      height: 488px;
+      height: 506px;
       border: 1px solid #d5e4db;
       border-radius: 18px;
       overflow: hidden;
       background: white;
-      box-shadow: 0 14px 30px #174c2e0c;
+      box-shadow: 0 14px 32px #174c2e10;
     }
     .windowbar {
       height: 28px;
@@ -95,14 +96,14 @@
       display: block;
       border: 0;
       width: 1460px;
-      height: 575px;
+      height: 597.5px;
       transform: scale(0.8);
       transform-origin: 0 0;
       background: white;
     }
     footer {
       position: absolute;
-      bottom: 18px;
+      bottom: 16px;
       left: 56px;
       right: 56px;
       display: flex;
@@ -122,7 +123,7 @@
   <h1></h1>
   <p></p>
   <div class="window">
-    <div class="windowbar"><b></b><b></b><b></b><span>KeepXClean</span></div>
+    <div class="windowbar"><b></b><b></b><b></b><span id="win-url">KeepXClean</span></div>
     <iframe title="Actual extension interface"></iframe>
   </div>
   <footer><span id="note"></span><span class="num"></span></footer>
@@ -139,82 +140,166 @@
     document.querySelector("#note").textContent = copy.note;
     document.querySelector(".num").textContent =
       String(shot).padStart(2, "0") + " / 05";
-    const route = ["rules", "keywords", "", "accounts", "preferences"][
-        shot - 1
-      ],
-      frame = document.querySelector("iframe");
-    frame.src =
-      "/?surface=" +
-      (shot === 3 ? "x" : "options") +
-      "&lang=" +
-      lang +
-      "&theme=light" +
-      (route ? "#/" + route : "");
-    const wait = async (predicate) => {
-      for (let i = 0; i < 200; i++) {
+
+    const shotSpecs = [
+      {
+        src: `/?surface=x&state=showcase-qp&lang=${encodeURIComponent(lang)}&theme=light`,
+        winLabel: "x.com/home · KeepXClean Quick Peek 2.5",
+        mode: "qp",
+      },
+      {
+        src: `/?surface=x&state=showcase-xray&lang=${encodeURIComponent(lang)}&theme=light`,
+        winLabel: "x.com/home · KeepXClean Post X-Ray",
+        mode: "xray",
+      },
+      {
+        src: `/?surface=options&lang=${encodeURIComponent(lang)}&theme=light#/history?tab=signals`,
+        winLabel: "KeepXClean · 48h Top Signal Radar",
+        mode: "radar",
+      },
+      {
+        src: `/?surface=x&state=showcase-spam&lang=${encodeURIComponent(lang)}&theme=light`,
+        winLabel: "x.com/home · KeepXClean Local Shield",
+        mode: "spam",
+      },
+      {
+        src: `/?surface=options&lang=${encodeURIComponent(lang)}&theme=light#/rules`,
+        winLabel: "KeepXClean · Filter Rules",
+        mode: "rules",
+      },
+    ];
+
+    const spec = shotSpecs[shot - 1];
+    document.querySelector("#win-url").textContent = spec.winLabel;
+    const frame = document.querySelector("iframe");
+    frame.src = spec.src;
+
+    const wait = async (predicate, label = "ready") => {
+      for (let i = 0; i < 240; i++) {
         if (predicate()) return;
         await new Promise((r) => setTimeout(r, 50));
       }
-      throw Error("Store artwork UI not ready");
+      throw Error("Store artwork UI not ready: " + label);
     };
-    await wait(() =>
-      frame.contentDocument?.querySelector(
-        shot === 3 ? "#content-root" : ".status-pill",
-      ),
+
+    const isXSurface = spec.mode === "qp" || spec.mode === "xray" || spec.mode === "spam";
+    await wait(
+      () =>
+        frame.contentDocument?.querySelector(
+          isXSurface ? "#content-root" : ".status-pill",
+        ),
+      "root",
     );
     const doc = frame.contentDocument;
-    if (shot === 2) {
-      await wait(() => doc.querySelectorAll("[role=tab]").length >= 2);
-      doc.querySelectorAll("[role=tab]")[1].click();
-      await wait(() => doc.querySelector("tbody tr"));
-    }
-    if (shot === 3) {
-      const allRoots = () => [
-        doc,
-        ...[...doc.querySelectorAll("*")]
-          .map((e) => e.shadowRoot)
-          .filter(Boolean),
-      ];
-      await wait(() =>
-        allRoots().some((r) => r.querySelector(".collapse-bar")),
+    const allRoots = () => [
+      doc,
+      ...[...doc.querySelectorAll("*")]
+        .map((e) => e.shadowRoot)
+        .filter(Boolean),
+    ];
+
+    if (spec.mode === "qp") {
+      await wait(
+        () =>
+          Boolean(doc.querySelector("#content-root")?.shadowRoot?.querySelector(".kxc-root")) &&
+          Boolean(doc.querySelector("article kxc-inline")) &&
+          Boolean(doc.querySelector('[data-testid="tweetText"]')),
+        "qp mounted",
       );
-      const fixture = copy.fixture;
-      doc.querySelector(".fixture-sidebar h2").textContent = fixture.timeline;
-      doc.querySelector("main h2").textContent = fixture.forYou;
-      doc
-        .querySelectorAll(".fixture-sidebar nav > a span")
-        .forEach((e, i) => (e.textContent = fixture.nav.split("|")[i]));
-      doc.querySelector(".fixture-post").textContent = fixture.post;
-      doc
-        .querySelectorAll('[data-testid="User-Name"] strong')
-        .forEach(
-          (e, i) => (e.textContent = ["Alex", "Daily updates", "Sam"][i]),
-        );
-      doc
-        .querySelectorAll('[data-testid="User-Name"] time')
-        .forEach((e) => (e.textContent = "2 min"));
-      doc
-        .querySelectorAll("article p")
-        .forEach(
-          (e, i) =>
-            (e.textContent = i === 2 ? fixture.reading : fixture.sample),
-        );
+      await new Promise((r) => setTimeout(r, 150));
+      const target = doc.querySelector('[data-testid="tweetText"]');
+      target.dispatchEvent(
+        new frame.contentWindow.MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 480,
+          clientY: 72,
+        }),
+      );
+      await wait(
+        () =>
+          allRoots().some(
+            (r) =>
+              r.querySelector('[data-kxc-qp-poll="true"]') &&
+              r.querySelector('[data-kxc-qp-community-note="true"]'),
+          ),
+        "qp popover",
+      );
+      const contentShadow = doc.querySelector("#content-root")?.shadowRoot;
+      const backdrop = contentShadow?.querySelector(".kxc-qp-backdrop");
+      if (backdrop) {
+        backdrop.style.backdropFilter = "none";
+        backdrop.style.webkitBackdropFilter = "none";
+        backdrop.style.background = "rgba(15, 23, 20, 0.20)";
+      }
+      const qpWin = contentShadow?.querySelector(".kxc-quick-peek-window");
+      if (qpWin) {
+        qpWin.style.height = "558px";
+        qpWin.style.maxHeight = "558px";
+      }
+    }
+
+    if (spec.mode === "xray") {
+      await wait(
+        () =>
+          allRoots().some((r) =>
+            r.querySelector('[data-kxc-telemetry-strip="true"]'),
+          ),
+        "xray strip",
+      );
+      const stripHost = allRoots().find((r) =>
+        r.querySelector('[data-kxc-telemetry-strip="true"]'),
+      );
+      stripHost.querySelector('[data-kxc-telemetry-strip="true"]').click();
+      await wait(
+        () => allRoots().some((r) => r.querySelector(".kxc-post-xray-popover")),
+        "xray popover",
+      );
+      const gridRoot = doc.body.firstElementChild;
+      if (gridRoot) {
+        gridRoot.style.margin = "0 0 0 44px";
+      }
+      const contentShadow = doc.querySelector("#content-root")?.shadowRoot;
+      const pop = contentShadow?.querySelector(".kxc-post-xray-popover");
+      if (pop) {
+        pop.style.left = "964px";
+        pop.style.top = "16px";
+        pop.style.width = "420px";
+        pop.style.maxHeight = "564px";
+      }
+    }
+
+    if (spec.mode === "radar") {
+      await wait(
+        () => doc.querySelector('[data-kxc-export-digest="copy"]'),
+        "radar export buttons",
+      );
+      frame.contentWindow.scrollTo(0, 128);
+      await new Promise((r) => frame.contentWindow.requestAnimationFrame(r));
+    }
+
+    if (spec.mode === "spam") {
+      await wait(
+        () => allRoots().some((r) => r.querySelector(".collapse-bar")),
+        "collapse bar",
+      );
       allRoots()
         .find((r) => r.querySelector(".collapse-trigger"))
         ?.querySelector(".collapse-trigger")
         .click();
-      await wait(() =>
-        allRoots().some((r) => r.querySelector('[data-expanded="true"]')),
+      await wait(
+        () => allRoots().some((r) => r.querySelector('[data-expanded="true"]')),
+        "expanded collapse bar",
       );
     }
+
     await doc.fonts.ready;
     await document.fonts.ready;
-    if (shot === 2 || shot === 5) {
-      frame.contentWindow.scrollTo(0, shot === 2 ? 180 : 140);
-      await new Promise((r) => frame.contentWindow.requestAnimationFrame(r));
+    await new Promise((r) => setTimeout(r, 120));
+    if (document.querySelector("h1").scrollHeight > 98) {
+      document.querySelector("h1").style.fontSize = "40px";
     }
-    if (document.querySelector("h1").scrollHeight > 110)
-      document.querySelector("h1").style.fontSize = "43px";
     window.assetReady = true;
   </script>
 </html>
