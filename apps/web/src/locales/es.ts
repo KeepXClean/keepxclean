@@ -16,7 +16,7 @@ export const es: TranslationDictionary = {
     faq: 'Preguntas',
     privacy: 'Privacidad',
     github: 'GitHub',
-    downloadCta: 'Obtener v0.9.0',
+    downloadCta: 'Obtener v0.9.1',
     addToChrome: 'Añadir a Chrome',
     cwsBadge: 'En revisión en Chrome Web Store',
     cwsReviewBadge: 'En revisión en Chrome Web Store',
@@ -32,8 +32,8 @@ export const es: TranslationDictionary = {
     headlineHighlight: 'tu timeline y respuestas de X',
     subheadline:
       'Cabina local-first sobre GraphQL de X en < 1ms: Quick Peek con clic derecho y vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar local 48h, radar de suplantadores dHash y cuaderno privado — sin permisos nuevos.',
-    ctaDownload: 'Descargar versión (v0.9.0)',
-    ctaPrimary: 'Descargar versión (v0.9.0)',
+    ctaDownload: 'Descargar versión (v0.9.1)',
+    ctaPrimary: 'Descargar versión (v0.9.1)',
     ctaStore: 'Añadir a Chrome',
     ctaSecondary: 'Ver código en GitHub',
     ctaGitHub: 'Ver código en GitHub',
@@ -83,7 +83,7 @@ export const es: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        '¡KeepXClean v0.9.0 ya está aquí! Quick Peek con clic derecho + vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar 48h, radar dHash de suplantadores y filtrado local <1ms con solo 2 permisos.',
+        '¡KeepXClean v0.9.1 ya está aquí! Quick Peek con clic derecho + vídeo flotante Split-Theatre a 0ms, Post X-Ray y radar 48h, radar dHash de suplantadores y filtrado local <1ms con solo 2 permisos.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -432,10 +432,10 @@ export const es: TranslationDictionary = {
     sectionDesc:
       'Descargar archivo ZIP · Descomprimir · Activar modo de desarrollador y cargar carpeta.',
     copyTooltip: 'Copiar chrome://extensions',
-    readyStatus: 'KeepXClean v0.9.0 · Listo para limpiar',
+    readyStatus: 'KeepXClean v0.9.1 · Listo para limpiar',
     step1Title: 'Paso 1: Descarga el archivo (.zip)',
     step1Desc:
-      'Descarga la última versión de keepxclean (v0.9.0) desde GitHub Releases y descomprímela en una carpeta.',
+      'Descarga la última versión de keepxclean (v0.9.1) desde GitHub Releases y descomprímela en una carpeta.',
     step1Action: 'Descargar archivo ZIP',
     step2Title: 'Paso 2: Activa el modo de desarrollador',
     step2Desc:
@@ -504,7 +504,7 @@ export const es: TranslationDictionary = {
     install: 'Guía de instalación',
     faq: 'Preguntas frecuentes',
     githubRepo: 'Repositorio en GitHub',
-    releaseZip: 'Versión v0.9.0 (.zip)',
+    releaseZip: 'Versión v0.9.1 (.zip)',
     statsApi: 'API de estadísticas comunitarias',
     issues: 'Notificar problemas',
     privacyPolicy: 'Política de privacidad (Bilingüe)',

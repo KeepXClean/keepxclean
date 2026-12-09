@@ -194,6 +194,7 @@ export function applyConfigCommand(
         'exemptFollowers',
         'profileSceneBadgeOnly',
         'showInlineXRayPills',
+        'showSidebarNavEntry',
         'syncNativeXBlock',
         'nativeXSyncMode',
         'enableCrowdReport',
@@ -216,6 +217,12 @@ export function applyConfigCommand(
           delete next.cloudKeywordExcludeWords;
         } else if (k === 'accountNotes' && v === undefined) {
           delete next.accountNotes;
+        } else if (k === 'showSidebarNavEntry') {
+          if (v === false) next.showSidebarNavEntry = false;
+          else if (v === true) delete next.showSidebarNavEntry;
+          else if (v !== undefined) {
+            (next as unknown as Record<string, unknown>)[k] = v;
+          }
         } else if (v !== undefined) {
           (next as unknown as Record<string, unknown>)[k] = v;
         }
@@ -344,6 +351,7 @@ export function applyConfigCommand(
       next.exemptFollowers = defaults.exemptFollowers;
       next.profileSceneBadgeOnly = defaults.profileSceneBadgeOnly;
       next.showInlineXRayPills = defaults.showInlineXRayPills;
+      delete next.showSidebarNavEntry;
       next.sceneModes = structuredClone(defaults.sceneModes);
       next.rules.keywords.enabled = defaults.rules.keywords.enabled;
       next.rules.languageFilter = structuredClone(

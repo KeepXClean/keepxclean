@@ -4,6 +4,14 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-09
+
+### Fixed
+- **Prevent X Left Sidebar 1px Overflow Scrollbar (`@keepxclean/extension`, [#2](https://github.com/KeepXClean/keepxclean/issues/2) — thanks `@xiaowenxi`)**: Added automatic overflow protection (`findNavScrollContainer`, `estimateNavScrollFreeSpace`, `syncNavOverflow`) in `DomController` for `<kxc-inline data-kxc-kind="nav">` so that whenever inserting the KeepXClean sidebar shortcut would make X's left navigation scroll container overflow (`scrollHeight > clientHeight`, even by `1px`), the entry automatically hides without triggering a scrollbar or redundant resize reflows, and smoothly restores once vertical room opens up (e.g. taller viewport, zoom change, or enabling `uiClean.hideLeftNavBloat`). Also synced native X navigation item vertical/horizontal padding (`--kxc-nav-pad-top`, `--kxc-nav-pad-bottom`, `--kxc-nav-pad-x`) for tighter compact viewports.
+
+### Added
+- **Optional Left Sidebar Shortcut Toggle (`config.showSidebarNavEntry`, `@keepxclean/shared` & `@keepxclean/extension`, 10 locales)**: Added a **"Show settings shortcut in X left sidebar"** preference toggle under Preferences (default ON with automatic overflow protection) allowing users to completely unmount the X left-rail shortcut while continuing to access KeepXClean via the browser extension popup and full settings page; preserves 100% backward-compatible `chrome.storage.sync` SHA-256 hashes (omitted when default ON, synced only when explicitly disabled) and zero new extension permissions.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

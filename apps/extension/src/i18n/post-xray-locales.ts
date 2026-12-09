@@ -101,6 +101,8 @@ export interface PostXRayUiMessages {
   exportDigestDownloadBtn: string;
   exportDigestCopiedToast: (count: number) => string;
   exportDigestDownloadedToast: (count: number) => string;
+  showSidebarNavTitle: string;
+  showSidebarNavDesc: string;
 }
 
 export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
@@ -215,6 +217,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: 'Download .md',
       exportDigestCopiedToast: (n) => `Copied Markdown digest (${n} posts)`,
       exportDigestDownloadedToast: (n) => `Downloaded Markdown digest (${n} posts)`,
+      showSidebarNavTitle: 'Show settings shortcut in X left sidebar',
+      showSidebarNavDesc:
+        'Adds a KeepXClean entry below More in the X navigation rail and auto-hides it whenever height is tight so no scrollbar appears. You can always open settings from the extension popup.',
     },
     'zh-CN': {
       popoverTitle: '推文 X-Ray 透视诊断',
@@ -323,6 +328,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: '下载 .md',
       exportDigestCopiedToast: (n) => `已复制高信号 Markdown 日报（${n} 条）`,
       exportDigestDownloadedToast: (n) => `已下载高信号 Markdown 日报（${n} 条）`,
+      showSidebarNavTitle: '在 X 左侧导航栏显示净空设置入口',
+      showSidebarNavDesc:
+        '在 X 左侧栏「更多」下方显示快捷入口，并在高度不足时自动收起以避免出现滚动条；关闭后仍可通过扩展弹窗与完整设置页进入',
     },
     'zh-TW': {
       popoverTitle: '推文 X-Ray 透視診斷',
@@ -428,6 +436,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: '下載 .md',
       exportDigestCopiedToast: (n) => `已複製高訊號 Markdown 日報（${n} 則）`,
       exportDigestDownloadedToast: (n) => `已下載高訊號 Markdown 日報（${n} 則）`,
+      showSidebarNavTitle: '在 X 左側導覽列顯示淨空設定入口',
+      showSidebarNavDesc:
+        '在 X 左側欄「更多」下方顯示快捷入口，並在高度不足時自動收起以避免出現捲軸；關閉後仍可從擴充功能彈窗與完整設定頁進入',
     },
     ja: {
       popoverTitle: 'ポスト X-Ray 診断',
@@ -534,6 +545,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: '.md 保存',
       exportDigestCopiedToast: (n) => `Markdown ダイジェストをコピー（${n}件）`,
       exportDigestDownloadedToast: (n) => `Markdown ダイジェストを保存（${n}件）`,
+      showSidebarNavTitle: 'X の左ナビに設定ショートカットを表示',
+      showSidebarNavDesc:
+        '左メニューの「もっと見る」の下に設定入口を表示します。高さが不足する場合はスクロールバーが出ないよう自動で折りたたまれます（拡張ポップアップからも開けます）',
     },
     ko: {
       popoverTitle: '게시물 X-Ray 진단',
@@ -639,6 +653,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: '.md 저장',
       exportDigestCopiedToast: (n) => `Markdown 요약 복사 완료 (${n}건)`,
       exportDigestDownloadedToast: (n) => `Markdown 요약 다운로드 완료 (${n}건)`,
+      showSidebarNavTitle: 'X 왼쪽 메뉴에 설정 바로가기 표시',
+      showSidebarNavDesc:
+        '왼쪽 내비게이션의 더보기 아래에 설정 버튼을 표시하며, 화면 높이가 부족하면 스크롤바가 생기지 않도록 자동으로 숨깁니다. 꺼도 확장 팝업에서 언제든 열 수 있습니다.',
     },
     es: {
       popoverTitle: 'Diagnóstico X-Ray del post',
@@ -745,6 +762,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: 'Descargar .md',
       exportDigestCopiedToast: (n) => `Resumen Markdown copiado (${n} posts)`,
       exportDigestDownloadedToast: (n) => `Resumen Markdown descargado (${n} posts)`,
+      showSidebarNavTitle: 'Mostrar acceso a ajustes en la barra izquierda de X',
+      showSidebarNavDesc:
+        'Muestra un acceso directo bajo Más en la barra lateral de X y lo oculta automáticamente si falta altura para evitar barras de desplazamiento. Siempre puedes abrir ajustes desde el popup de la extensión.',
     },
     pt: {
       popoverTitle: 'Diagnóstico X-Ray do post',
@@ -851,6 +871,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: 'Baixar .md',
       exportDigestCopiedToast: (n) => `Resumo Markdown copiado (${n} posts)`,
       exportDigestDownloadedToast: (n) => `Resumo Markdown baixado (${n} posts)`,
+      showSidebarNavTitle: 'Mostrar atalho de ajustes na barra esquerda do X',
+      showSidebarNavDesc:
+        'Exibe um atalho abaixo de Mais na navegação do X e o oculta automaticamente quando a altura for insuficiente para evitar barra de rolagem. Você sempre pode abrir pelo popup da extensão.',
     },
     fr: {
       popoverTitle: 'Diagnostic X-Ray du post',
@@ -957,6 +980,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: 'Télécharger .md',
       exportDigestCopiedToast: (n) => `Synthèse Markdown copiée (${n} posts)`,
       exportDigestDownloadedToast: (n) => `Synthèse Markdown téléchargée (${n} posts)`,
+      showSidebarNavTitle: 'Afficher le raccourci dans le menu gauche de X',
+      showSidebarNavDesc:
+        'Ajoute un bouton sous Plus dans la barre latérale de X et le masque automatiquement si la hauteur manque pour éviter une barre de défilement. Toujours accessible depuis le popup.',
     },
     de: {
       popoverTitle: 'Post-X-Ray-Diagnose',
@@ -1063,6 +1089,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: '.md laden',
       exportDigestCopiedToast: (n) => `Markdown-Digest kopiert (${n} Posts)`,
       exportDigestDownloadedToast: (n) => `Markdown-Digest geladen (${n} Posts)`,
+      showSidebarNavTitle: 'Einstellungs-Link in der linken X-Leiste zeigen',
+      showSidebarNavDesc:
+        'Zeigt einen Schnellzugriff unter Mehr in der X-Seitenleiste und blendet ihn bei geringer Höhe automatisch aus, um Scrollbalken zu vermeiden. Einstellungen bleiben immer über das Popup erreichbar.',
     },
     ru: {
       popoverTitle: 'X-Ray диагностика поста',
@@ -1169,6 +1198,9 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       exportDigestDownloadBtn: 'Скачать .md',
       exportDigestCopiedToast: (n) => `Markdown-дайджест скопирован (${n} постов)`,
       exportDigestDownloadedToast: (n) => `Markdown-дайджест скачан (${n} постов)`,
+      showSidebarNavTitle: 'Показывать кнопку настроек в левом меню X',
+      showSidebarNavDesc:
+        'Добавляет кнопку под «Ещё» в левой панели X и автоматически скрывает её при нехватке высоты, чтобы не появлялась полоса прокрутки. Настройки всегда доступны через всплывающее окно расширения.',
     },
   };
 

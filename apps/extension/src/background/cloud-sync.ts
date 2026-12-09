@@ -280,6 +280,8 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       delete candidate.presetVersion;
     } else if (key === 'quickPeek') {
       candidate.quickPeek = createDefaultQuickPeekConfig();
+    } else if (key === 'showSidebarNavEntry') {
+      delete candidate.showSidebarNavEntry;
     }
   }
   const validated = validateConfig(candidate);
@@ -302,6 +304,11 @@ export function applySyncedPayloadToLocal(
   candidate.exemptFollowers = validatedRemote.exemptFollowers;
   candidate.profileSceneBadgeOnly = validatedRemote.profileSceneBadgeOnly;
   candidate.showInlineXRayPills = validatedRemote.showInlineXRayPills ?? true;
+  if (validatedRemote.showSidebarNavEntry === false) {
+    candidate.showSidebarNavEntry = false;
+  } else {
+    delete candidate.showSidebarNavEntry;
+  }
   candidate.postXRay = structuredClone(
     validatedRemote.postXRay ?? createDefaultPostXRayConfig()
   );

@@ -7,12 +7,18 @@ import {
   createDefaultUICleanConfig,
   CURRENT_PRESET_VERSION,
   evaluateTweetXRay,
+  RULE_PACK_FORMAT,
   STORAGE_KEYS,
+  validateRulePack,
   type ExtractedAuthor,
   type ExtractedTweet,
   type TopSignalEntry,
 } from '@keepxclean/shared';
 import { applyConfigCommand } from '../src/background/config';
+import {
+  applySyncedPayloadToLocal,
+  validateSyncedPayload,
+} from '../src/background/cloud-sync';
 import {
   enqueue,
   initializeStorage,
@@ -34,10 +40,12 @@ import { HistoryPage } from '../src/features/history/HistoryPage';
 import { PreferencesPage } from '../src/features/preferences/PreferencesPage';
 import { RulesPage } from '../src/features/rules/RulesPage';
 import { setActiveLocaleSetting } from '../src/i18n/core';
+import { POST_XRAY_UI_LOCALES } from '../src/i18n/post-xray-locales';
 import {
   defaultCloudSyncMeta,
   defaultParseHealth,
   defaultStats,
+  digest,
   errorText,
   UI_KEYS,
   type Command,
@@ -654,5 +662,101 @@ describe('KeepXClean v0.9.0 Extension Quick Peek 2.5, Post X-Ray, UIClean & Sync
     fy.setAttribute('aria-selected', 'true');
     ctrl.scan();
     expect(flClicks).toBe(0);
+  });
+
+  it('persists, syncs, resets, and renders the showSidebarNavEntry preference across all 10 locales without breaking default sync hashes', async () => {
+    for (const [locale, msgs] of Object.entries(POST_XRAY_UI_LOCALES)) {
+      expect(msgs.showSidebarNavTitle.trim().length, locale).toBeGreaterThan(0);
+      expect(msgs.showSidebarNavDesc.trim().length, locale).toBeGreaterThan(0);
+    }
+
+    const def = createDefaultConfig('standard');
+    expect(def.showSidebarNavEntry).toBeUndefined();
+
+    // Default config omits showSidebarNavEntry in synced payload for zero-conflict hash compatibility
+    const defaultPayload = extractSyncedPayload(def);
+    expect('showSidebarNavEntry' in defaultPayload).toBe(false);
+
+    // Disabling serializes explicit false and survives validation + sync round-trip
+    const patchedOff = validateConfig(
+      applyConfigCommand(def, {
+        type: 'config.patch',
+        patch: { showSidebarNavEntry: false },
+      })
+    );
+    expect(patchedOff.showSidebarNavEntry).toBe(false);
+    const offPayload = validateSyncedPayload(extractSyncedPayload(patchedOff));
+    expect(offPayload.showSidebarNavEntry).toBe(false);
+
+    const appliedOff = applySyncedPayloadToLocal(def, offPayload);
+    expect(appliedOff.showSidebarNavEntry).toBe(false);
+
+    // Re-enabling normalizes back to omitted default (same sync hash as default)
+    const patchedOn = validateConfig(
+      applyConfigCommand(patchedOff, {
+        type: 'config.patch',
+        patch: { showSidebarNavEntry: true },
+      })
+    );
+    expect(patchedOn.showSidebarNavEntry).toBeUndefined();
+    expect(await sha256Hex(canonicalJson(extractSyncedPayload(patchedOn)))).toBe(
+      await sha256Hex(canonicalJson(defaultPayload))
+    );
+
+    const appliedOn = applySyncedPayloadToLocal(
+      patchedOff,
+      validateSyncedPayload(defaultPayload)
+    );
+    expect(appliedOn.showSidebarNavEntry).toBeUndefined();
+
+    // config.reset restores showSidebarNavEntry back to default (omitted / enabled)
+    const resetCfg = validateConfig(
+      applyConfigCommand(patchedOff, {
+        type: 'config.reset',
+        expected: digest(patchedOff),
+      })
+    );
+    expect(resetCfg.showSidebarNavEntry).toBeUndefined();
+
+    // Invalid non-boolean values and rule pack injection are rejected
+    expect(() =>
+      validateConfig({
+        ...structuredClone(def),
+        showSidebarNavEntry: 'no',
+      })
+    ).toThrow();
+    expect(() =>
+      validateRulePack({
+        format: RULE_PACK_FORMAT,
+        id: 'test-pack',
+        name: 'Test Pack',
+        description: 'Test',
+        version: '1.0.0',
+        keywords: [],
+        showSidebarNavEntry: false,
+      })
+    ).toThrow();
+
+    // UI PreferencesPage switch toggles showSidebarNavEntry cleanly
+    await setupEnv(def);
+    await reload();
+    const mounted = await renderMounted(<PreferencesPage />);
+    await flushUi();
+    const label = POST_XRAY_UI_LOCALES.en.showSidebarNavTitle;
+    const toggle = mounted.container.querySelector<HTMLButtonElement>(
+      `button[role="switch"][aria-label="${label}"]`
+    );
+    expect(toggle).toBeTruthy();
+    expect(toggle!.getAttribute('aria-checked')).toBe('true');
+
+    await clickEl(toggle);
+    await flushUi();
+    expect((await readConfig()).showSidebarNavEntry).toBe(false);
+    expect(toggle!.getAttribute('aria-checked')).toBe('false');
+
+    await clickEl(toggle);
+    await flushUi();
+    expect((await readConfig()).showSidebarNavEntry).toBeUndefined();
+    expect(toggle!.getAttribute('aria-checked')).toBe('true');
   });
 });

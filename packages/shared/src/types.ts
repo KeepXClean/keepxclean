@@ -714,6 +714,7 @@ export interface FilterConfig {
   exemptFollowers: boolean;
   profileSceneBadgeOnly: boolean;
   showInlineXRayPills?: boolean;
+  showSidebarNavEntry?: boolean;
   postXRay?: PostXRayConfig;
   uiClean?: UICleanConfig;
   quickPeek?: QuickPeekConfig;

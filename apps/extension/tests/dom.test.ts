@@ -3400,3 +3400,320 @@ describe('content lifecycle', () => {
     }
   });
 });
+
+describe('sidebar nav entry overflow guard & preference toggle', () => {
+  const activeNavControllers: DomController[] = [];
+
+  afterEach(() => {
+    while (activeNavControllers.length > 0) {
+      activeNavControllers.pop()!.dispose();
+    }
+    document.documentElement.removeAttribute('data-kxc-hide-left-nav-bloat');
+  });
+
+  function setupSidebarDom(opts: {
+    clientHeight: number;
+    topNativeHeight: number;
+    bottomHeight: number;
+    navEntryHeight: number;
+    bloatSavings?: number;
+    pillPadding?: string;
+    nestedPillWrapper?: boolean;
+    flexGrowTop?: boolean;
+  }) {
+    let clientHeight = opts.clientHeight;
+    let topNativeHeight = opts.topNativeHeight;
+    const bottomHeight = opts.bottomHeight;
+    const navEntryHeight = opts.navEntryHeight;
+    const bloatSavings = opts.bloatSavings ?? 100;
+    const pillMarkup = (label: string) => {
+      const inner = `<div style="padding: ${opts.pillPadding ?? '12px'}; display: flex;"><svg width="26" height="26"></svg><span>${label}</span></div>`;
+      return opts.nestedPillWrapper
+        ? `<div style="padding: 0;">${inner}</div>`
+        : inner;
+    };
+
+    document.body.innerHTML = `
+      <header role="banner">
+        <div id="kxc-nav-scroll" style="overflow-y: auto; height: ${clientHeight}px; display: flex; flex-direction: column; justify-content: space-between;">
+          <div id="kxc-nav-top"${opts.flexGrowTop ? ' style="flex-grow: 1;"' : ''}>
+            <nav role="navigation">
+              <a href="/home">${pillMarkup('Home')}</a>
+              <a href="/i/grok">${pillMarkup('Grok')}</a>
+              <button data-testid="AppTabBar_More_Menu">More</button>
+            </nav>
+            <div id="kxc-post-btn"><button>Post</button></div>
+          </div>
+          <div id="kxc-nav-bottom">
+            <button data-testid="SideNav_AccountSwitcher_Button">Account</button>
+          </div>
+        </div>
+      </header>
+    `;
+
+    const scrollEl = document.getElementById('kxc-nav-scroll')!;
+    const topEl = document.getElementById('kxc-nav-top')!;
+    const navEl = topEl.querySelector<HTMLElement>('nav[role="navigation"]')!;
+    const postEl = document.getElementById('kxc-post-btn')!;
+    const bottomEl = document.getElementById('kxc-nav-bottom')!;
+
+    const effectiveTopHeight = () => {
+      const bloatHidden =
+        document.documentElement.dataset.kxcHideLeftNavBloat === 'true';
+      const navHost = document.querySelector<HTMLElement>(
+        'kxc-inline[data-kxc-kind="nav"]'
+      );
+      const navVisible = Boolean(
+        navHost && navHost.style.display !== 'none' && !navHost.hidden
+      );
+      return (
+        topNativeHeight -
+        (bloatHidden ? bloatSavings : 0) +
+        (navVisible ? navEntryHeight : 0)
+      );
+    };
+
+    const makeRect = (height: number, top = 0): DOMRect =>
+      ({
+        height,
+        width: 240,
+        top,
+        left: 0,
+        right: 240,
+        bottom: top + height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    Object.defineProperty(scrollEl, 'clientHeight', {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    Object.defineProperty(scrollEl, 'scrollHeight', {
+      configurable: true,
+      get: () =>
+        Math.max(clientHeight, Math.ceil(effectiveTopHeight() + bottomHeight)),
+    });
+
+    topEl.getBoundingClientRect = () =>
+      makeRect(
+        opts.flexGrowTop
+          ? Math.max(effectiveTopHeight(), clientHeight - bottomHeight)
+          : effectiveTopHeight()
+      );
+    navEl.getBoundingClientRect = () =>
+      makeRect(Math.max(0, effectiveTopHeight() - 52));
+    postEl.getBoundingClientRect = () => makeRect(52);
+    bottomEl.getBoundingClientRect = () =>
+      makeRect(
+        bottomHeight,
+        Math.max(effectiveTopHeight(), clientHeight - bottomHeight)
+      );
+
+    const attachHostHeight = () => {
+      const navHost = document.querySelector<HTMLElement>(
+        'kxc-inline[data-kxc-kind="nav"]'
+      );
+      if (navHost) {
+        navHost.getBoundingClientRect = () => {
+          const visible = navHost.style.display !== 'none' && !navHost.hidden;
+          return makeRect(visible ? navEntryHeight : 0);
+        };
+      }
+      return navHost;
+    };
+
+    return {
+      scrollEl,
+      attachHostHeight,
+      setClientHeight: (next: number) => {
+        clientHeight = next;
+        scrollEl.style.height = `${next}px`;
+      },
+      setTopNativeHeight: (next: number) => {
+        topNativeHeight = next;
+      },
+    };
+  }
+
+  it('auto-hides sidebar nav entry when it would cause 1px overflow and restores when space opens up', () => {
+    // Reproduces Issue #2: clientHeight = 763px, native height = 713.5px (649.5 + 64),
+    // adding 50.25px nav entry makes total 763.75 -> ceil 764px (1px overflow scrollbar).
+    const env = setupSidebarDom({
+      clientHeight: 763,
+      topNativeHeight: 649.5,
+      bottomHeight: 64,
+      navEntryHeight: 50.25,
+      bloatSavings: 100,
+    });
+    const controller = new DomController('');
+    activeNavControllers.push(controller);
+    const config = createDefaultConfig();
+    controller.update(config, createDefaultCrowdSnapshot());
+    controller.start();
+
+    const host = env.attachHostHeight();
+    expect(host).toBeTruthy();
+    controller.scan();
+
+    // Must not introduce overflow scrollbar when native nav just fits
+    expect(host!.style.display).toBe('none');
+    expect(host!.dataset.kxcNavOverflowHidden).toBe('true');
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+
+    // Repeated scans/resizes at the same tight height remain stable without overflow
+    controller.scan();
+    window.dispatchEvent(new Event('resize'));
+    expect(host!.style.display).toBe('none');
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+
+    // Expanding window height restores the sidebar shortcut cleanly
+    env.setClientHeight(820);
+    window.dispatchEvent(new Event('resize'));
+    expect(host!.style.display).toBe('block');
+    expect(host!.dataset.kxcNavOverflowHidden).toBeUndefined();
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+
+    // Shrinking back to 763px hides it again
+    env.setClientHeight(763);
+    window.dispatchEvent(new Event('resize'));
+    expect(host!.style.display).toBe('none');
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+
+    // Enabling hideLeftNavBloat frees 100px -> entry automatically comes back at 763px
+    const withCleanNav = structuredClone(config);
+    withCleanNav.uiClean = {
+      ...withCleanNav.uiClean!,
+      hideLeftNavBloat: true,
+    };
+    controller.update(withCleanNav, createDefaultCrowdSnapshot());
+    expect(host!.style.display).toBe('block');
+    expect(host!.dataset.kxcNavOverflowHidden).toBeUndefined();
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+  });
+
+  it('skips redundant DOM display probes while resizing within clearly insufficient height and restores in flex-grow layouts', () => {
+    const env = setupSidebarDom({
+      clientHeight: 720,
+      topNativeHeight: 649.5,
+      bottomHeight: 64,
+      navEntryHeight: 50.25,
+      flexGrowTop: true,
+    });
+    const controller = new DomController('');
+    activeNavControllers.push(controller);
+    controller.update(createDefaultConfig(), createDefaultCrowdSnapshot());
+    controller.start();
+
+    const host = env.attachHostHeight()!;
+    controller.scan();
+    expect(host.style.display).toBe('none');
+
+    // Track display flips while resizing from 720 -> 740 (freeSpace 6.5 -> 26.5, still far below 52.25)
+    let blockAssignments = 0;
+    const styleProto = Object.getPrototypeOf(host.style);
+    const displayDesc = Object.getOwnPropertyDescriptor(styleProto, 'display')!;
+    Object.defineProperty(host.style, 'display', {
+      configurable: true,
+      get() {
+        return displayDesc.get!.call(this);
+      },
+      set(val: string) {
+        if (val === 'block') blockAssignments += 1;
+        displayDesc.set!.call(this, val);
+      },
+    });
+
+    for (const h of [725, 730, 735, 740]) {
+      env.setClientHeight(h);
+      window.dispatchEvent(new Event('resize'));
+      expect(host.style.display).toBe('none');
+    }
+    expect(blockAssignments).toBe(0);
+
+    // Expanding into sufficient room in a flex-grow: 1 container still restores cleanly
+    env.setClientHeight(820);
+    window.dispatchEvent(new Event('resize'));
+    expect(blockAssignments).toBe(1);
+    expect(host.style.display).toBe('block');
+    expect(env.scrollEl.scrollHeight).toBeLessThanOrEqual(
+      env.scrollEl.clientHeight
+    );
+  });
+
+  it('syncs compact native nav padding onto CSS variables even with nested wrapper elements', () => {
+    const env = setupSidebarDom({
+      clientHeight: 900,
+      topNativeHeight: 600,
+      bottomHeight: 64,
+      navEntryHeight: 42,
+      pillPadding: '8px 10px',
+      nestedPillWrapper: true,
+    });
+    const controller = new DomController('');
+    activeNavControllers.push(controller);
+    controller.update(createDefaultConfig(), createDefaultCrowdSnapshot());
+    controller.start();
+    const host = env.attachHostHeight();
+    expect(host).toBeTruthy();
+    const navContainer = host!.shadowRoot!.querySelector<HTMLElement>(
+      '.kxc-nav-root'
+    )!;
+    expect(navContainer.style.getPropertyValue('--kxc-nav-pad-top')).toBe('8px');
+    expect(navContainer.style.getPropertyValue('--kxc-nav-pad-bottom')).toBe(
+      '8px'
+    );
+    expect(navContainer.style.getPropertyValue('--kxc-nav-pad-x')).toBe('10px');
+  });
+
+  it('unmounts sidebar nav entry when showSidebarNavEntry is disabled and remounts when re-enabled', () => {
+    setupSidebarDom({
+      clientHeight: 900,
+      topNativeHeight: 600,
+      bottomHeight: 64,
+      navEntryHeight: 50.25,
+    });
+    const controller = new DomController('');
+    activeNavControllers.push(controller);
+    const cfg = createDefaultConfig();
+    controller.update(cfg, createDefaultCrowdSnapshot());
+    controller.start();
+
+    expect(
+      document.querySelector('kxc-inline[data-kxc-kind="nav"]')
+    ).not.toBeNull();
+    expect(
+      controller.getSnapshot().filter((item) => item.kind === 'nav')
+    ).toHaveLength(1);
+
+    // Turn off the sidebar shortcut explicitly
+    const disabledCfg = { ...structuredClone(cfg), showSidebarNavEntry: false };
+    controller.update(disabledCfg, createDefaultCrowdSnapshot());
+    expect(document.querySelector('kxc-inline[data-kxc-kind="nav"]')).toBeNull();
+    expect(
+      controller.getSnapshot().filter((item) => item.kind === 'nav')
+    ).toHaveLength(0);
+
+    // Re-enable it
+    const reEnabledCfg = structuredClone(cfg);
+    delete reEnabledCfg.showSidebarNavEntry;
+    controller.update(reEnabledCfg, createDefaultCrowdSnapshot());
+    expect(
+      document.querySelector('kxc-inline[data-kxc-kind="nav"]')
+    ).not.toBeNull();
+    expect(
+      controller.getSnapshot().filter((item) => item.kind === 'nav')
+    ).toHaveLength(1);
+  });
+});

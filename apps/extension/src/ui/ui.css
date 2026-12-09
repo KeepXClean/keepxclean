@@ -1561,7 +1561,8 @@
   border: 0;
   background: transparent;
   margin: 0;
-  padding: 12px;
+  padding: var(--kxc-nav-pad-top, 12px) var(--kxc-nav-pad-x, 12px)
+    var(--kxc-nav-pad-bottom, 12px);
   font-family: var(--kxc-nav-font-family, var(--font));
   font-size: var(--kxc-nav-font-size, 20px);
   font-weight: var(--kxc-nav-font-weight, 400);

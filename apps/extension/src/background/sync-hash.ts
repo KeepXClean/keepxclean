@@ -24,6 +24,7 @@ export const SYNCED_CONFIG_KEYS: readonly (keyof SyncedConfigFields)[] = [
   'exemptFollowers',
   'profileSceneBadgeOnly',
   'showInlineXRayPills',
+  'showSidebarNavEntry',
   'postXRay',
   'uiClean',
   'quickPeek',
@@ -555,6 +556,9 @@ export function extractSyncedPayload(
     exemptFollowers: config.exemptFollowers ?? true,
     profileSceneBadgeOnly: config.profileSceneBadgeOnly,
     showInlineXRayPills: config.showInlineXRayPills ?? true,
+    ...(config.showSidebarNavEntry === false
+      ? { showSidebarNavEntry: false }
+      : {}),
     postXRay: structuredClone(
       config.postXRay ?? createDefaultPostXRayConfig()
     ),

@@ -16,7 +16,7 @@ export const ja: TranslationDictionary = {
     faq: 'よくある質問',
     privacy: 'プライバシーポリシー',
     github: 'GitHub ソース',
-    downloadCta: 'v0.9.0 を入手',
+    downloadCta: 'v0.9.1 を入手',
     addToChrome: 'Chrome に追加',
     cwsBadge: 'Chrome Web Store 審査中',
     cwsReviewBadge: 'Chrome Web Store 審査中',
@@ -32,8 +32,8 @@ export const ja: TranslationDictionary = {
     headlineHighlight: 'X のタイムラインとリプライ欄を取り戻す',
     subheadline:
       'X の GraphQL レスポンスをブラウザ内で 1ms 未満で処理。右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、アバター dHash なりすまし検知、プライベートメモを追加権限ゼロで搭載。',
-    ctaDownload: 'GitHub リリース版 (v0.9.0) をダウンロード',
-    ctaPrimary: 'GitHub リリース版 (v0.9.0) をダウンロード',
+    ctaDownload: 'GitHub リリース版 (v0.9.1) をダウンロード',
+    ctaPrimary: 'GitHub リリース版 (v0.9.1) をダウンロード',
     ctaStore: 'Chrome に追加',
     ctaSecondary: 'GitHub でソースを見る',
     ctaGitHub: 'GitHub でソースを見る',
@@ -83,7 +83,7 @@ export const ja: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.9.0 リリース！右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、なりすまし検知、1ms 未満のローカル浄化を最小2権限のまま搭載。',
+        'KeepXClean v0.9.1 リリース！右クリック Quick Peek＆0ms 分割シアター動画、投稿 X-Ray ＆ 48h 信号レーダー、なりすまし検知、1ms 未満のローカル浄化を最小2権限のまま搭載。',
       time: '2時間前',
       replies: '142',
       reposts: '389',
@@ -432,10 +432,10 @@ export const ja: TranslationDictionary = {
     sectionDesc:
       'リリース ZIP を入手 · 解凍 · Chrome 拡張機能管理画面でデベロッパーモード有効化。',
     copyTooltip: 'chrome://extensions をコピー',
-    readyStatus: 'KeepXClean v0.9.0 · 準備完了',
+    readyStatus: 'KeepXClean v0.9.1 · 準備完了',
     step1Title: 'ステップ 1: 配布パッケージ (.zip) をダウンロード',
     step1Desc:
-      'GitHub Releases から最新の keepxclean-v0.9.0.zip をダウンロードし、任意のフォルダに解凍します。',
+      'GitHub Releases から最新の keepxclean-v0.9.1.zip をダウンロードし、任意のフォルダに解凍します。',
     step1Action: 'リリース版 ZIP を入手',
     step2Title: 'ステップ 2: デベロッパーモードを有効化',
     step2Desc:
@@ -504,7 +504,7 @@ export const ja: TranslationDictionary = {
     install: 'インストールガイド',
     faq: 'よくある質問',
     githubRepo: 'GitHub リポジトリ',
-    releaseZip: '最新リリース v0.9.0 (.zip)',
+    releaseZip: '最新リリース v0.9.1 (.zip)',
     statsApi: 'コミュニティ統計 API',
     issues: '問題報告・Issue',
     privacyPolicy: 'プライバシーポリシー（日英）',

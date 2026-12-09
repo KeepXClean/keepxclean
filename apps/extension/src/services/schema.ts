@@ -847,6 +847,15 @@ export function validateConfigWithErrors(
     'onboardingDismissed',
   ] as const)
     if (x[key] !== undefined) out[key] = boolWithErrors(x[key], key, e);
+  if (x.showSidebarNavEntry !== undefined) {
+    const showNav = boolWithErrors(
+      x.showSidebarNavEntry,
+      'showSidebarNavEntry',
+      e
+    );
+    if (showNav === false) out.showSidebarNavEntry = false;
+    else delete out.showSidebarNavEntry;
+  }
   if (x.nativeXSyncMode !== undefined) {
     assert(
       typeof x.nativeXSyncMode === 'string' &&

@@ -16,7 +16,7 @@ export const en: TranslationDictionary = {
     faq: 'FAQ',
     privacy: 'Privacy Policy',
     github: 'GitHub',
-    downloadCta: 'Get v0.9.0',
+    downloadCta: 'Get v0.9.1',
     addToChrome: 'Add to Chrome',
     cwsBadge: 'Chrome Web Store Under Review',
     cwsReviewBadge: 'Chrome Web Store Under Review',
@@ -32,8 +32,8 @@ export const en: TranslationDictionary = {
     headlineHighlight: 'Timeline & Replies on X',
     subheadline:
       'Local-first X cockpit running directly on X GraphQL in < 1ms: Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h local Signal Radar, Avatar dHash Impersonation Radar, Private Cyber Notebook, and zero new permissions.',
-    ctaDownload: 'Download Release (v0.9.0)',
-    ctaPrimary: 'Download Release (v0.9.0)',
+    ctaDownload: 'Download Release (v0.9.1)',
+    ctaPrimary: 'Download Release (v0.9.1)',
     ctaStore: 'Add to Chrome',
     ctaSecondary: 'View Source on GitHub',
     ctaGitHub: 'View Source on GitHub',
@@ -83,7 +83,7 @@ export const en: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.9.0 is live! Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h Signal Radar, Avatar dHash Impersonation Radar, and <1ms local filtering — still strictly 2 permissions.',
+        'KeepXClean v0.9.1 is live! Right-Click Quick Peek with 0ms Sticky Split-Theatre video, Post X-Ray & 48h Signal Radar, Avatar dHash Impersonation Radar, and <1ms local filtering — still strictly 2 permissions.',
       time: '2h',
       replies: '142',
       reposts: '389',
@@ -432,10 +432,10 @@ export const en: TranslationDictionary = {
     sectionDesc:
       'Download Release ZIP · Unpack · Load unpacked extension in Chrome Developer Mode.',
     copyTooltip: 'Copy chrome://extensions',
-    readyStatus: 'KeepXClean v0.9.0 · Ready to Clean',
+    readyStatus: 'KeepXClean v0.9.1 · Ready to Clean',
     step1Title: 'Step 1: Download Release (.zip)',
     step1Desc:
-      'Download the latest keepxclean release zip file (v0.9.0) from GitHub Releases and extract it to a local folder.',
+      'Download the latest keepxclean release zip file (v0.9.1) from GitHub Releases and extract it to a local folder.',
     step1Action: 'Download Release ZIP',
     step2Title: 'Step 2: Enable Developer Mode',
     step2Desc:
@@ -504,7 +504,7 @@ export const en: TranslationDictionary = {
     install: 'Install Guide',
     faq: 'FAQ',
     githubRepo: 'GitHub Repository',
-    releaseZip: 'Release v0.9.0 (.zip)',
+    releaseZip: 'Release v0.9.1 (.zip)',
     statsApi: 'Community Stats API',
     issues: 'Issue Tracker',
     privacyPolicy: 'Privacy Policy (Bilingual)',

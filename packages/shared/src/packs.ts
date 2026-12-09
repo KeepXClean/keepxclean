@@ -42,6 +42,7 @@ const FORBIDDEN_PACK_KEYS = new Set([
   'localBlocklistUids',
   'accountNotes',
   'showInlineXRayPills',
+  'showSidebarNavEntry',
   'postXRay',
   'uiClean',
   'quickPeek',

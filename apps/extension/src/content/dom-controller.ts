@@ -794,6 +794,12 @@ export class DomController {
   private nav?: InlineItem;
   private navResize?: ResizeObserver;
   private navAppearanceObserver?: MutationObserver;
+  private navScrollContainer?: HTMLElement;
+  private navObservedScrollChildren = new Set<HTMLElement>();
+  private navOverflowHidden = false;
+  private navLastHeight = 0;
+  private navHiddenSignature = '';
+  private navSyncRaf = 0;
   private themeObserver?: MutationObserver;
   private themeListeners = new Set<() => void>();
   private pageDark = false;
@@ -1512,19 +1518,248 @@ export class DomController {
       };
     }
   }
+  private teardownNav() {
+    this.remove(this.nav);
+    this.nav = undefined;
+    this.navResize?.disconnect();
+    this.navResize = undefined;
+    this.navAppearanceObserver?.disconnect();
+    this.navAppearanceObserver = undefined;
+    this.navScrollContainer = undefined;
+    this.navObservedScrollChildren.clear();
+    this.navOverflowHidden = false;
+    this.navLastHeight = 0;
+    this.navHiddenSignature = '';
+    if (this.navSyncRaf) {
+      cancelAnimationFrame(this.navSyncRaf);
+      this.navSyncRaf = 0;
+    }
+  }
+  private findNavScrollContainer(nav: HTMLElement): HTMLElement | undefined {
+    const header = nav.closest('header');
+    let el = nav.parentElement;
+    let depth = 0;
+    while (
+      el &&
+      el !== document.body &&
+      el !== document.documentElement &&
+      depth < 12
+    ) {
+      const oy = getComputedStyle(el).overflowY || el.style.overflowY;
+      if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+        return el;
+      }
+      if (header && el === header) break;
+      el = el.parentElement;
+      depth += 1;
+    }
+    return undefined;
+  }
+  private getNavOverflowSignature(sc: HTMLElement, nav: HTMLElement): string {
+    const visibleNativeCount = [...nav.children].filter((child) => {
+      if (!(child instanceof HTMLElement) || child.matches('[data-kxc-ui]')) {
+        return false;
+      }
+      if (child.hidden) return false;
+      return getComputedStyle(child).display !== 'none';
+    }).length;
+    const navH = Math.round(nav.getBoundingClientRect().height || nav.offsetHeight);
+    const hideBloat =
+      document.documentElement.dataset.kxcHideLeftNavBloat === 'true' ? 1 : 0;
+    return `${sc.clientHeight}:${sc.scrollHeight}:${navH}:${visibleNativeCount}:${hideBloat}`;
+  }
+  private estimateNavScrollFreeSpace(sc: HTMLElement): number | undefined {
+    const clientH = sc.clientHeight;
+    if (clientH <= 0) return undefined;
+    let container: HTMLElement = sc;
+    let availH = clientH;
+    for (let depth = 0; depth < 4; depth++) {
+      const children = [...container.children].filter((el): el is HTMLElement => {
+        if (!(el instanceof HTMLElement) || el.hidden) return false;
+        return getComputedStyle(el).display !== 'none';
+      });
+      if (children.length === 0) return undefined;
+      const cs = getComputedStyle(container);
+      const padY =
+        (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      if (children.length === 1) {
+        const only = children[0]!;
+        const onlyH = only.getBoundingClientRect().height || only.offsetHeight;
+        if (onlyH === 0) return undefined;
+        const innerAvail = availH - padY;
+        if (
+          onlyH >= innerAvail - 1 &&
+          only.tagName !== 'NAV' &&
+          only.children.length > 0
+        ) {
+          container = only;
+          availH = innerAvail;
+          continue;
+        }
+        const onlyStyle = getComputedStyle(only);
+        const margins =
+          (parseFloat(onlyStyle.marginTop) || 0) +
+          (parseFloat(onlyStyle.marginBottom) || 0);
+        return innerAvail - (onlyH + margins);
+      }
+      const isFlex = cs.display.includes('flex');
+      const rowGap = isFlex
+        ? (parseFloat(cs.rowGap) || 0) * (children.length - 1)
+        : 0;
+      const growChildren = isFlex
+        ? children.filter(
+            (child) => (parseFloat(getComputedStyle(child).flexGrow) || 0) > 0
+          )
+        : [];
+      if (growChildren.length > 1) return undefined;
+      if (growChildren.length === 1) {
+        const growChild = growChildren[0]!;
+        if (growChild.tagName === 'NAV' || growChild.children.length === 0) {
+          return undefined;
+        }
+        let fixedSiblings = 0;
+        let measuredFixed = false;
+        for (const child of children) {
+          if (child === growChild) continue;
+          const h = child.getBoundingClientRect().height || child.offsetHeight;
+          if (h > 0) measuredFixed = true;
+          const childStyle = getComputedStyle(child);
+          const margins =
+            (parseFloat(childStyle.marginTop) || 0) +
+            (parseFloat(childStyle.marginBottom) || 0);
+          fixedSiblings += h + margins;
+        }
+        if (!measuredFixed) return undefined;
+        const growStyle = getComputedStyle(growChild);
+        const growMargins =
+          (parseFloat(growStyle.marginTop) || 0) +
+          (parseFloat(growStyle.marginBottom) || 0);
+        container = growChild;
+        availH = availH - (fixedSiblings + padY + rowGap + growMargins);
+        continue;
+      }
+      let childrenTotal = 0;
+      let measuredAny = false;
+      for (const child of children) {
+        const h = child.getBoundingClientRect().height || child.offsetHeight;
+        if (h > 0) measuredAny = true;
+        const childStyle = getComputedStyle(child);
+        const margins =
+          (parseFloat(childStyle.marginTop) || 0) +
+          (parseFloat(childStyle.marginBottom) || 0);
+        childrenTotal += h + margins;
+      }
+      if (!measuredAny) return undefined;
+      return availH - (childrenTotal + padY + rowGap);
+    }
+    return undefined;
+  }
+  private syncNavScrollObservers(sc: HTMLElement | undefined) {
+    if (!this.navResize) {
+      this.navScrollContainer = sc;
+      return;
+    }
+    if (sc !== this.navScrollContainer) {
+      if (this.navScrollContainer) {
+        this.navResize.unobserve(this.navScrollContainer);
+      }
+      for (const child of this.navObservedScrollChildren) {
+        this.navResize.unobserve(child);
+      }
+      this.navObservedScrollChildren.clear();
+      this.navScrollContainer = sc;
+      if (sc) {
+        this.navResize.observe(sc);
+      }
+    }
+    if (!sc) return;
+    const nextChildren = new Set<HTMLElement>();
+    for (const child of sc.children) {
+      if (child instanceof HTMLElement) {
+        nextChildren.add(child);
+        if (!this.navObservedScrollChildren.has(child)) {
+          this.navResize.observe(child);
+          this.navObservedScrollChildren.add(child);
+        }
+      }
+    }
+    for (const prev of [...this.navObservedScrollChildren]) {
+      if (!nextChildren.has(prev)) {
+        this.navResize.unobserve(prev);
+        this.navObservedScrollChildren.delete(prev);
+      }
+    }
+  }
+  private syncNavOverflow(nav: HTMLElement, host: HTMLElement) {
+    const sc = this.findNavScrollContainer(nav);
+    this.syncNavScrollObservers(sc);
+    if (!sc || sc.clientHeight <= 0) {
+      if (this.navOverflowHidden) {
+        this.navOverflowHidden = false;
+        this.navHiddenSignature = '';
+        host.style.display = 'block';
+        delete host.dataset.kxcNavOverflowHidden;
+      }
+      return;
+    }
+    if (!this.navOverflowHidden) {
+      const measured = host.getBoundingClientRect().height || host.offsetHeight;
+      if (measured > 0) this.navLastHeight = measured;
+      if (sc.scrollHeight > sc.clientHeight) {
+        this.navOverflowHidden = true;
+        host.style.display = 'none';
+        host.dataset.kxcNavOverflowHidden = 'true';
+        this.navHiddenSignature = this.getNavOverflowSignature(sc, nav);
+      }
+      return;
+    }
+    if (sc.scrollHeight > sc.clientHeight) {
+      this.navHiddenSignature = this.getNavOverflowSignature(sc, nav);
+      return;
+    }
+    const neededHeight = (this.navLastHeight || 52) + 2;
+    const freeSpace = this.estimateNavScrollFreeSpace(sc);
+    const sig = this.getNavOverflowSignature(sc, nav);
+    if (
+      freeSpace !== undefined &&
+      freeSpace < neededHeight - 4 &&
+      sc.clientHeight - sc.scrollHeight < neededHeight
+    ) {
+      this.navHiddenSignature = sig;
+      return;
+    }
+    const hasKnownRoom =
+      (freeSpace !== undefined && freeSpace >= neededHeight) ||
+      sc.clientHeight - sc.scrollHeight >= neededHeight;
+    if (!hasKnownRoom && sig === this.navHiddenSignature) {
+      return;
+    }
+    host.style.display = 'block';
+    delete host.dataset.kxcNavOverflowHidden;
+    const measured = host.getBoundingClientRect().height || host.offsetHeight;
+    if (measured > 0) this.navLastHeight = measured;
+    if (sc.scrollHeight > sc.clientHeight) {
+      host.style.display = 'none';
+      host.dataset.kxcNavOverflowHidden = 'true';
+      this.navOverflowHidden = true;
+      this.navHiddenSignature = this.getNavOverflowSignature(sc, nav);
+    } else {
+      this.navOverflowHidden = false;
+      this.navHiddenSignature = '';
+    }
+  }
   private globals() {
-    const nav = document.querySelector<HTMLElement>(
-      'header nav[role="navigation"]'
-    );
+    const shouldShowNav = this.config?.showSidebarNavEntry !== false;
+    const nav = shouldShowNav
+      ? document.querySelector<HTMLElement>('header nav[role="navigation"]')
+      : null;
     if (
       this.nav &&
-      (this.nav.container.getRootNode() as ShadowRoot).host.parentElement !==
-        nav
+      (!nav ||
+        (this.nav.container.getRootNode() as ShadowRoot).host.parentElement !==
+          nav)
     ) {
-      this.remove(this.nav);
-      this.nav = undefined;
-      this.navResize?.disconnect();
-      this.navAppearanceObserver?.disconnect();
+      this.teardownNav();
     }
     if (nav && !this.nav) {
       this.nav = this.create('nav', nav);
@@ -1535,10 +1770,30 @@ export class DomController {
       if (typeof ResizeObserver !== 'undefined') {
         this.navResize = new ResizeObserver(this.syncNavAppearance);
         this.navResize.observe(nav);
+        this.navResize.observe(host);
       }
-      this.navAppearanceObserver = new MutationObserver(this.syncNavAppearance);
+      this.navAppearanceObserver = new MutationObserver((records) => {
+        const hasExternal = records.some((record) => {
+          const root =
+            record.target instanceof HTMLElement
+              ? record.target
+              : record.target.parentElement;
+          if (!root || root.closest('[data-kxc-ui]')) return false;
+          if (record.type === 'attributes') return true;
+          return (
+            Array.from(record.addedNodes).some(
+              (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
+            ) ||
+            Array.from(record.removedNodes).some(
+              (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
+            )
+          );
+        });
+        if (hasExternal) this.syncNavAppearance();
+      });
       this.navAppearanceObserver.observe(nav, {
         attributes: true,
+        childList: true,
         subtree: true,
         attributeFilter: ['class', 'style', 'hidden'],
       });
@@ -1546,6 +1801,13 @@ export class DomController {
         this.navAppearanceObserver.observe(node, {
           attributes: true,
           attributeFilter: ['class', 'style'],
+        });
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        this.navSyncRaf = requestAnimationFrame(() => {
+          this.navSyncRaf = 0;
+          if (this.isAlive && !this.isAlive()) return;
+          this.syncNavAppearance();
         });
       }
     }
@@ -1717,9 +1979,10 @@ export class DomController {
     }
   }
   private syncNavAppearance = () => {
-    if (!this.nav) return;
+    if ((this.isAlive && !this.isAlive()) || !this.nav) return;
     const container = this.nav.container;
-    const nav = (container.getRootNode() as ShadowRoot).host.parentElement;
+    const host = (container.getRootNode() as ShadowRoot).host as HTMLElement;
+    const nav = host.parentElement;
     if (!nav) return;
     // Read the native navigation, including X's text-size and compact-layout preferences.
     const links = [...nav.querySelectorAll<HTMLElement>('a[href]')].filter(
@@ -1743,9 +2006,45 @@ export class DomController {
     );
     container.dataset.compact = String(compact);
     const appearance = getComputedStyle(label || reference || nav);
-    const icon = reference?.querySelector('svg')?.getBoundingClientRect();
+    const iconEl = reference?.querySelector('svg');
+    const icon = iconEl?.getBoundingClientRect();
     const gap =
       labelRect && icon && !compact ? labelRect.left - icon.right : 20;
+    let innerStyle: CSSStyleDeclaration | undefined;
+    if (reference) {
+      for (
+        let el: HTMLElement | null = iconEl?.parentElement ?? null;
+        el && el !== reference;
+        el = el.parentElement
+      ) {
+        const cs = getComputedStyle(el);
+        const pt = parseFloat(cs.paddingTop);
+        if (Number.isFinite(pt) && pt >= 4 && pt <= 16) {
+          innerStyle = cs;
+          break;
+        }
+      }
+      if (!innerStyle && reference.firstElementChild instanceof HTMLElement) {
+        innerStyle = getComputedStyle(reference.firstElementChild);
+      }
+    }
+    const refPadTop = innerStyle ? parseFloat(innerStyle.paddingTop) : NaN;
+    const refPadBottom = innerStyle
+      ? parseFloat(innerStyle.paddingBottom)
+      : NaN;
+    const refPadLeft = innerStyle ? parseFloat(innerStyle.paddingLeft) : NaN;
+    const padTop =
+      Number.isFinite(refPadTop) && refPadTop >= 4 && refPadTop <= 16
+        ? refPadTop
+        : 12;
+    const padBottom =
+      Number.isFinite(refPadBottom) && refPadBottom >= 4 && refPadBottom <= 16
+        ? refPadBottom
+        : padTop;
+    const padX =
+      Number.isFinite(refPadLeft) && refPadLeft >= 4 && refPadLeft <= 16
+        ? refPadLeft
+        : 12;
     const properties = {
       '--kxc-nav-color': appearance.color,
       '--kxc-nav-font-family': appearance.fontFamily,
@@ -1758,9 +2057,13 @@ export class DomController {
           : '400',
       '--kxc-nav-gap': `${gap >= 0 && gap <= 48 ? gap : 20}px`,
       '--kxc-nav-icon-size': `${icon?.width || 26}px`,
+      '--kxc-nav-pad-top': `${padTop}px`,
+      '--kxc-nav-pad-bottom': `${padBottom}px`,
+      '--kxc-nav-pad-x': `${padX}px`,
     };
     for (const [key, value] of Object.entries(properties))
       container.style.setProperty(key, value);
+    this.syncNavOverflow(nav, host);
   };
   scan = () => {
     if (this.isAlive && !this.isAlive()) return;
@@ -2888,8 +3191,7 @@ export class DomController {
   }
   dispose() {
     this.observer?.disconnect();
-    this.navResize?.disconnect();
-    this.navAppearanceObserver?.disconnect();
+    this.teardownNav();
     this.themeObserver?.disconnect();
     window.removeEventListener('resize', this.syncNavAppearance);
     cancelAnimationFrame(this.frame);
@@ -2898,7 +3200,6 @@ export class DomController {
       this.remove(record.quick);
       this.remove(record.badge);
     }
-    this.remove(this.nav);
     this.remove(this.profile);
     this.remove(this.hovercard);
     this.style.remove();

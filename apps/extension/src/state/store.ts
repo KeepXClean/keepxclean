@@ -194,6 +194,13 @@ function isActionReflectedInState(
                 return false;
               }
             }
+          } else if (k === 'showSidebarNavEntry') {
+            if (
+              v !== undefined &&
+              (state.config.showSidebarNavEntry !== false) !== Boolean(v)
+            ) {
+              return false;
+            }
           } else if (v !== undefined) {
             if (
               digest((state.config as unknown as Record<string, unknown>)[k]) !==
@@ -311,6 +318,7 @@ function isActionReflectedInState(
         expectedReset.exemptFollowers = defaults.exemptFollowers;
         expectedReset.profileSceneBadgeOnly = defaults.profileSceneBadgeOnly;
         expectedReset.showInlineXRayPills = defaults.showInlineXRayPills;
+        delete expectedReset.showSidebarNavEntry;
         expectedReset.sceneModes = structuredClone(defaults.sceneModes);
         expectedReset.rules.keywords.enabled = defaults.rules.keywords.enabled;
         expectedReset.rules.languageFilter = structuredClone(

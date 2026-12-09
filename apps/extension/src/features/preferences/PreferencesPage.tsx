@@ -459,6 +459,21 @@ function ImportConfigDialog({
           },
         ]
       : []),
+    ...((base.showSidebarNavEntry !== false) !==
+    (candidate.showSidebarNavEntry !== false)
+      ? [
+          {
+            key: 'showSidebarNavEntry',
+            label: pxr.showSidebarNavTitle,
+            before:
+              base.showSidebarNavEntry !== false ? m.common.on : m.common.off,
+            after:
+              candidate.showSidebarNavEntry !== false
+                ? m.common.on
+                : m.common.off,
+          },
+        ]
+      : []),
   ];
   const ruleChanges = Object.keys(base.rules).filter(
     (key) =>
@@ -1111,6 +1126,21 @@ export function PreferencesPage() {
               perform({
                 type: 'config.patch',
                 patch: { showInlineXRayPills },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={pxr.showSidebarNavTitle}
+          description={pxr.showSidebarNavDesc}
+        >
+          <Switch
+            label={pxr.showSidebarNavTitle}
+            checked={config.showSidebarNavEntry !== false}
+            onChange={(showSidebarNavEntry) =>
+              perform({
+                type: 'config.patch',
+                patch: { showSidebarNavEntry },
               })
             }
           />
