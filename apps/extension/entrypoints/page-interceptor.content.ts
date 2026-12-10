@@ -43,19 +43,37 @@ export default defineContentScript({
     const healthTracker = new ParseHealthTracker({ emitOnFirstHealthy: true });
     let capturedBearerToken = DEFAULT_X_BEARER;
     let capturedAboutAccountQueryId = '';
+    let capturedAboutAccountOpName:
+      | 'AboutAccountQuery'
+      | 'userAboutAccountHoverCardContentQuery' = 'AboutAccountQuery';
     let capturedTweetDetailQueryId = '';
-    const capturedOperationQueryIds = new Map<string, string>();
+    const capturedOperationQueryIds = new Map<
+      string,
+      { qid: string; isRelay: boolean }
+    >();
     const operationBundleScanAt = new Map<string, number>();
     const nativeWriteActionTimestamps: number[] = [];
     const MAX_NATIVE_WRITE_ACTIONS_PER_MIN = 40;
     const CAPTURED_MUTATION_OPS = new Set([
       'FavoriteTweet',
       'UnfavoriteTweet',
+      'likeButtonControlUnfavoriteMutation',
       'CreateBookmark',
       'DeleteBookmark',
+      'BookmarkAdd',
+      'BookmarkDelete',
       'CreateRetweet',
       'DeleteRetweet',
+      'retweetButtonUnretweetMutation',
     ]);
+    const RELAY_ONLY_MUTATION_OPS = new Set([
+      'likeButtonControlUnfavoriteMutation',
+      'BookmarkAdd',
+      'BookmarkDelete',
+      'retweetButtonUnretweetMutation',
+    ]);
+    const TWIMG_SCRIPT_URL_RE =
+      /^https:\/\/abs\.twimg\.com\/(?:responsive-web|x-web)\/.*\.js(?:\?|$)/i;
     let capturedIsRelayXWeb = false;
     let capturedTweetDetailFeatures: Record<string, boolean> | null = null;
     let capturedTweetDetailFieldToggles: Record<string, boolean> | null = null;
@@ -345,6 +363,9 @@ export default defineContentScript({
       currentProtectedAnchors
     );
 
+    let hasSyncedState = false;
+    const pendingSsrReplayFragments: string[] = [];
+
     // Listen for config & crowd snapshot updates from ISOLATED content script
     window.addEventListener('KXC_SYNC_STATE', ((e: CustomEvent) => {
       let nextConfig = currentConfig;
@@ -362,6 +383,8 @@ export default defineContentScript({
       } catch {
         return;
       }
+      const isFirstSync = !hasSyncedState;
+      hasSyncedState = true;
       currentConfig = nextConfig;
       currentSnapshot = nextSnapshot;
       currentProtectedAnchors = nextAnchors;
@@ -389,27 +412,36 @@ export default defineContentScript({
       } catch {
         // Ignore quota errors
       }
+      if (isFirstSync && pendingSsrReplayFragments.length > 0) {
+        const queued = pendingSsrReplayFragments.splice(0);
+        for (const fragment of queued) {
+          transformGraphqlJsonText(fragment, 'SSR_RELAY', undefined, {
+            recordInWindow: true,
+            suppressLogs: false,
+          });
+        }
+      }
     }) as EventListener);
 
     // Notify ISOLATED script that MAIN world interceptor is ready for state sync
     window.dispatchEvent(new CustomEvent('KXC_INTERCEPTOR_READY'));
 
     function isTargetGraphqlUrl(url: string): boolean {
-      return url.includes('/graphql/');
+      return url.includes('/graphql/') || /\/graphql(?:[?#]|$)/.test(url);
     }
 
     function inspectViewerPayload(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       payload: any
     ) {
+      const viewerNode = payload?.data?.viewer_v2 ?? payload?.data?.viewer;
       const viewerResult =
-        payload?.data?.viewer?.user_results?.result ??
-        payload?.data?.viewer?.user_result?.result;
+        viewerNode?.user_results?.result ?? viewerNode?.user_result?.result;
       if (!viewerResult) {
         if (
           payload?.data &&
           typeof payload.data === 'object' &&
-          'viewer' in payload.data &&
+          ('viewer' in payload.data || 'viewer_v2' in payload.data) &&
           !getTwidUid()
         ) {
           applyViewerUidChange('');
@@ -439,45 +471,140 @@ export default defineContentScript({
       }
     }
 
-    // Scan inline SSR Relay ($R) script tags on initial document load
+    // Scan inline SSR Relay ($R / TanStack Start) script tags before they call document.currentScript.remove()
     const scannedScripts = new WeakSet<Element>();
+    const seenSsrFragmentFingerprints = new Set<string>();
+
+    function extractSsrRelayFragmentsFromScript(script: Element): string[] {
+      if (scannedScripts.has(script)) return [];
+      const txt = script.textContent ?? '';
+      if (
+        !txt.includes('Result.Ok') ||
+        (!txt.includes('\\"data\\"') && !txt.includes('"data"'))
+      ) {
+        return [];
+      }
+      scannedScripts.add(script);
+      capturedIsRelayXWeb = true;
+
+      // Capture Relay providedVariables hints embedded in SSR key:"<queryId>{...}"
+      const pvRe = /\\?"(__relay_internal__pv__[a-zA-Z0-9_]+)\\?"\s*:\s*(true|false)/g;
+      let pvMatch: RegExpExecArray | null;
+      while ((pvMatch = pvRe.exec(txt)) !== null) {
+        if (pvMatch[1]) {
+          capturedRelayProvidedVars[pvMatch[1]] = pvMatch[2] === 'true';
+        }
+      }
+
+      const fragments: string[] = [];
+      const regex = /value:("(?:\\.|[^"\\])*")/g;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(txt)) !== null) {
+        try {
+          const innerJsonStr = JSON.parse(match[1]) as string;
+          if (
+            typeof innerJsonStr === 'string' &&
+            innerJsonStr.startsWith('{')
+          ) {
+            const fp = `${innerJsonStr.length}:${innerJsonStr.slice(0, 120)}:${innerJsonStr.slice(-60)}`;
+            if (!seenSsrFragmentFingerprints.has(fp)) {
+              seenSsrFragmentFingerprints.add(fp);
+              if (seenSsrFragmentFingerprints.size > 120) {
+                seenSsrFragmentFingerprints.delete(
+                  seenSsrFragmentFingerprints.values().next().value!
+                );
+              }
+              fragments.push(innerJsonStr);
+            }
+          }
+        } catch {
+          // Ignore malformed script fragment
+        }
+      }
+      return fragments;
+    }
+
+    function dispatchSsrFragments(fragments: string[]): void {
+      if (fragments.length === 0) return;
+      fragments.sort(
+        (a, b) =>
+          (b.includes('"viewer"') || b.includes('"viewer_v2"') ? 1 : 0) -
+          (a.includes('"viewer"') || a.includes('"viewer_v2"') ? 1 : 0)
+      );
+      for (const fragment of fragments) {
+        if (!hasSyncedState) {
+          if (pendingSsrReplayFragments.length < 24) {
+            pendingSsrReplayFragments.push(fragment);
+          }
+          // Pre-sync pass: hydrate decisions/authors for 0ms rendering without
+          // mutating session trackers or emitting premature/dropped logs;
+          // the single authoritative pass runs once on first KXC_SYNC_STATE.
+          transformGraphqlJsonText(fragment, 'SSR_RELAY', undefined, {
+            recordInWindow: false,
+            suppressLogs: true,
+          });
+        } else {
+          transformGraphqlJsonText(fragment, 'SSR_RELAY');
+        }
+      }
+    }
+
     function scanSsrRelayScripts() {
       const scripts = document.querySelectorAll('script:not([src])');
       const fragments: string[] = [];
       scripts.forEach((script) => {
-        if (scannedScripts.has(script)) return;
-        const txt = script.textContent ?? '';
-        if (!txt.includes('Result.Ok') || !txt.includes('\\"data\\"')) return;
-        scannedScripts.add(script);
-
-        const regex = /value:("(?:\\.|[^"\\])*")/g;
-        let match: RegExpExecArray | null;
-        while ((match = regex.exec(txt)) !== null) {
-          try {
-            const innerJsonStr = JSON.parse(match[1]) as string;
-            if (
-              typeof innerJsonStr === 'string' &&
-              innerJsonStr.startsWith('{')
-            ) {
-              fragments.push(innerJsonStr);
-            }
-          } catch {
-            // Ignore malformed script fragment
-          }
-        }
+        fragments.push(...extractSsrRelayFragmentsFromScript(script));
       });
-      fragments.sort(
-        (a, b) =>
-          (b.includes('"viewer"') ? 1 : 0) - (a.includes('"viewer"') ? 1 : 0)
-      );
-      for (const fragment of fragments) {
-        transformGraphqlJsonText(fragment, 'SSR_RELAY');
-      }
+      dispatchSsrFragments(fragments);
+    }
+
+    // Observe streaming SSR <script> elements in real time because TanStack Start removes
+    // them via `document.currentScript.remove()` immediately after execution (before DOMContentLoaded).
+    let ssrScriptObserver: MutationObserver | undefined;
+    const stopSsrObserver = () => {
+      ssrScriptObserver?.disconnect();
+      ssrScriptObserver = undefined;
+    };
+    if (
+      typeof MutationObserver !== 'undefined' &&
+      document &&
+      document.readyState !== 'complete'
+    ) {
+      ssrScriptObserver = new MutationObserver((records) => {
+        const fragments: string[] = [];
+        for (const rec of records) {
+          const checkNode = (node: Node) => {
+            if (
+              node.nodeType === 1 &&
+              (node as Element).tagName === 'SCRIPT' &&
+              !(node as Element).hasAttribute('src')
+            ) {
+              fragments.push(
+                ...extractSsrRelayFragmentsFromScript(node as Element)
+              );
+            }
+          };
+          rec.addedNodes.forEach(checkNode);
+          rec.removedNodes.forEach(checkNode);
+        }
+        dispatchSsrFragments(fragments);
+      });
+      ssrScriptObserver.observe(document, { childList: true, subtree: true });
+      setTimeout(stopSsrObserver, 15_000);
     }
 
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', scanSsrRelayScripts);
-      window.addEventListener('load', scanSsrRelayScripts);
+      document.addEventListener('DOMContentLoaded', scanSsrRelayScripts, {
+        once: true,
+      });
+      window.addEventListener(
+        'load',
+        () => {
+          scanSsrRelayScripts();
+          stopSsrObserver();
+        },
+        { once: true }
+      );
     } else {
       scanSsrRelayScripts();
     }
@@ -538,7 +665,13 @@ export default defineContentScript({
           genericOpMatch[2] &&
           CAPTURED_MUTATION_OPS.has(genericOpMatch[2])
         ) {
-          capturedOperationQueryIds.set(genericOpMatch[2], genericOpMatch[1]);
+          const opName = genericOpMatch[2];
+          capturedOperationQueryIds.set(opName, {
+            qid: genericOpMatch[1],
+            isRelay:
+              RELAY_ONLY_MUTATION_OPS.has(opName) ||
+              /^api\.(?:x|twitter)\.com$/i.test(fullUrl.hostname),
+          });
         }
         const tdMatch = fullUrl.pathname.match(
           /\/graphql\/([a-zA-Z0-9_-]{10,64})\/TweetDetail\b/i
@@ -649,8 +782,11 @@ export default defineContentScript({
     function transformGraphqlJsonText(
       rawText: string,
       url: string,
-      httpStatus?: number
+      httpStatus?: number,
+      opts?: { recordInWindow?: boolean; suppressLogs?: boolean }
     ): string {
+      const suppressLogs = opts?.suppressLogs === true;
+      const recordInWindow = opts?.recordInWindow !== false;
       const passiveTdFocal = extractFocalIdFromTweetDetailUrl(url);
       if (
         passiveTdFocal &&
@@ -664,7 +800,12 @@ export default defineContentScript({
         syncViewerFromCookie();
         captureGraphqlRequestHints(url);
         const parsed = JSON.parse(rawText);
-        if (url.includes('/Viewer') || parsed?.data?.viewer) {
+        if (
+          url.includes('/Viewer') ||
+          url.includes('/viewerQuery') ||
+          parsed?.data?.viewer ||
+          parsed?.data?.viewer_v2
+        ) {
           inspectViewerPayload(parsed);
         }
 
@@ -680,10 +821,15 @@ export default defineContentScript({
         }
 
         const aboutMatch = url.match(
-          /\/graphql\/([a-zA-Z0-9_-]{10,64})\/AboutAccountQuery\b/i
+          /\/graphql\/([a-zA-Z0-9_-]{10,64})\/(AboutAccountQuery|userAboutAccountHoverCardContentQuery)\b/i
         );
         if (aboutMatch?.[1]) {
           capturedAboutAccountQueryId = aboutMatch[1];
+          capturedAboutAccountOpName =
+            aboutMatch[2]?.toLowerCase() ===
+            'useraboutaccounthovercardcontentquery'
+              ? 'userAboutAccountHoverCardContentQuery'
+              : 'AboutAccountQuery';
           const passiveAbout = extractAboutAccountFromGraphql(parsed);
           if (passiveAbout) {
             window.dispatchEvent(
@@ -708,6 +854,7 @@ export default defineContentScript({
             ...(activeViewerUid ? { viewerUid: activeViewerUid } : {}),
             ...(anchorList.length > 0 ? { protectedAnchors: anchorList } : {}),
             copypastaTracker,
+            recordInWindow,
           }
         );
 
@@ -770,8 +917,9 @@ export default defineContentScript({
           }
         }
 
+        const emittedLogs = suppressLogs ? [] : processed.interceptedLogs;
         if (
-          processed.interceptedLogs.length > 0 ||
+          emittedLogs.length > 0 ||
           hasDecisions ||
           hasAuthors ||
           Boolean(processed.focalTweet)
@@ -779,7 +927,7 @@ export default defineContentScript({
           window.dispatchEvent(
             new CustomEvent('KXC_GRAPHQL_PROCESSED', {
               detail: {
-                interceptedLogs: processed.interceptedLogs,
+                interceptedLogs: emittedLogs,
                 decisionsByTweetId: processed.decisionsByTweetId,
                 authorsByScreenName: processed.authorsByScreenName,
                 ...(processed.focalTweet
@@ -1025,6 +1173,40 @@ export default defineContentScript({
       }
 
       const response = await origFetch.call(window, input, init);
+      if (
+        url.includes('/blocks/create.json') &&
+        response.ok &&
+        (typeof init?.body === 'string' || init?.body instanceof URLSearchParams)
+      ) {
+        try {
+          const params =
+            init.body instanceof URLSearchParams
+              ? init.body
+              : new URLSearchParams(init.body);
+          const blockedUserId = params.get('user_id');
+          if (blockedUserId) {
+            void response
+              .clone()
+              .json()
+              .then((body) => {
+                if (
+                  String(body?.id_str ?? body?.id ?? '') === blockedUserId &&
+                  body?.blocking === true &&
+                  !body?.errors?.length
+                ) {
+                  window.dispatchEvent(
+                    new CustomEvent('KXC_NATIVE_BLOCK_DETECTED', {
+                      detail: { targetUid: blockedUserId },
+                    })
+                  );
+                }
+              })
+              .catch(() => undefined);
+          }
+        } catch {
+          // Ignore native block inspection errors
+        }
+      }
       if (!isTargetGraphqlUrl(url)) {
         return response;
       }
@@ -1068,11 +1250,7 @@ export default defineContentScript({
           const full = raw.startsWith('http')
             ? raw
             : new URL(raw, window.location.origin).toString();
-          if (
-            /^https:\/\/abs\.twimg\.com\/(?:responsive-web|x-web)\/.*\.js(?:\?|$)/i.test(
-              full
-            )
-          ) {
+          if (TWIMG_SCRIPT_URL_RE.test(full)) {
             urls.add(full);
           }
         } catch {
@@ -1098,25 +1276,35 @@ export default defineContentScript({
     }
 
     async function resolveGraphqlOperationQueryId(
-      opName: string,
+      opNames: readonly string[],
       signal: AbortSignal
-    ): Promise<string> {
-      const cached = capturedOperationQueryIds.get(opName);
-      if (cached) return cached;
+    ): Promise<{ qid: string; opName: string; isRelay: boolean } | null> {
+      for (const opName of opNames) {
+        const cached = capturedOperationQueryIds.get(opName);
+        if (cached) return { ...cached, opName };
+      }
+      const scanKey = opNames.join('|');
       const now = Date.now();
-      const lastScan = operationBundleScanAt.get(opName) ?? 0;
-      if (now - lastScan < 15_000) return '';
-      operationBundleScanAt.set(opName, now);
-      const escaped = opName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const reA = new RegExp(
-        `queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*operationName\\s*:\\s*["'\`]${escaped}["'\`]`
-      );
-      const reB = new RegExp(
-        `operationName\\s*:\\s*["'\`]${escaped}["'\`][^}]{0,140}?queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]`
-      );
-      const reC = new RegExp(
-        `params\\s*:\\s*\\{id\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*metadata\\s*:\\s*\\{[^}]*\\}\\s*,\\s*name\\s*:\\s*["'\`]${escaped}["'\`]`
-      );
+      const lastScan = operationBundleScanAt.get(scanKey) ?? 0;
+      if (now - lastScan < 15_000) return null;
+      operationBundleScanAt.set(scanKey, now);
+
+      const patterns = opNames.map((opName) => {
+        const escaped = opName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return {
+          opName,
+          reA: new RegExp(
+            `queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*operationName\\s*:\\s*["'\`]${escaped}["'\`]`
+          ),
+          reB: new RegExp(
+            `operationName\\s*:\\s*["'\`]${escaped}["'\`][^}]{0,140}?queryId\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]`
+          ),
+          reC: new RegExp(
+            `params\\s*:\\s*\\{id\\s*:\\s*["'\`]([a-zA-Z0-9_-]{10,64})["'\`]\\s*,\\s*metadata\\s*:\\s*\\{[^}]*\\}\\s*,\\s*name\\s*:\\s*["'\`]${escaped}["'\`]`
+          ),
+        };
+      });
+
       try {
         const scriptSrcs = collectAllTwimgScriptUrls()
           .sort((a, b) => {
@@ -1124,27 +1312,40 @@ export default defineContentScript({
               /api\.|endpoints|main\.|entry-client/i.test(u) ? 0 : 1;
             return score(a) - score(b);
           })
-          .slice(0, 14);
+          .slice(0, 24);
         for (const src of scriptSrcs) {
           const resp = await origFetch.call(window, src, {
             method: 'GET',
             credentials: 'omit',
+            cache: 'force-cache',
             signal,
           });
           if (!resp.ok) continue;
           const jsText = await resp.text();
-          if (!jsText.includes(opName)) continue;
-          const m =
-            jsText.match(reA) ?? jsText.match(reB) ?? jsText.match(reC);
-          if (m?.[1]) {
-            capturedOperationQueryIds.set(opName, m[1]);
-            return m[1];
+          for (const pat of patterns) {
+            if (!jsText.includes(pat.opName)) continue;
+            const relayMatch = jsText.match(pat.reC);
+            if (relayMatch?.[1]) {
+              const entry = { qid: relayMatch[1], isRelay: true };
+              capturedOperationQueryIds.set(pat.opName, entry);
+              capturedIsRelayXWeb = true;
+              return { ...entry, opName: pat.opName };
+            }
+            const legacyMatch = jsText.match(pat.reA) ?? jsText.match(pat.reB);
+            if (legacyMatch?.[1]) {
+              const entry = {
+                qid: legacyMatch[1],
+                isRelay: RELAY_ONLY_MUTATION_OPS.has(pat.opName),
+              };
+              capturedOperationQueryIds.set(pat.opName, entry);
+              return { ...entry, opName: pat.opName };
+            }
           }
         }
       } catch {
         // Ignore bundle lookup errors
       }
-      return '';
+      return null;
     }
 
     async function resolveAboutAccountQueryId(
@@ -1165,16 +1366,27 @@ export default defineContentScript({
                   : 2;
             return score(a) - score(b);
           })
-          .slice(0, 18);
-        for (const src of scriptSrcs) {
-          const resp = await origFetch.call(window, src, {
-            method: 'GET',
-            credentials: 'omit',
-            cache: 'force-cache',
-            signal,
-          });
-          if (!resp.ok) continue;
-          const jsText = await resp.text();
+          .slice(0, 24);
+        const parseAboutOp = (
+          jsText: string
+        ):
+          | {
+              qid: string;
+              opName:
+                | 'AboutAccountQuery'
+                | 'userAboutAccountHoverCardContentQuery';
+            }
+          | null => {
+          const relayHoverMatch = jsText.match(
+            /params\s*:\s*\{id\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*metadata\s*:\s*\{[^}]*\}\s*,\s*name\s*:\s*["'`]userAboutAccountHoverCardContentQuery["'`]/
+          );
+          if (relayHoverMatch?.[1]) {
+            capturedIsRelayXWeb = true;
+            return {
+              qid: relayHoverMatch[1],
+              opName: 'userAboutAccountHoverCardContentQuery',
+            };
+          }
           const m =
             jsText.match(
               /queryId\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*operationName\s*:\s*["'`]AboutAccountQuery["'`]/
@@ -1186,8 +1398,61 @@ export default defineContentScript({
               /params\s*:\s*\{id\s*:\s*["'`]([a-zA-Z0-9_-]{10,64})["'`]\s*,\s*metadata\s*:\s*\{[^}]*\}\s*,\s*name\s*:\s*["'`]AboutAccountQuery["'`]/
             );
           if (m?.[1]) {
-            capturedAboutAccountQueryId = m[1];
-            return m[1];
+            return { qid: m[1], opName: 'AboutAccountQuery' };
+          }
+          return null;
+        };
+        const scannedAboutUrls = new Set<string>();
+        const lazyAboutChunks = new Set<string>();
+        for (const src of scriptSrcs) {
+          scannedAboutUrls.add(src);
+          const resp = await origFetch.call(window, src, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'force-cache',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const jsText = await resp.text();
+          const parsed = parseAboutOp(jsText);
+          if (parsed) {
+            capturedAboutAccountQueryId = parsed.qid;
+            capturedAboutAccountOpName = parsed.opName;
+            return parsed.qid;
+          }
+          if (jsText.includes('UserAboutAccountHoverCardContent')) {
+            const importMatch = jsText.match(
+              /import\(["'`](\.\/[A-Za-z0-9_/-]+\.js)["'`]\)[\s\S]{0,160}?UserAboutAccountHoverCardContent/
+            );
+            if (importMatch?.[1] && !importMatch[1].includes('..')) {
+              const baseDir = src.slice(0, src.lastIndexOf('/') + 1);
+              const candidateUrl = new URL(importMatch[1], baseDir).toString();
+              if (
+                TWIMG_SCRIPT_URL_RE.test(candidateUrl) &&
+                !scannedAboutUrls.has(candidateUrl)
+              ) {
+                lazyAboutChunks.add(candidateUrl);
+              }
+            }
+          }
+        }
+        for (const lazyUrl of [...lazyAboutChunks].slice(0, 6)) {
+          if (scannedAboutUrls.has(lazyUrl) || !TWIMG_SCRIPT_URL_RE.test(lazyUrl)) {
+            continue;
+          }
+          scannedAboutUrls.add(lazyUrl);
+          const resp = await origFetch.call(window, lazyUrl, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'force-cache',
+            signal,
+          });
+          if (!resp.ok) continue;
+          const parsed = parseAboutOp(await resp.text());
+          if (parsed) {
+            capturedAboutAccountQueryId = parsed.qid;
+            capturedAboutAccountOpName = parsed.opName;
+            return parsed.qid;
           }
         }
       } catch {
@@ -1579,7 +1844,10 @@ export default defineContentScript({
               for (const rawIdx of convCall[1].split(',')) {
                 const idx = Number.parseInt(rawIdx.trim(), 10);
                 if (Number.isInteger(idx) && depArr[idx]) {
-                  lazyViteChunks.add(new URL(depArr[idx]!, baseRoot).toString());
+                  const candUrl = new URL(depArr[idx]!, baseRoot).toString();
+                  if (TWIMG_SCRIPT_URL_RE.test(candUrl)) {
+                    lazyViteChunks.add(candUrl);
+                  }
                 }
               }
             }
@@ -1646,11 +1914,23 @@ export default defineContentScript({
         }
       ).__INITIAL_STATE__?.featureSwitch;
 
+      const initialDataFeatures = (
+        window as unknown as {
+          __INITIAL_DATA__?: {
+            featureSwitchPayload?: {
+              features?: Record<string, unknown>;
+            };
+          };
+        }
+      ).__INITIAL_DATA__?.featureSwitchPayload?.features;
+
       const lookupInitialFlag = (key: string): boolean | undefined => {
         const uVal = initialConfig?.user?.config?.[key]?.value;
         if (typeof uVal === 'boolean') return uVal;
         const dVal = initialConfig?.defaultConfig?.[key]?.value;
         if (typeof dVal === 'boolean') return dVal;
+        const xwebVal = initialDataFeatures?.[key];
+        if (typeof xwebVal === 'boolean') return xwebVal;
         return undefined;
       };
 
@@ -1853,22 +2133,37 @@ export default defineContentScript({
             });
             return;
           }
-          const vars = JSON.stringify({ screenName, restId: targetUid });
-          const resp = await origFetch.call(
-            window,
-            `${location.origin}/i/api/graphql/${encodeURIComponent(qid)}/AboutAccountQuery?variables=${encodeURIComponent(vars)}`,
-            {
-              method: 'GET',
-              headers: {
-                authorization: capturedBearerToken,
-                'x-csrf-token': csrf,
-                'x-twitter-active-user': 'yes',
-                'x-twitter-auth-type': 'OAuth2Session',
-              },
-              credentials: 'include',
-              signal: controller.signal,
-            }
+          const opName = capturedAboutAccountOpName;
+          const vars = JSON.stringify(
+            opName === 'userAboutAccountHoverCardContentQuery'
+              ? { screenName }
+              : { screenName, restId: targetUid }
           );
+          const aboutHeaders = {
+            authorization: capturedBearerToken,
+            'x-csrf-token': csrf,
+            'x-twitter-active-user': 'yes',
+            'x-twitter-auth-type': 'OAuth2Session',
+          };
+          const doFetchAbout = (baseEndpoint: string) =>
+            origFetch.call(
+              window,
+              `${baseEndpoint}/graphql/${encodeURIComponent(qid)}/${opName}?variables=${encodeURIComponent(vars)}`,
+              {
+                method: 'GET',
+                headers: aboutHeaders,
+                credentials: 'include',
+                signal: controller.signal,
+              }
+            );
+          let resp = capturedIsRelayXWeb
+            ? await doFetchAbout('https://api.x.com')
+            : await doFetchAbout(`${location.origin}/i/api`);
+          if (!resp.ok && resp.status !== 429) {
+            resp = capturedIsRelayXWeb
+              ? await doFetchAbout(`${location.origin}/i/api`)
+              : await doFetchAbout('https://api.x.com');
+          }
           if (!resp.ok) throw new Error(bm.httpStatus(resp.status));
           const body = await resp.json();
           const ageNum =
@@ -2118,46 +2413,63 @@ export default defineContentScript({
           const actionMap: Record<
             string,
             {
-              opName: string;
+              legacyOpName: string;
+              relayOpName: string;
               active: boolean;
-              buildVars: (id: string) => Record<string, unknown>;
+              buildLegacyVars: (id: string) => Record<string, unknown>;
+              buildRelayVars: (id: string) => Record<string, unknown>;
               idempotentCodes: number[];
             }
           > = {
             favorite: {
-              opName: 'FavoriteTweet',
+              legacyOpName: 'FavoriteTweet',
+              relayOpName: 'FavoriteTweet',
               active: true,
-              buildVars: (id) => ({ tweet_id: id }),
+              buildLegacyVars: (id) => ({ tweet_id: id }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [139],
             },
             unfavorite: {
-              opName: 'UnfavoriteTweet',
+              legacyOpName: 'UnfavoriteTweet',
+              relayOpName: 'likeButtonControlUnfavoriteMutation',
               active: false,
-              buildVars: (id) => ({ tweet_id: id }),
+              buildLegacyVars: (id) => ({ tweet_id: id }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [144],
             },
             bookmark: {
-              opName: 'CreateBookmark',
+              legacyOpName: 'CreateBookmark',
+              relayOpName: 'BookmarkAdd',
               active: true,
-              buildVars: (id) => ({ tweet_id: id }),
+              buildLegacyVars: (id) => ({ tweet_id: id }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [],
             },
             unbookmark: {
-              opName: 'DeleteBookmark',
+              legacyOpName: 'DeleteBookmark',
+              relayOpName: 'BookmarkDelete',
               active: false,
-              buildVars: (id) => ({ tweet_id: id }),
+              buildLegacyVars: (id) => ({ tweet_id: id }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [],
             },
             retweet: {
-              opName: 'CreateRetweet',
+              legacyOpName: 'CreateRetweet',
+              relayOpName: 'CreateRetweet',
               active: true,
-              buildVars: (id) => ({ tweet_id: id, dark_request: false }),
+              buildLegacyVars: (id) => ({ tweet_id: id, dark_request: false }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [327],
             },
             unretweet: {
-              opName: 'DeleteRetweet',
+              legacyOpName: 'DeleteRetweet',
+              relayOpName: 'retweetButtonUnretweetMutation',
               active: false,
-              buildVars: (id) => ({ source_tweet_id: id, dark_request: false }),
+              buildLegacyVars: (id) => ({
+                source_tweet_id: id,
+                dark_request: false,
+              }),
+              buildRelayVars: (id) => ({ tweetId: id }),
               idempotentCodes: [],
             },
           };
@@ -2187,11 +2499,17 @@ export default defineContentScript({
             });
             return;
           }
-          const qid = await resolveGraphqlOperationQueryId(
-            spec.opName,
+          const candidateOpNames =
+            spec.relayOpName === spec.legacyOpName
+              ? [spec.legacyOpName]
+              : capturedIsRelayXWeb
+                ? [spec.relayOpName, spec.legacyOpName]
+                : [spec.legacyOpName, spec.relayOpName];
+          const resolvedOp = await resolveGraphqlOperationQueryId(
+            candidateOpNames,
             controller.signal
           );
-          if (!qid) {
+          if (!resolvedOp) {
             reply({
               ok: false,
               error: bm.requestFailed,
@@ -2199,27 +2517,47 @@ export default defineContentScript({
             });
             return;
           }
+          const useRelayPayload =
+            resolvedOp.isRelay ||
+            RELAY_ONLY_MUTATION_OPS.has(resolvedOp.opName);
           nativeWriteActionTimestamps.push(now);
-          const resp = await origFetch.call(
+          const actionFetchOpts: RequestInit = {
+            method: 'POST',
+            headers: {
+              authorization: capturedBearerToken,
+              'x-csrf-token': csrf,
+              'x-twitter-active-user': 'yes',
+              'x-twitter-auth-type': 'OAuth2Session',
+              'content-type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+              variables: useRelayPayload
+                ? spec.buildRelayVars(tweetId)
+                : spec.buildLegacyVars(tweetId),
+              queryId: resolvedOp.qid,
+            }),
+            signal: controller.signal,
+          };
+          const useApiXPrimary = useRelayPayload || capturedIsRelayXWeb;
+          const primaryActionBase = useApiXPrimary
+            ? 'https://api.x.com'
+            : `${location.origin}/i/api`;
+          const fallbackActionBase = useApiXPrimary
+            ? `${location.origin}/i/api`
+            : 'https://api.x.com';
+          let resp = await origFetch.call(
             window,
-            `${location.origin}/i/api/graphql/${encodeURIComponent(qid)}/${spec.opName}`,
-            {
-              method: 'POST',
-              headers: {
-                authorization: capturedBearerToken,
-                'x-csrf-token': csrf,
-                'x-twitter-active-user': 'yes',
-                'x-twitter-auth-type': 'OAuth2Session',
-                'content-type': 'application/json',
-              },
-              credentials: 'include',
-              body: JSON.stringify({
-                variables: spec.buildVars(tweetId),
-                queryId: qid,
-              }),
-              signal: controller.signal,
-            }
+            `${primaryActionBase}/graphql/${encodeURIComponent(resolvedOp.qid)}/${resolvedOp.opName}`,
+            actionFetchOpts
           );
+          if (!resp.ok && resp.status !== 429 && resp.status !== 403) {
+            resp = await origFetch.call(
+              window,
+              `${fallbackActionBase}/graphql/${encodeURIComponent(resolvedOp.qid)}/${resolvedOp.opName}`,
+              actionFetchOpts
+            );
+          }
           if (resp.status === 429) {
             reply({
               ok: false,

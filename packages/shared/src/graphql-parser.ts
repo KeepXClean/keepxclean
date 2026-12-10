@@ -91,13 +91,13 @@ export function detectSceneFromUrl(
   }
   const profileHandle = pagePathname
     .match(
-      /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|media|highlights|likes|articles))?\/?$/
+      /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|replies|reposts|media|highlights|likes|articles))?\/?$/
     )?.[1]
     ?.toLowerCase();
   if (profileHandle && !RESERVED_X_PATHS.has(profileHandle)) {
     return 'profile';
   }
-  if (/UserTweets|UserMedia|UserArticles/i.test(pathPart)) {
+  if (/UserTweets|UserMedia|UserArticles|ProfileOriginals|ProfileReplies|ProfileReposts|ProfileMedia/i.test(pathPart)) {
     return 'profile';
   }
   return 'timeline';
@@ -114,7 +114,7 @@ export function detectTimelineFeedFromUrl(
   pagePathname = '/'
 ): TimelineFeed | undefined {
   const pathPart = graphqlUrl.split(/[?#]/, 1)[0] ?? graphqlUrl;
-  if (/HomeLatestTimeline/i.test(pathPart)) {
+  if (/HomeLatest(?:Timeline)?|HomeFollowing/i.test(pathPart)) {
     return 'following';
   }
   if (/HomeTimeline/i.test(pathPart)) {
@@ -2554,6 +2554,15 @@ function locateFocalAuthor(node: any, focalTweetId: string, depth = 0): Extracte
   return undefined;
 }
 
+export interface ProcessGraphqlOptions extends EvaluateTweetOptions {
+  /**
+   * When `false`, evaluates tweets purely read-only without recording into
+   * `SlidingWindowTracker`, `ThreadDuplicateTracker`, or `SessionCopypastaTracker`.
+   * Defaults to `true`.
+   */
+  recordInWindow?: boolean;
+}
+
 /**
  * Recursively traverses an X GraphQL / Relay response payload:
  * - Extracts UserByScreenName / user_result_by_screen_name / timeline author metadata
@@ -2570,7 +2579,7 @@ export function processGraphqlResponsePayload(
   crowdSnapshot?: CrowdBlockSnapshot | null,
   windowTracker?: SlidingWindowTracker,
   duplicateTracker?: ThreadDuplicateTracker,
-  options?: EvaluateTweetOptions
+  options?: ProcessGraphqlOptions
 ): GraphqlProcessResult {
   const result: GraphqlProcessResult = {
     modified: false,
@@ -2585,9 +2594,26 @@ export function processGraphqlResponsePayload(
   }
 
   const scene = detectSceneFromUrl(graphqlUrl, pagePathname);
+  const inferTimelineFeedFromPayload = (): TimelineFeed | undefined => {
+    const home = payload?.data?.home;
+    if (home && typeof home === 'object') {
+      if (home.home_latest_timeline_urt) return 'following';
+      const timelineId = String(
+        home.home_timeline_urt?.id ??
+          home.home_timeline_urt?.timeline?.id ??
+          ''
+      );
+      if (/latest|following|chronological/i.test(timelineId)) {
+        return 'following';
+      }
+      if (home.home_timeline_urt) return 'for_you';
+    }
+    return undefined;
+  };
   const timelineFeed =
     scene === 'timeline'
-      ? detectTimelineFeedFromUrl(graphqlUrl, pagePathname)
+      ? (detectTimelineFeedFromUrl(graphqlUrl, pagePathname) ??
+        inferTimelineFeedFromPayload())
       : undefined;
   const statusMatch = pagePathname.match(
     /\/(?:([a-zA-Z0-9_]{1,15})\/)?status\/(\d+)/
@@ -2598,7 +2624,7 @@ export function processGraphqlResponsePayload(
         .replace(/%22/gi, '"')
         .replace(/%3a/gi, ':')
         .replace(/%20/g, ' ')
-        .match(/focalTweetId"[\s+]*:[\s+]*"(\d+)/i)
+        .match(/(?:focalTweetId|focal_tweet_id)"[\s+]*:[\s+]*"(\d+)/i)
     : null;
   const focalTweetId =
     scene === 'reply' ? (urlFocalMatch?.[1] ?? statusMatch?.[2]) : undefined;
@@ -2614,6 +2640,7 @@ export function processGraphqlResponsePayload(
     typeof options?.viewerUid === 'string' && options.viewerUid.length > 0
       ? options.viewerUid
       : undefined;
+  const shouldRecordInWindow = options?.recordInWindow !== false;
 
   const recordAuthor = (author: ExtractedAuthor) => {
     if (!author.screenName) return;
@@ -2660,11 +2687,14 @@ export function processGraphqlResponsePayload(
     }
   }
 
-  // Check if this is a UserByScreenName / user_result_by_screen_name response
+  // Check if this is a UserByScreenName / user_result_by_screen_name / viewer_v2 response
   const topUserCandidates = [
     payload?.data?.user?.result,
     payload?.data?.user_result_by_screen_name?.result,
+    payload?.data?.user_result_by_rest_id?.result,
     payload?.data?.user_results?.result,
+    payload?.data?.viewer_v2?.user_results?.result,
+    payload?.data?.viewer?.user_results?.result,
   ];
   for (const candidate of topUserCandidates) {
     if (candidate) {
@@ -2830,7 +2860,7 @@ export function processGraphqlResponsePayload(
       config,
       crowdSnapshot,
       windowTracker,
-      true,
+      shouldRecordInWindow,
       activeDuplicateTracker,
       options
     );
@@ -2924,12 +2954,14 @@ export function processGraphqlResponsePayload(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const shouldStripClutterEntry = (entry: any, inDiscoverMore: { active: boolean }): boolean => {
     if (!feedCleaner || !entry || typeof entry !== 'object') return false;
-    const entryId = String(entry.entryId ?? '').trim();
+    const entryId = String(entry.entryId ?? entry.entry_id ?? '').trim();
     const content = entry.content;
     const itemContent = content?.itemContent ?? content?.content;
     const component = String(
       content?.clientEventInfo?.component ??
+        content?.client_event_info?.component ??
         itemContent?.clientEventInfo?.component ??
+        itemContent?.client_event_info?.component ??
         ''
     ).trim();
 
@@ -2949,15 +2981,17 @@ export function processGraphqlResponsePayload(
       const labelText = String(
         itemContent?.text ??
           itemContent?.labelText ??
+          itemContent?.label_text ??
           content?.header?.text ??
           ''
       ).trim();
+      const itemType = itemContent?.itemType ?? itemContent?.item_type;
       const isDiscoverDivider =
         (/^(?:label|separator|heading|cursor-showmorethreads-prompt)-/i.test(
           entryId
         ) ||
           itemContent?.__typename === 'TimelineLabel' ||
-          itemContent?.itemType === 'TimelineLabel') &&
+          itemType === 'TimelineLabel') &&
         (/^(?:discover more|more tweets|more posts|发现更多|發掘更多|もっと見つける|더 찾아보기)$/i.test(
           labelText
         ) ||
@@ -3021,7 +3055,8 @@ export function processGraphqlResponsePayload(
         entryId
       ) ||
         itemContent?.__typename === 'TimelineMessagePrompt' ||
-        itemContent?.itemType === 'TimelineMessagePrompt')
+        (itemContent?.itemType ?? itemContent?.item_type) ===
+          'TimelineMessagePrompt')
     ) {
       return true;
     }
@@ -3065,7 +3100,10 @@ export function processGraphqlResponsePayload(
             // Conversation module / thread module (e.g. replies in TweetDetail)
             if (Array.isArray(content.items)) {
               const moduleId = normalizeConversationModuleId(
-                entry.entryId ?? content.items[0]?.entryId
+                entry.entryId ??
+                  entry.entry_id ??
+                  content.items[0]?.entryId ??
+                  content.items[0]?.entry_id
               );
               let moduleTrusted = false;
               if (scene === 'reply' && moduleId) {
@@ -3116,12 +3154,21 @@ export function processGraphqlResponsePayload(
           }
         }
 
-        // 2. TimelineAddToModule (moduleItems array)
-        if (Array.isArray(instruction.moduleItems)) {
+        // 2. TimelineAddToModule (moduleItems / x-web module_items array)
+        const moduleItemsKey = Array.isArray(instruction.moduleItems)
+          ? 'moduleItems'
+          : Array.isArray(instruction.module_items)
+            ? 'module_items'
+            : null;
+        if (moduleItemsKey) {
+          const modItems = instruction[moduleItemsKey];
           const moduleId = normalizeConversationModuleId(
             instruction.moduleEntryId ??
+              instruction.module_entry_id ??
               instruction.entryId ??
-              instruction.moduleItems[0]?.entryId
+              instruction.entry_id ??
+              modItems[0]?.entryId ??
+              modItems[0]?.entry_id
           );
           let moduleTrusted = false;
           if (scene === 'reply' && moduleId) {
@@ -3131,7 +3178,7 @@ export function processGraphqlResponsePayload(
                 activeDuplicateTracker?.isTrustedModule(scopedModuleKey)
               ) ||
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              instruction.moduleItems.some((modItem: any) =>
+              modItems.some((modItem: any) =>
                 isTrustedConversationItem(
                   modItem?.item?.itemContent ??
                     modItem?.item?.content?.post ??
@@ -3143,8 +3190,8 @@ export function processGraphqlResponsePayload(
             }
           }
 
-          const originalLen = instruction.moduleItems.length;
-          instruction.moduleItems = instruction.moduleItems.filter(
+          const originalLen = modItems.length;
+          instruction[moduleItemsKey] = modItems.filter(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (modItem: any) => {
               const subItemContent =
@@ -3159,7 +3206,7 @@ export function processGraphqlResponsePayload(
               return !shouldStrip;
             }
           );
-          if (instruction.moduleItems.length !== originalLen) {
+          if (instruction[moduleItemsKey].length !== originalLen) {
             result.modified = true;
           }
         }
@@ -3167,7 +3214,9 @@ export function processGraphqlResponsePayload(
         // 3. TimelinePinEntry / TimelineReplaceEntry (singular entry)
         const pinItemContent =
           instruction.entry?.content?.itemContent ??
-          instruction.entry?.content?.content;
+          instruction.entry?.content?.content ??
+          instruction.entry?.content?.item?.content?.post ??
+          instruction.entry?.content?.post;
         if (pinItemContent?.tweet_results) {
           const shouldStrip = handleItemContent(pinItemContent);
           if (shouldStrip) {
@@ -3188,6 +3237,56 @@ export function processGraphqlResponsePayload(
   };
 
   walkObject(payload, 0);
+
+  // Single-tweet Relay responses (e.g. x-web TweetResultByRestId) that lack `instructions`:
+  // read-only metadata hydration (never mutates session trackers or emits timeline interception logs)
+  const topSingleTweetRes =
+    payload?.data?.tweet_result_by_rest_id ?? payload?.data?.tweetResult;
+  if (topSingleTweetRes?.result) {
+    const rawTop = unwrapTweetResult(topSingleTweetRes.result);
+    const topId = String(
+      rawTop?.rest_id ?? topSingleTweetRes.rest_id ?? rawTop?.legacy?.id_str ?? ''
+    );
+    if (!topId || !seenExtractedTweetIds.has(topId)) {
+      const singleTweet = extractTweetFromItemContent(
+        { tweet_results: topSingleTweetRes },
+        scene,
+        focalTweetId,
+        focalAuthor,
+        timelineFeed,
+        true
+      );
+      if (singleTweet) {
+        seenExtractedTweetIds.add(singleTweet.tweetId);
+        recordAuthor(singleTweet.author);
+        if (singleTweet.retweetedAuthor) {
+          recordAuthor(singleTweet.retweetedAuthor);
+        }
+        if (singleTweet.quotedAuthor) {
+          recordAuthor(singleTweet.quotedAuthor);
+        }
+        if (singleTweet.isFocalTweet) {
+          result.focalTweet = singleTweet;
+        } else {
+          const singleDecision = evaluateTweet(
+            singleTweet,
+            config,
+            crowdSnapshot,
+            windowTracker,
+            false,
+            activeDuplicateTracker,
+            options
+          );
+          Object.defineProperty(result.decisionsByTweetId, singleTweet.tweetId, {
+            value: { decision: singleDecision, tweet: singleTweet },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
+    }
+  }
   if (clutterStrippedCount > 0) {
     result.clutterStrippedCount = clutterStrippedCount;
   }
@@ -3306,23 +3405,30 @@ export function extractQuickPeekThreadFromGraphql(
   const isDiscoverEntry = (entry: any, state: { active: boolean }): boolean => {
     if (!entry || typeof entry !== 'object') return false;
     if (state.active) return true;
-    const entryId = String(entry.entryId ?? '').trim();
+    const entryId = String(entry.entryId ?? entry.entry_id ?? '').trim();
     const content = entry.content;
     const itemContent = content?.itemContent ?? content?.content;
     const component = String(
       content?.clientEventInfo?.component ??
+        content?.client_event_info?.component ??
         itemContent?.clientEventInfo?.component ??
+        itemContent?.client_event_info?.component ??
         ''
     ).trim();
     const labelText = String(
-      itemContent?.text ?? itemContent?.labelText ?? content?.header?.text ?? ''
+      itemContent?.text ??
+        itemContent?.labelText ??
+        itemContent?.label_text ??
+        content?.header?.text ??
+        ''
     ).trim();
+    const itemType = itemContent?.itemType ?? itemContent?.item_type;
     if (
       (/^(?:label|separator|heading|cursor-showmorethreads-prompt)-/i.test(
         entryId
       ) ||
         itemContent?.__typename === 'TimelineLabel' ||
-        itemContent?.itemType === 'TimelineLabel') &&
+        itemType === 'TimelineLabel') &&
       (/^(?:discover more|more tweets|more posts|发现更多|發掘更多|もっと見つける|더 찾아보기)$/i.test(
         labelText
       ) ||
@@ -3408,8 +3514,13 @@ export function extractQuickPeekThreadFromGraphql(
             }
           }
         }
-        if (Array.isArray(instruction.moduleItems)) {
-          const moduleTrusted = instruction.moduleItems.some(
+        const modItems = Array.isArray(instruction.moduleItems)
+          ? instruction.moduleItems
+          : Array.isArray(instruction.module_items)
+            ? instruction.module_items
+            : null;
+        if (modItems) {
+          const moduleTrusted = modItems.some(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (modItem: any) =>
               isTrustedModuleItem(
@@ -3418,7 +3529,7 @@ export function extractQuickPeekThreadFromGraphql(
                   modItem?.item?.content
               )
           );
-          for (const modItem of instruction.moduleItems) {
+          for (const modItem of modItems) {
             const subItem =
               modItem?.item?.itemContent ??
               modItem?.item?.content?.post ??
@@ -3428,7 +3539,9 @@ export function extractQuickPeekThreadFromGraphql(
         }
         const pinItem =
           instruction.entry?.content?.itemContent ??
-          instruction.entry?.content?.content;
+          instruction.entry?.content?.content ??
+          instruction.entry?.content?.item?.content?.post ??
+          instruction.entry?.content?.post;
         if (pinItem?.tweet_results) {
           pushItem(pinItem, false);
         }

@@ -594,4 +594,307 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
 
     scriptEl.remove();
   });
+
+  it('x-web: captures self-removing SSR $R["tsr"] scripts via MutationObserver, handles viewer_v2, fetch blocks, non-persisted /graphql, and userAboutAccountHoverCardContentQuery', async () => {
+    document.cookie = 'twid=u%3D555001; ct0=xweb_csrf_token';
+
+    const origReadyState = Object.getOwnPropertyDescriptor(document, 'readyState');
+    Object.defineProperty(document, 'readyState', {
+      configurable: true,
+      get: () => 'loading',
+    });
+
+    const scriptEl = document.createElement('script');
+    scriptEl.src = 'https://abs.twimg.com/x-web/x-web/entry-client-dh7RZk8v.js';
+    document.head.appendChild(scriptEl);
+
+    const aboutChunkUrl = 'https://abs.twimg.com/x-web/x-web/assets/H_Z6HMfw.js';
+    const bmJs = `const Oe=la(()=>E(()=>import("./assets/H_Z6HMfw.js"),__vite__mapDeps([2])),"UserAboutAccountHoverCardContent");const Bm={params:{id:\`9559L3Eb62SZndMSVHIeNw\`,metadata:{},name:\`BookmarkAdd\`,operationKind:\`mutation\`,text:null}};const Unf={params:{id:\`jd_5MSDRzKH4MJ3c4BmrqQ\`,metadata:{},name:\`likeButtonControlUnfavoriteMutation\`,operationKind:\`mutation\`,text:null}};`;
+    const aboutChunkJs = `const I={params:{id:\`ke5rbBICeaUiVPXldR8_5Q\`,metadata:{},name:\`userAboutAccountHoverCardContentQuery\`,operationKind:\`query\`,text:null}};`;
+
+    const fetchedUrls: string[] = [];
+    const fetchedBodies = new Map<string, string>();
+    let bookmarkApiAttempts = 0;
+    window.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      if (typeof init?.body === 'string') {
+        fetchedBodies.set(url, init.body);
+      }
+      if (url.endsWith('/entry-client-dh7RZk8v.js')) {
+        return new Response(bmJs, { status: 200 });
+      }
+      if (url === aboutChunkUrl) {
+        return new Response(aboutChunkJs, { status: 200 });
+      }
+      if (url.startsWith('https://api.x.com/graphql/9559L3Eb62SZndMSVHIeNw/BookmarkAdd')) {
+        bookmarkApiAttempts += 1;
+        return new Response('upstream error', { status: 500 });
+      }
+      if (url.endsWith('/i/api/graphql/9559L3Eb62SZndMSVHIeNw/BookmarkAdd')) {
+        return new Response(JSON.stringify({ data: { tweet_bookmark_put: 'Done' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://api.x.com/graphql/jd_5MSDRzKH4MJ3c4BmrqQ/likeButtonControlUnfavoriteMutation')) {
+        return new Response(JSON.stringify({ data: { unfavorite_tweet: 'Done' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://api.x.com/graphql/ke5rbBICeaUiVPXldR8_5Q/userAboutAccountHoverCardContentQuery')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              user_result_by_screen_name: {
+                result: {
+                  rest_id: '900888',
+                  core: { screen_name: 'xweb_target' },
+                  about_profile: { account_based_in: 'Japan', username_changes: { count: 2 } },
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url === 'https://api.x.com/graphql') {
+        return new Response(
+          JSON.stringify({
+            data: {
+              viewer_v2: {
+                user_results: {
+                  result: {
+                    rest_id: '555001',
+                    core: { screen_name: 'xweb_viewer', created_at_ms: 1577836800000 },
+                    relationship_counts: { followers: 321 },
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/blocks/create.json')) {
+        return new Response(
+          JSON.stringify({ id_str: '900888', blocking: true }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof window.fetch;
+
+    const graphqlEvents: Array<Record<string, any>> = [];
+    const viewerEvents: Array<Record<string, any>> = [];
+    const nativeBlockEvents: Array<Record<string, any>> = [];
+    const onGql = (e: Event) => graphqlEvents.push((e as CustomEvent).detail);
+    const onViewer = (e: Event) => viewerEvents.push((e as CustomEvent).detail);
+    const onBlock = (e: Event) => nativeBlockEvents.push((e as CustomEvent).detail);
+    window.addEventListener('KXC_GRAPHQL_PROCESSED', onGql);
+    window.addEventListener('KXC_VIEWER_DETECTED', onViewer);
+    window.addEventListener('KXC_NATIVE_BLOCK_DETECTED', onBlock);
+
+    try {
+      main();
+
+      // 1. Append an inline TanStack Start SSR script and immediately remove it (mimics document.currentScript.remove())
+      const ssrInnerJson = JSON.stringify({
+        data: {
+          user_result_by_screen_name: {
+            result: {
+              __typename: 'User',
+              rest_id: '900888',
+              core: { screen_name: 'xweb_target', name: 'XWeb Target' },
+              profile_user_originals_timeline: {
+                timeline: {
+                  instructions: [
+                    {
+                      __typename: 'TimelineAddEntries',
+                      entries: [
+                        {
+                          entry_id: 'tweet-2130999000111',
+                          content: {
+                            __typename: 'TimelineTimelineItem',
+                            content: {
+                              __typename: 'TimelineTweet',
+                              tweet_results: {
+                                rest_id: '2130999000111',
+                                result: {
+                                  __typename: 'Tweet',
+                                  rest_id: '2130999000111',
+                                  details: { full_text: 'SSR streamed x-web post', created_at_ms: 1796843315000 },
+                                  core: {
+                                    user_results: {
+                                      result: {
+                                        __typename: 'User',
+                                        rest_id: '900888',
+                                        core: { screen_name: 'xweb_target', name: 'XWeb Target' },
+                                      },
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      });
+      const ssrScript = document.createElement('script');
+      ssrScript.textContent = `(self.$R=self.$R||{})["tsr"]={21:{next(){}}};($R=>$R[21].next($R[23]={kind:1,requestId:2,key:"PZRk{\\"__relay_internal__pv__replydownvoteenabledrelayprovider\\":false}",value:{kind:"Result.Ok",value:${JSON.stringify(ssrInnerJson)}}}))($R["tsr"]);document.currentScript&&document.currentScript.remove()`;
+      document.body.appendChild(ssrScript);
+      if (ssrScript.isConnected) ssrScript.remove();
+
+      // Flush MutationObserver microtask
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 10));
+
+      // Pre-sync pass hydrates decisions/authors with zero premature logs and without mutating trackers
+      expect(
+        graphqlEvents.some((ev) => Boolean(ev.decisionsByTweetId?.['2130999000111']))
+      ).toBe(true);
+      expect(graphqlEvents[graphqlEvents.length - 1]?.interceptedLogs).toEqual([]);
+
+      // First KXC_SYNC_STATE executes the single authoritative SSR pass with synced config:
+      // 1) blocked SSR tweet produces exactly 1 interception log (no log loss on boot race)
+      // 2) sliding window count is only recorded once (does NOT false-trigger maxPostsInWindow: 1)
+      const beforeSyncCount = graphqlEvents.length;
+      const syncCfg = createDefaultConfig('standard');
+      syncCfg.localBlocklistUids = {
+        '900888': { uid: '900888', screenName: 'xweb_target', addedAt: Date.now() },
+      };
+      syncCfg.rules.highFrequency = {
+        ...syncCfg.rules.highFrequency,
+        enabled: true,
+        slidingWindowEnabled: true,
+        slidingWindowHours: 1,
+        slidingWindowMaxTweets: 1,
+      };
+      window.dispatchEvent(
+        new CustomEvent('KXC_SYNC_STATE', {
+          detail: {
+            config: syncCfg,
+            crowdSnapshot: createDefaultCrowdSnapshot(),
+          },
+        })
+      );
+      expect(graphqlEvents.length).toBe(beforeSyncCount + 1);
+      const replayEvent = graphqlEvents[graphqlEvents.length - 1];
+      expect(replayEvent?.interceptedLogs).toHaveLength(1);
+      expect(replayEvent?.interceptedLogs?.[0]?.tweetId).toBe('2130999000111');
+      expect(replayEvent?.decisionsByTweetId?.['2130999000111']?.decision.ruleId).toBe(
+        'local_blocklist'
+      );
+
+      // 2. Non-persisted POST https://api.x.com/graphql + viewer_v2
+      await window.fetch('https://api.x.com/graphql', { method: 'POST', body: '{}' });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(
+        viewerEvents.some(
+          (v) => v.restId === '555001' && v.screenName === 'xweb_viewer'
+        )
+      ).toBe(true);
+
+      // 3. Native block via window.fetch (/blocks/create.json)
+      await window.fetch('https://api.x.com/1.1/blocks/create.json', {
+        method: 'POST',
+        body: 'user_id=900888',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(nativeBlockEvents.some((b) => b.targetUid === '900888')).toBe(true);
+
+      // 4. FETCH_ABOUT_ACCOUNT resolves x-web lazy userAboutAccountHoverCardContentQuery
+      const aboutRes = await new Promise<Record<string, any>>((resolve) => {
+        const handler = (ev: Event) => {
+          const d = (ev as CustomEvent).detail;
+          if (d?.requestId === 'req-xweb-about-1') {
+            window.removeEventListener('KXC_MAIN_RESULT', handler);
+            resolve(d);
+          }
+        };
+        window.addEventListener('KXC_MAIN_RESULT', handler);
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_COMMAND', {
+            detail: {
+              command: 'FETCH_ABOUT_ACCOUNT',
+              requestId: 'req-xweb-about-1',
+              targetUid: '900888',
+              screenName: 'xweb_target',
+            },
+          })
+        );
+      });
+      expect(aboutRes.ok).toBe(true);
+      expect(aboutRes.aboutAccount?.basedIn).toBe('Japan');
+      expect(aboutRes.aboutAccount?.usernameChangeCount).toBe(2);
+      expect(
+        fetchedUrls.some((u) =>
+          u.startsWith(
+            'https://api.x.com/graphql/ke5rbBICeaUiVPXldR8_5Q/userAboutAccountHoverCardContentQuery'
+          )
+        )
+      ).toBe(true);
+
+      // 5. NATIVE_TWEET_ACTION resolves x-web Relay mutation aliases (`BookmarkAdd` + `likeButtonControlUnfavoriteMutation`),
+      //    sends camelCase `{ tweetId }`, and falls back from api.x.com 500 to same-origin /i/api
+      const runCmd = (detail: Record<string, unknown>) =>
+        new Promise<Record<string, any>>((resolve) => {
+          const handler = (ev: Event) => {
+            const d = (ev as CustomEvent).detail;
+            if (d?.requestId === detail.requestId) {
+              window.removeEventListener('KXC_MAIN_RESULT', handler);
+              resolve(d);
+            }
+          };
+          window.addEventListener('KXC_MAIN_RESULT', handler);
+          window.dispatchEvent(new CustomEvent('KXC_MAIN_COMMAND', { detail }));
+        });
+      const bmRes = await runCmd({
+        command: 'NATIVE_TWEET_ACTION',
+        requestId: 'req-xweb-bm-1',
+        tweetId: '2130999000111',
+        tweetAction: 'bookmark',
+      });
+      expect(bmRes.ok).toBe(true);
+      expect(bookmarkApiAttempts).toBe(1);
+      const bmBody = fetchedBodies.get(
+        'https://api.x.com/graphql/9559L3Eb62SZndMSVHIeNw/BookmarkAdd'
+      );
+      expect(JSON.parse(bmBody ?? '{}')).toEqual({
+        variables: { tweetId: '2130999000111' },
+        queryId: '9559L3Eb62SZndMSVHIeNw',
+      });
+
+      const unfavRes = await runCmd({
+        command: 'NATIVE_TWEET_ACTION',
+        requestId: 'req-xweb-unfav-1',
+        tweetId: '2130999000111',
+        tweetAction: 'unfavorite',
+      });
+      expect(unfavRes.ok).toBe(true);
+      const unfavBody = fetchedBodies.get(
+        'https://api.x.com/graphql/jd_5MSDRzKH4MJ3c4BmrqQ/likeButtonControlUnfavoriteMutation'
+      );
+      expect(JSON.parse(unfavBody ?? '{}')).toEqual({
+        variables: { tweetId: '2130999000111' },
+        queryId: 'jd_5MSDRzKH4MJ3c4BmrqQ',
+      });
+    } finally {
+      window.removeEventListener('KXC_GRAPHQL_PROCESSED', onGql);
+      window.removeEventListener('KXC_VIEWER_DETECTED', onViewer);
+      window.removeEventListener('KXC_NATIVE_BLOCK_DETECTED', onBlock);
+      if (origReadyState) {
+        Object.defineProperty(document, 'readyState', origReadyState);
+      }
+      scriptEl.remove();
+    }
+  });
 });

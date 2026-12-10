@@ -86,7 +86,8 @@ export function detectXPageDark(
     }
     const html = doc.documentElement;
     if (!html) return false;
-    if (html.dataset?.theme === 'dark') return true;
+    if (html.dataset?.theme === 'dark' || html.dataset?.theme === 'dim')
+      return true;
     if (html.dataset?.theme === 'light') return false;
     const inlineStyle = html.getAttribute('style') ?? '';
     if (/color-scheme\s*:\s*dark/i.test(inlineStyle)) return true;

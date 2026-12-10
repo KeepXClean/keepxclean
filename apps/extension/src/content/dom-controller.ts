@@ -159,11 +159,138 @@ function captureDomVideoHandoff(
   };
 }
 
+function isInsideQuotedTweet(el: Element, article: HTMLElement): boolean {
+  const closestArt = el.closest('article');
+  if (closestArt && closestArt !== article) return true;
+  const qLink = el.closest('div[role="link"]');
+  return Boolean(qLink && qLink !== article && article.contains(qLink));
+}
+
+function isTweetArticle(el: Element | null | undefined): el is HTMLElement {
+  if (!(el instanceof HTMLElement) || el.tagName !== 'ARTICLE') return false;
+  const testId = el.getAttribute('data-testid');
+  if (testId === 'tweet') return true;
+  if (testId !== null) return false;
+  // In x-web, quoted tweets are nested <article> elements inside the outer tweet <article>
+  if (el.parentElement?.closest('article')) return false;
+  if (el.parentElement?.getAttribute('data-href')?.includes('/status/')) {
+    return true;
+  }
+  if (el.querySelector('[data-post-avatar]')) return true;
+  const statusLinks = el.querySelectorAll<HTMLAnchorElement>(
+    'a[href*="/status/"]'
+  );
+  for (const a of statusLinks) {
+    if (a.closest('article') === el) return true;
+  }
+  return false;
+}
+
+function isQuickPeekCardArticle(
+  el: Element | null | undefined
+): el is HTMLElement {
+  if (!(el instanceof HTMLElement) || el.tagName !== 'ARTICLE') return false;
+  if (el.getAttribute('data-testid') === 'notification') return true;
+  return isTweetArticle(el);
+}
+
+function queryAllTweetArticles(root: ParentNode = document): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const candidates = root.querySelectorAll<HTMLElement>('article');
+  for (const el of candidates) {
+    if (isTweetArticle(el)) out.push(el);
+  }
+  return out;
+}
+
+function findClosestTweetArticle(node: Element | null): HTMLElement | null {
+  let cur: Element | null = node?.closest('article') ?? null;
+  while (cur) {
+    if (isTweetArticle(cur)) return cur;
+    cur = cur.parentElement?.closest('article') ?? null;
+  }
+  return null;
+}
+
+function extractArticleStatusHref(article: HTMLElement): string | undefined {
+  const ownLinks = Array.from(
+    article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')
+  ).filter((a) => !isInsideQuotedTweet(a, article));
+  const timeLink = ownLinks.find((a) => Boolean(a.querySelector('time')));
+  if (timeLink) {
+    const href = timeLink.getAttribute('href') ?? undefined;
+    if (href && /\/[a-zA-Z0-9_]{1,15}\/status\/\d+/.test(href)) return href;
+  }
+  const parentDataHref = article.parentElement?.getAttribute('data-href');
+  if (
+    parentDataHref &&
+    /\/[a-zA-Z0-9_]{1,15}\/status\/\d+/.test(parentDataHref)
+  ) {
+    return parentDataHref;
+  }
+  const visibleOwnLink = ownLinks.find((a) =>
+    Boolean((a.textContent ?? '').trim())
+  );
+  if (visibleOwnLink) {
+    return visibleOwnLink.getAttribute('href') ?? undefined;
+  }
+  return ownLinks[0]?.getAttribute('href') ?? undefined;
+}
+
+function hasSvgIcon(el: Element, iconNames: readonly string[]): boolean {
+  const uses = el.querySelectorAll('use');
+  for (const u of uses) {
+    const href = u.getAttribute('href') ?? u.getAttribute('xlink:href') ?? '';
+    for (const name of iconNames) {
+      if (href === `#${name}`) return true;
+    }
+  }
+  const svgs = el.querySelectorAll('svg[data-icon]');
+  for (const s of svgs) {
+    const icon = s.getAttribute('data-icon') ?? '';
+    if (iconNames.includes(icon)) return true;
+  }
+  return false;
+}
+
+function findOwnArticleButtonByIcon(
+  article: HTMLElement,
+  iconNames: readonly string[]
+): HTMLElement | null {
+  const buttons = article.querySelectorAll<HTMLElement>(
+    'button, [role="button"]'
+  );
+  for (const btn of buttons) {
+    if (isInsideQuotedTweet(btn, article)) continue;
+    if (hasSvgIcon(btn, iconNames)) return btn;
+  }
+  return null;
+}
+
+function findPrimaryNavElement(): HTMLElement | null {
+  const legacy = document.querySelector<HTMLElement>(
+    'header nav[role="navigation"]'
+  );
+  if (legacy) return legacy;
+  const navs = document.querySelectorAll<HTMLElement>('nav');
+  for (const nav of navs) {
+    if (
+      nav.querySelector('a[href="/home"]') &&
+      (nav.querySelector('a[href="/explore"]') ||
+        nav.querySelector('a[href="/notifications"]'))
+    ) {
+      return nav;
+    }
+  }
+  return null;
+}
+
 function isExternalTimelineAnchor(anchor: HTMLAnchorElement): boolean {
   if (
     anchor.closest(
       '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"]'
-    )
+    ) ||
+    anchor.querySelector('img[src*="pbs.twimg.com/media/"], video')
   ) {
     return false;
   }
@@ -199,7 +326,7 @@ function captureDomPhotoEntries(
     if (
       rawSrc.includes('/profile_images/') ||
       rawSrc.includes('/emoji/') ||
-      img.closest('[data-testid="Tweet-User-Avatar"]')
+      img.closest('[data-testid="Tweet-User-Avatar"], .x-avatar')
     ) {
       continue;
     }
@@ -632,21 +759,37 @@ function resolveQuickAnchor(article: HTMLElement):
       hasGrokGap: boolean;
     }
   | undefined {
-  const caret = article.querySelector<HTMLElement>('[data-testid="caret"]');
-  if (!caret?.parentElement) return undefined;
+  const caret =
+    article.querySelector<HTMLElement>('[data-testid="caret"]') ??
+    findOwnArticleButtonByIcon(article, ['icon-more-dots-hor']);
+  if (!caret?.parentElement || isInsideQuotedTweet(caret, article)) {
+    return undefined;
+  }
 
   let caretBranch: HTMLElement = caret;
   let cur: HTMLElement | null = caret.parentElement;
   for (let depth = 0; depth < 6 && cur && cur !== article; depth++) {
     if (
       cur.querySelector('[data-testid="User-Name"]') ||
-      cur.querySelector('time')
+      cur.querySelector('time') ||
+      cur.querySelector('[data-post-avatar]') ||
+      cur.querySelector('a[href*="/status/"]')
     ) {
       break;
     }
-    const grokBtn = cur.querySelector<HTMLElement>(
+    let grokBtn = cur.querySelector<HTMLElement>(
       'button[aria-label*="grok" i], [role="button"][aria-label*="grok" i], [data-testid*="grok" i]'
     );
+    if (!grokBtn) {
+      for (const b of cur.querySelectorAll<HTMLElement>(
+        'button, [role="button"]'
+      )) {
+        if (hasSvgIcon(b, ['icon-logo-grok'])) {
+          grokBtn = b;
+          break;
+        }
+      }
+    }
     if (grokBtn && grokBtn !== caret && !caretBranch.contains(grokBtn)) {
       let grokBranch: HTMLElement = grokBtn;
       while (grokBranch.parentElement && grokBranch.parentElement !== cur) {
@@ -692,7 +835,54 @@ function resolveSubHeaderAnchor(article: HTMLElement):
   const userName = article.querySelector<HTMLElement>(
     '[data-testid="User-Name"]'
   );
-  if (!userName?.parentElement) return undefined;
+  if (!userName?.parentElement) {
+    // x-web fallback: locate the header row (e.g. `@container/post` flex row) that contains
+    // both the author link / timestamp and the More button without enclosing tweet body or avatar rail.
+    const moreBtn = findOwnArticleButtonByIcon(article, ['icon-more-dots-hor']);
+    const ownStatusLink = Array.from(
+      article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')
+    ).find(
+      (a) =>
+        !isInsideQuotedTweet(a, article) && Boolean((a.textContent ?? '').trim())
+    );
+    const seed = ownStatusLink ?? moreBtn;
+    if (!seed?.parentElement) return undefined;
+
+    const enclosesTweetBody = (el: HTMLElement): boolean =>
+      Boolean(
+        el.querySelector('[data-post-avatar]') ||
+          el.querySelector('video') ||
+          el.querySelector('img[src*="pbs.twimg.com/media/"]') ||
+          el.querySelector('div[lang]') ||
+          el.querySelector('article') ||
+          hasSvgIcon(el, ['icon-reply', 'icon-repost', 'icon-heart'])
+      );
+
+    let headerRow: HTMLElement | undefined;
+    let cur: HTMLElement | null = seed.parentElement;
+    for (let depth = 0; depth < 7 && cur && cur !== article; depth++) {
+      if (enclosesTweetBody(cur)) break;
+      const hasAuthorProfileLink = Array.from(
+        cur.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')
+      ).some((a) => /^\/[a-zA-Z0-9_]{1,15}\/?$/.test(a.getAttribute('href') ?? ''));
+      if (hasAuthorProfileLink) {
+        headerRow = cur;
+        if (moreBtn && cur.contains(moreBtn)) {
+          break;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    if (!headerRow?.parentElement || headerRow.parentElement === article) {
+      return undefined;
+    }
+    return {
+      parent: headerRow.parentElement,
+      before: nextNonKxcSibling(headerRow),
+      tightStack: true,
+      pullUpPx: 0,
+    };
+  }
 
   let headerRow: HTMLElement = userName;
   let cur: HTMLElement | null = userName.parentElement;
@@ -758,6 +948,7 @@ interface ArticleRecord {
   tweetId: string;
   article: HTMLElement;
   cell: HTMLElement;
+  collapseTarget: HTMLElement;
   quick?: InlineItem;
   badge?: InlineItem;
   collapse?: InlineItem;
@@ -814,17 +1005,17 @@ export class DomController {
   ) {
     this.style.textContent = [
       '[data-kxc-hidden="true"]{display:none!important}',
-      'article[data-testid="tweet"] kxc-inline[data-kxc-kind="quick"]{opacity:0;pointer-events:none;transition:opacity .14s ease}',
-      'article[data-testid="tweet"]:hover kxc-inline[data-kxc-kind="quick"],article[data-testid="tweet"]:focus-within kxc-inline[data-kxc-kind="quick"]{opacity:1;pointer-events:auto}',
-      '@media (hover:none){article[data-testid="tweet"] kxc-inline[data-kxc-kind="quick"]{opacity:.85;pointer-events:auto}}',
-      'article[data-testid="tweet"][data-kxc-expanded="true"]{background-color:#f4f7f5!important;box-shadow:inset 3px 0 0 #b8cbc0!important;transition:background-color .15s ease}',
-      'article[data-testid="tweet"][data-kxc-expanded="true"]:hover{background-color:#eef3f0!important}',
-      'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"],html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"]{background-color:rgba(184,203,192,.08)!important;box-shadow:inset 3px 0 0 #4f6b5c!important}',
-      'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover,html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover{background-color:rgba(184,203,192,.12)!important}',
-      'html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] [aria-label*="Trending" i],html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] section:has([data-testid="trend"]){display:none!important}',
-      'html[data-kxc-hide-wtf="true"] [data-testid="sidebarColumn"] aside:has([data-testid="UserCell"]){display:none!important}',
-      'html[data-kxc-hide-grok-fab="true"] [data-testid="GrokDrawer"],html[data-kxc-hide-grok-fab="true"] [data-testid="grokDrawer"],html[data-kxc-hide-grok-fab="true"] div[style*="position: fixed"]:has([aria-label*="Grok" i]){display:none!important}',
-      'html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] header nav[role="navigation"] a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] header nav[aria-label] a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] header nav a[data-testid="premium-signup-tab"]{display:none!important}',
+      'article[data-testid="tweet"] kxc-inline[data-kxc-kind="quick"],article[data-kxc-tweet="true"] kxc-inline[data-kxc-kind="quick"]{opacity:0;pointer-events:none;transition:opacity .14s ease}',
+      'article[data-testid="tweet"]:hover kxc-inline[data-kxc-kind="quick"],article[data-testid="tweet"]:focus-within kxc-inline[data-kxc-kind="quick"],article[data-kxc-tweet="true"]:hover kxc-inline[data-kxc-kind="quick"],article[data-kxc-tweet="true"]:focus-within kxc-inline[data-kxc-kind="quick"]{opacity:1;pointer-events:auto}',
+      '@media (hover:none){article[data-testid="tweet"] kxc-inline[data-kxc-kind="quick"],article[data-kxc-tweet="true"] kxc-inline[data-kxc-kind="quick"]{opacity:.85;pointer-events:auto}}',
+      'article[data-testid="tweet"][data-kxc-expanded="true"],article[data-kxc-tweet="true"][data-kxc-expanded="true"]{background-color:#f4f7f5!important;box-shadow:inset 3px 0 0 #b8cbc0!important;transition:background-color .15s ease}',
+      'article[data-testid="tweet"][data-kxc-expanded="true"]:hover,article[data-kxc-tweet="true"][data-kxc-expanded="true"]:hover{background-color:#eef3f0!important}',
+      'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"],html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"],html[style*="color-scheme: dark"] article[data-kxc-tweet="true"][data-kxc-expanded="true"],html[data-kxc-x-dark="true"] article[data-kxc-tweet="true"][data-kxc-expanded="true"]{background-color:rgba(184,203,192,.08)!important;box-shadow:inset 3px 0 0 #4f6b5c!important}',
+      'html[style*="color-scheme: dark"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover,html[data-kxc-x-dark="true"] article[data-testid="tweet"][data-kxc-expanded="true"]:hover,html[style*="color-scheme: dark"] article[data-kxc-tweet="true"][data-kxc-expanded="true"]:hover,html[data-kxc-x-dark="true"] article[data-kxc-tweet="true"][data-kxc-expanded="true"]:hover{background-color:rgba(184,203,192,.12)!important}',
+      'html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] [aria-label*="Trending" i],html[data-kxc-hide-trends="true"] [data-testid="sidebarColumn"] section:has([data-testid="trend"]),html[data-kxc-hide-trends="true"] aside section:has(a[href*="/i/trends"]),html[data-kxc-hide-trends="true"] aside section:has(a[href*="/i/trending/"]),html[data-kxc-hide-trends="true"] aside section:has(a[href^="/explore"]),html[data-kxc-hide-trends="true"] aside section:has(a[href^="/search?"]):not(:has([data-who-to-follow])):not(:has(a[href^="/i/connect_people"])){display:none!important}',
+      'html[data-kxc-hide-wtf="true"] [data-testid="sidebarColumn"] aside:has([data-testid="UserCell"]),html[data-kxc-hide-wtf="true"] aside section:has([data-who-to-follow]),html[data-kxc-hide-wtf="true"] aside section:has(a[href^="/i/connect_people"]){display:none!important}',
+      'html[data-kxc-hide-grok-fab="true"] [data-testid="GrokDrawer"],html[data-kxc-hide-grok-fab="true"] [data-testid="grokDrawer"],html[data-kxc-hide-grok-fab="true"] div[style*="position: fixed"]:has([aria-label*="Grok" i]),html[data-kxc-hide-grok-fab="true"] div[role="region"][aria-label*="Grok" i],html[data-kxc-hide-grok-fab="true"] div[aria-label*="Grok" i]:has(> button[aria-label*="Grok" i]),html[data-kxc-hide-grok-fab="true"] button[aria-label="Expand Grok"],html[data-kxc-hide-grok-fab="true"] div:has(> button[aria-label="Expand Grok"]){display:none!important}',
+      'html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/grok?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/i/premium"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium-business"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/jobs?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[data-testid="premium-signup-tab"]{display:none!important}',
     ].join('\n');
     document.documentElement.append(this.style);
     this.syncPageTheme(true);
@@ -944,7 +1135,8 @@ export class DomController {
     else root.removeAttribute('data-kxc-hide-trends');
     if (uc?.hideSidebarWhoToFollow) root.dataset.kxcHideWtf = 'true';
     else root.removeAttribute('data-kxc-hide-wtf');
-    if (uc?.hideFloatingGrok) root.dataset.kxcHideGrokFab = 'true';
+    const onGrokRoute = /^\/(?:i\/)?grok(?:\/|$)/i.test(location.pathname);
+    if (uc?.hideFloatingGrok && !onGrokRoute) root.dataset.kxcHideGrokFab = 'true';
     else root.removeAttribute('data-kxc-hide-grok-fab');
     if (uc?.hideLeftNavBloat) root.dataset.kxcHideLeftNavBloat = 'true';
     else root.removeAttribute('data-kxc-hide-left-nav-bloat');
@@ -958,9 +1150,9 @@ export class DomController {
     if (location.pathname !== '/home' && location.pathname !== '/') {
       return;
     }
-    const primary = document.querySelector<HTMLElement>(
-      '[data-testid="primaryColumn"]'
-    );
+    const primary =
+      document.querySelector<HTMLElement>('[data-testid="primaryColumn"]') ??
+      document.querySelector<HTMLElement>('main');
     const tablist = primary?.querySelector<HTMLElement>('[role="tablist"]');
     const tabs = tablist?.querySelectorAll<HTMLElement>('[role="tab"]');
     if (!tabs || tabs.length < 2) return;
@@ -1068,6 +1260,7 @@ export class DomController {
   }
   private restore(record: ArticleRecord) {
     record.cell.removeAttribute('data-kxc-hidden');
+    record.collapseTarget.removeAttribute('data-kxc-hidden');
     record.article.removeAttribute('data-kxc-hidden');
     record.article.removeAttribute('data-kxc-expanded');
     this.remove(record.collapse);
@@ -1120,7 +1313,9 @@ export class DomController {
     authors: Record<string, { author: ExtractedAuthor }>,
     focalTweet?: ExtractedTweet
   ) {
+    let hasChanges = false;
     if (focalTweet && isValidTweet(focalTweet) && focalTweet.tweetId) {
+      hasChanges = true;
       this.tweets.set(focalTweet.tweetId, focalTweet);
       if (focalTweet.author?.screenName) {
         this.authors.set(
@@ -1138,6 +1333,7 @@ export class DomController {
           const tweetProp = readOwnData(infoProp.value, 'tweet');
           if (!tweetProp.ok || !isValidTweet(tweetProp.value)) continue;
           const tweet = tweetProp.value;
+          hasChanges = true;
           const prior = this.tweets.get(id);
           if (tweet.scene === 'timeline' || tweet.scene === 'search') {
             const cpObs = this.copypastaTracker.observe(tweet, true);
@@ -1200,6 +1396,7 @@ export class DomController {
           const author = authorProp.value;
           const key = handle.toLowerCase();
           if (PROTO_POLLUTION_KEYS.has(key)) continue;
+          hasChanges = true;
           const prior = this.authors.get(key);
           this.authors.set(key, prior ? mergeAuthors(prior, author) : author);
         } catch {
@@ -1207,6 +1404,7 @@ export class DomController {
         }
       }
     }
+    if (!hasChanges) return;
     while (this.tweets.size > MAX_CACHED_TWEETS)
       this.tweets.delete(this.tweets.keys().next().value!);
     while (this.authors.size > MAX_CACHED_AUTHORS)
@@ -1280,13 +1478,10 @@ export class DomController {
   }
   private process(article: HTMLElement) {
     if (!this.config) return;
-    const link =
-      [
-        ...article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
-      ].find((x) => !!x.querySelector('time')) ||
-      article.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
-    const match = link?.getAttribute('href')?.match(/\/([\w]+)\/status\/(\d+)/);
+    const statusHref = extractArticleStatusHref(article);
+    const match = statusHref?.match(/\/([\w]+)\/status\/(\d+)/);
     if (!match) {
+      article.removeAttribute('data-kxc-tweet');
       const obsolete = this.articles.get(article);
       if (obsolete) {
         this.restore(obsolete);
@@ -1296,9 +1491,15 @@ export class DomController {
       }
       return;
     }
+    article.dataset.kxcTweet = 'true';
     const [, handle, id] = match;
     let record = this.articles.get(article);
-    if (record && (record.tweetId !== id || !record.cell.isConnected)) {
+    if (
+      record &&
+      (record.tweetId !== id ||
+        !record.cell.isConnected ||
+        !record.collapseTarget.isConnected)
+    ) {
       this.restore(record);
       this.remove(record.quick);
       this.remove(record.badge);
@@ -1306,12 +1507,26 @@ export class DomController {
       record = undefined;
     }
     if (!record) {
+      const legacyCell = article.closest<HTMLElement>(
+        '[data-testid="cellInnerDiv"]'
+      );
+      const xwebWrapper =
+        !legacyCell &&
+        article.parentElement?.matches('[role="link"][data-href]') &&
+        article.parentElement.parentElement
+          ? article.parentElement
+          : undefined;
+      const collapseTarget = xwebWrapper ?? article;
+      const cell =
+        legacyCell ??
+        (xwebWrapper?.parentElement?.tagName === 'LI'
+          ? xwebWrapper.parentElement
+          : collapseTarget);
       record = {
         tweetId: id,
         article,
-        cell:
-          article.closest<HTMLElement>('[data-testid="cellInnerDiv"]') ||
-          article,
+        cell,
+        collapseTarget,
         expanded: false,
       };
       this.articles.set(article, record);
@@ -1335,36 +1550,41 @@ export class DomController {
       record.cell.dataset.kxcHidden = 'true';
     } else if (decision.action === 'collapse') {
       record.cell.removeAttribute('data-kxc-hidden');
+      const collapseParent = record.collapseTarget.parentElement;
       if (
-        !record.collapse ||
-        !(record.collapse.container.getRootNode() as ShadowRoot).host
-          .isConnected
+        collapseParent &&
+        (!record.collapse ||
+          !(record.collapse.container.getRootNode() as ShadowRoot).host
+            .isConnected)
       )
         record.collapse = this.create(
           'collapse',
-          article.parentElement!,
-          article
+          collapseParent,
+          record.collapseTarget
         );
-      record.collapse = {
-        ...record.collapse,
-        author,
-        tweet,
-        decision,
-        expanded: record.expanded,
-        toggle: () => {
-          const current = this.articles.get(article);
-          if (current) {
-            current.expanded = !current.expanded;
-            this.process(article);
-            this.emit();
-          }
-        },
-      };
+      if (record.collapse) {
+        record.collapse = {
+          ...record.collapse,
+          author,
+          tweet,
+          decision,
+          expanded: record.expanded,
+          toggle: () => {
+            const current = this.articles.get(article);
+            if (current) {
+              current.expanded = !current.expanded;
+              this.process(article);
+              this.emit();
+            }
+          },
+        };
+      }
       if (record.expanded) {
+        record.collapseTarget.removeAttribute('data-kxc-hidden');
         article.removeAttribute('data-kxc-hidden');
         article.dataset.kxcExpanded = 'true';
       } else {
-        article.dataset.kxcHidden = 'true';
+        record.collapseTarget.dataset.kxcHidden = 'true';
         article.removeAttribute('data-kxc-expanded');
       }
     }
@@ -1750,9 +1970,7 @@ export class DomController {
   }
   private globals() {
     const shouldShowNav = this.config?.showSidebarNavEntry !== false;
-    const nav = shouldShowNav
-      ? document.querySelector<HTMLElement>('header nav[role="navigation"]')
-      : null;
+    const nav = shouldShowNav ? findPrimaryNavElement() : null;
     if (
       this.nav &&
       (!nav ||
@@ -1814,7 +2032,7 @@ export class DomController {
     this.syncNavAppearance();
     const rawHandle = location.pathname
       .match(
-        /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|media|highlights|likes|articles))?\/?$/
+        /^\/([a-zA-Z0-9_]{1,15})(?:\/(?:with_replies|replies|reposts|media|highlights|likes|articles))?\/?$/
       )?.[1]
       ?.toLowerCase();
     const handle =
@@ -1832,6 +2050,7 @@ export class DomController {
     const nameHeader = findHeaderEl('UserName');
     let targetParent: HTMLElement | undefined;
     let beforeNode: HTMLElement | undefined;
+    let isXWebProfileMount = false;
     if (
       nameHeader?.parentElement &&
       nameHeader.parentElement.tagName !== 'MAIN'
@@ -1855,8 +2074,34 @@ export class DomController {
       targetParent = rawAfter.parentElement;
       beforeNode =
         (rawAfter.nextElementSibling as HTMLElement | null) ?? undefined;
-    } else {
+    } else if (nameHeader) {
       targetParent = nameHeader;
+    } else if (
+      handle &&
+      author &&
+      !document.querySelector('[data-testid="primaryColumn"]')
+    ) {
+      // x-web profile layout: insert right before the profile Posts/Replies/Media tablist container inside <main>
+      const mainEl = document.querySelector<HTMLElement>('main');
+      const profileTablist = mainEl
+        ? Array.from(mainEl.querySelectorAll<HTMLElement>('[role="tablist"]')).find(
+            (el) => !el.closest('article')
+          )
+        : undefined;
+      if (mainEl && profileTablist) {
+        let tabWrapper: HTMLElement = profileTablist;
+        while (
+          tabWrapper.parentElement &&
+          tabWrapper.parentElement !== mainEl
+        ) {
+          tabWrapper = tabWrapper.parentElement;
+        }
+        if (tabWrapper.parentElement === mainEl) {
+          targetParent = mainEl;
+          beforeNode = tabWrapper;
+          isXWebProfileMount = true;
+        }
+      }
     }
 
     const profileEval =
@@ -1890,6 +2135,10 @@ export class DomController {
       } else if (currentHost.nextElementSibling !== (beforeNode ?? null)) {
         targetParent.insertBefore(currentHost, beforeNode ?? null);
       }
+      const profileHost = (this.profile.container.getRootNode() as ShadowRoot)
+        .host as HTMLElement;
+      profileHost.style.padding = isXWebProfileMount ? '0 16px' : '';
+      profileHost.style.boxSizing = isXWebProfileMount ? 'border-box' : '';
       this.profile = {
         ...this.profile,
         author,
@@ -1901,21 +2150,55 @@ export class DomController {
       };
     }
 
-    // Native X HoverCard bottom X-Ray Dock (#layers [data-testid="HoverCard"])
-    const hoverCardEl = document.querySelector<HTMLElement>(
+    // Native X HoverCard bottom X-Ray Dock (legacy #layers [data-testid="HoverCard"] + x-web Base UI portal)
+    let hoverCardEl = document.querySelector<HTMLElement>(
       '[data-testid="HoverCard"]'
     );
     let hoverAuthor: ExtractedAuthor | undefined;
-    if (hoverCardEl && this.config?.enabled) {
-      const links = hoverCardEl.querySelectorAll<HTMLAnchorElement>('a[href]');
+    const findAuthorInHoverCard = (
+      el: HTMLElement
+    ): ExtractedAuthor | undefined => {
+      const links = el.querySelectorAll<HTMLAnchorElement>('a[href]');
       for (const a of links) {
         const href = a.getAttribute('href') ?? '';
         const m = href.match(/^\/([a-zA-Z0-9_]{1,15})\/?$/);
         if (!m) continue;
         const candidateHandle = m[1]!.toLowerCase();
         if (RESERVED_X_PATHS.has(candidateHandle)) continue;
-        hoverAuthor = this.authors.get(candidateHandle);
-        break;
+        const found = this.authors.get(candidateHandle);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    if (hoverCardEl && this.config?.enabled) {
+      hoverAuthor = findAuthorInHoverCard(hoverCardEl);
+    } else if (!hoverCardEl && this.config?.enabled) {
+      const portalPopups = document.querySelectorAll<HTMLElement>(
+        '[data-base-ui-portal] [data-open][data-side]'
+      );
+      for (const popup of portalPopups) {
+        const role = popup.getAttribute('role');
+        if (
+          role === 'presentation' ||
+          role === 'menu' ||
+          role === 'tooltip' ||
+          role === 'dialog' ||
+          role === 'alertdialog' ||
+          role === 'listbox' ||
+          role === 'combobox'
+        ) {
+          continue;
+        }
+        if (popup.querySelector('article, form, input, textarea, select')) {
+          continue;
+        }
+        if (!popup.querySelector('img[src*="/profile_images/"]')) continue;
+        const candAuthor = findAuthorInHoverCard(popup);
+        if (candAuthor) {
+          hoverCardEl = popup;
+          hoverAuthor = candAuthor;
+          break;
+        }
       }
     }
     if (!hoverCardEl || !hoverAuthor || !this.config?.enabled) {
@@ -1997,9 +2280,13 @@ export class DomController {
       links[0];
     const label =
       reference &&
-      [...reference.querySelectorAll<HTMLElement>('span')].find(
-        (span) => !span.children.length && span.textContent?.trim()
-      );
+      [...reference.querySelectorAll<HTMLElement>('span, div')].find((el) => {
+        if (el.children.length || el.getAttribute('aria-hidden') === 'true') {
+          return false;
+        }
+        const txt = el.textContent?.trim() ?? '';
+        return Boolean(txt) && !/^\d+\+?$/.test(txt);
+      });
     const labelRect = label?.getBoundingClientRect();
     const compact = Boolean(
       reference && (!labelRect || !labelRect.width || !labelRect.height)
@@ -2068,17 +2355,16 @@ export class DomController {
   scan = () => {
     if (this.isAlive && !this.isAlive()) return;
     this.syncPageTheme();
+    this.syncUiCleanFlags();
     for (const [article, record] of this.articles)
       if (!article.isConnected) {
         this.restore(record);
         this.remove(record.quick);
         this.remove(record.badge);
+        article.removeAttribute('data-kxc-tweet');
         this.articles.delete(article);
       }
-    document
-      .querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
-      .forEach((article) => this.process(article));
-    this.maybeSwitchToFollowingTab();
+    queryAllTweetArticles().forEach((article) => this.process(article));
     this.globals();
     this.emit();
   };
@@ -2122,17 +2408,18 @@ export class DomController {
           );
         if (!nonKxcAdded && !nonKxcRemoved) continue;
         hasExternalMutation = true;
-        const article = root.closest<HTMLElement>(
-          'article[data-testid="tweet"]'
-        );
+        const article = findClosestTweetArticle(root);
         if (article) this.dirty.add(article);
+        else if (
+          mutation.type === 'attributes' &&
+          mutation.attributeName === 'data-href'
+        ) {
+          queryAllTweetArticles(root).forEach((a) => this.dirty.add(a));
+        }
         for (const node of mutation.addedNodes)
           if (node instanceof HTMLElement && !node.matches('[data-kxc-ui]')) {
-            if (node.matches('article[data-testid="tweet"]'))
-              this.dirty.add(node);
-            node
-              .querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
-              .forEach((a) => this.dirty.add(a));
+            if (isTweetArticle(node)) this.dirty.add(node);
+            queryAllTweetArticles(node).forEach((a) => this.dirty.add(a));
           }
       }
       if (hasExternalMutation && !this.frame)
@@ -2153,6 +2440,7 @@ export class DomController {
                 this.restore(record);
                 this.remove(record.quick);
                 this.remove(record.badge);
+                article.removeAttribute('data-kxc-tweet');
                 this.articles.delete(article);
               }
             this.dirty.forEach((article) => {
@@ -2168,7 +2456,7 @@ export class DomController {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['href'],
+      attributeFilter: ['href', 'data-href'],
     });
   }
   upsertTweet(tweet: ExtractedTweet) {
@@ -2244,18 +2532,15 @@ export class DomController {
       }
       if (
         (tag === 'kxc-inline' && el.dataset?.kxcKind === 'collapse') ||
-        (tag === 'article' &&
-          (el.getAttribute?.('data-testid') === 'tweet' ||
-            el.getAttribute?.('data-testid') === 'notification'))
+        isQuickPeekCardArticle(el)
       ) {
         matchedCard = true;
       }
     }
     if (!matchedCard && event.target instanceof Element) {
       matchedCard = Boolean(
-        event.target.closest(
-          'article[data-testid="tweet"], article[data-testid="notification"]'
-        )
+        findClosestTweetArticle(event.target) ??
+          event.target.closest('article[data-testid="notification"]')
       );
     }
     return matchedCard;
@@ -2325,20 +2610,15 @@ export class DomController {
       ) {
         collapseHost = el;
       }
-      if (
-        !articleEl &&
-        tag === 'article' &&
-        (el.getAttribute?.('data-testid') === 'tweet' ||
-          el.getAttribute?.('data-testid') === 'notification')
-      ) {
+      if (!articleEl && isQuickPeekCardArticle(el)) {
         articleEl = el;
       }
     }
 
     if (!collapseHost && !articleEl && event.target instanceof Element) {
-      const closestArticle = event.target.closest<HTMLElement>(
-        'article[data-testid="tweet"], article[data-testid="notification"]'
-      );
+      const closestArticle =
+        findClosestTweetArticle(event.target) ??
+        event.target.closest<HTMLElement>('article[data-testid="notification"]');
       if (closestArticle) articleEl = closestArticle;
     }
 
@@ -2359,11 +2639,7 @@ export class DomController {
       }
     }
 
-    if (
-      !record &&
-      articleEl &&
-      articleEl.getAttribute('data-testid') === 'tweet'
-    ) {
+    if (!record && articleEl && isTweetArticle(articleEl)) {
       if (!this.articles.has(articleEl)) {
         this.process(articleEl);
       }
@@ -2383,16 +2659,8 @@ export class DomController {
     record?: ArticleRecord,
     isCollapsedBar = false
   ): QuickPeekTargetInfo | null {
-    const statusLink =
-      [
-        ...targetArticle.querySelectorAll<HTMLAnchorElement>(
-          'a[href*="/status/"]'
-        ),
-      ].find((a) => Boolean(a.querySelector('time'))) ||
-      targetArticle.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
-    const match = statusLink
-      ?.getAttribute('href')
-      ?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
+    const statusHref = extractArticleStatusHref(targetArticle);
+    const match = statusHref?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
     const tweetId = record?.tweetId ?? match?.[2];
     const rawHandle = match?.[1] ?? '';
     const domHandle = rawHandle.toLowerCase() === 'i' ? '' : rawHandle;
@@ -2403,15 +2671,38 @@ export class DomController {
       tweet?.author ??
       (domHandle ? this.authors.get(domHandle.toLowerCase()) : undefined);
 
-    if (!author) {
-      const nameBlock = targetArticle.querySelector('[data-testid="User-Name"]');
-      const rawDisplayName =
-        nameBlock?.querySelector('span')?.textContent?.trim() ||
-        domHandle ||
-        'X';
-      const avatarImg = targetArticle.querySelector<HTMLImageElement>(
+    const findOwnAvatarImg = (): HTMLImageElement | null => {
+      const legacy = targetArticle.querySelector<HTMLImageElement>(
         '[data-testid="Tweet-User-Avatar"] img'
       );
+      if (legacy && !isInsideQuotedTweet(legacy, targetArticle)) return legacy;
+      const xwebAvatar = Array.from(
+        targetArticle.querySelectorAll<HTMLImageElement>(
+          '.x-avatar img, img[src*="/profile_images/"]'
+        )
+      ).find((img) => !isInsideQuotedTweet(img, targetArticle));
+      return xwebAvatar ?? null;
+    };
+
+    if (!author) {
+      const nameBlock = targetArticle.querySelector('[data-testid="User-Name"]');
+      const xwebNameText =
+        !nameBlock && domHandle
+          ? Array.from(
+              targetArticle.querySelectorAll<HTMLAnchorElement>(
+                `a[href="/${domHandle}" i]`
+              )
+            )
+              .filter((a) => !isInsideQuotedTweet(a, targetArticle))
+              .map((a) => a.textContent?.trim() ?? '')
+              .find((t) => t.length > 0 && !t.startsWith('@'))
+          : undefined;
+      const rawDisplayName =
+        nameBlock?.querySelector('span')?.textContent?.trim() ||
+        xwebNameText ||
+        domHandle ||
+        'X';
+      const avatarImg = findOwnAvatarImg();
       const safeAvatar =
         avatarImg?.src && isSafeTwimgMediaUrl(avatarImg.src)
           ? avatarImg.src
@@ -2439,7 +2730,28 @@ export class DomController {
     }
 
     if (!tweet) {
-      const textEl = targetArticle.querySelector('[data-testid="tweetText"]');
+      const legacyTextEl = targetArticle.querySelector(
+        '[data-testid="tweetText"]'
+      );
+      const isOwnTextCandidate = (el: HTMLElement): boolean =>
+        !isInsideQuotedTweet(el, targetArticle) &&
+        !el.closest('a[href]') &&
+        !el.closest('button, [role="button"]') &&
+        Boolean(el.textContent?.trim());
+      const xwebTextEl = !legacyTextEl
+        ? (Array.from(
+            targetArticle.querySelectorAll<HTMLElement>('div[lang][dir="auto"]')
+          ).find(isOwnTextCandidate) ??
+            Array.from(
+              targetArticle.querySelectorAll<HTMLElement>('div[dir="auto"]')
+            ).find(
+              (el) =>
+                isOwnTextCandidate(el) &&
+                (el.textContent?.trim() ?? '') !== author?.name
+            ) ??
+            null)
+        : null;
+      const textEl = legacyTextEl ?? xwebTextEl;
       const domUrls: string[] = [];
       const domUrlMap: Record<string, string> = {};
       const extractDomTextAndUrls = (root: Element | null): string => {
@@ -2527,7 +2839,8 @@ export class DomController {
           '[data-testid="videoPlayer"] video, [data-testid="videoComponent"] video, video'
         )
       )) {
-        if (domPhotos.length >= 8 || v.closest('div[role="link"]')) continue;
+        if (domPhotos.length >= 8 || isInsideQuotedTweet(v, targetArticle))
+          continue;
         const rawSrc = v.currentSrc || v.src || '';
         const directMp4 = isSafeTwimgMediaUrl(rawSrc)
           ? rawSrc.trim()
@@ -2543,12 +2856,12 @@ export class DomController {
       }
       for (const img of Array.from(
         targetArticle.querySelectorAll<HTMLImageElement>(
-          '[data-testid="tweetPhoto"] img'
+          '[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media/"]'
         )
       )) {
         if (
           domPhotos.length >= 8 ||
-          img.closest('div[role="link"]') ||
+          isInsideQuotedTweet(img, targetArticle) ||
           !isSafeTwimgMediaUrl(img.currentSrc || img.src)
         ) {
           continue;
@@ -2597,7 +2910,7 @@ export class DomController {
         targetArticle.querySelectorAll<HTMLVideoElement>(
           '[data-testid="videoPlayer"] video, [data-testid="videoComponent"] video, video'
         )
-      ).find((v) => !v.closest('div[role="link"]'));
+      ).find((v) => !isInsideQuotedTweet(v, targetArticle));
       if (domVideo) {
         const rawSrc = domVideo.currentSrc || domVideo.src || '';
         const directMp4 = isSafeTwimgMediaUrl(rawSrc)
@@ -2622,20 +2935,56 @@ export class DomController {
       }
     }
 
-    const domLiked = Boolean(targetArticle.querySelector('[data-testid="unlike"]'));
-    const domUnliked = Boolean(targetArticle.querySelector('[data-testid="like"]'));
-    const domBookmarked = Boolean(
-      targetArticle.querySelector('[data-testid="removeBookmark"]')
-    );
-    const domUnbookmarked = Boolean(
-      targetArticle.querySelector('[data-testid="bookmark"]')
-    );
-    const domRetweeted = Boolean(
-      targetArticle.querySelector('[data-testid="unretweet"]')
-    );
-    const domUnretweeted = Boolean(
-      targetArticle.querySelector('[data-testid="retweet"]')
-    );
+    const xwebLikeBtn = findOwnArticleButtonByIcon(targetArticle, [
+      'icon-heart',
+      'icon-heart-fill',
+    ]);
+    const xwebBookmarkBtn = findOwnArticleButtonByIcon(targetArticle, [
+      'icon-bookmark',
+      'icon-bookmark-fill',
+    ]);
+    const xwebRepostBtn = findOwnArticleButtonByIcon(targetArticle, [
+      'icon-repost',
+      'icon-repost-fill',
+    ]);
+    const domLiked =
+      Boolean(targetArticle.querySelector('[data-testid="unlike"]')) ||
+      Boolean(
+        xwebLikeBtn &&
+          (xwebLikeBtn.getAttribute('aria-pressed') === 'true' ||
+            hasSvgIcon(xwebLikeBtn, ['icon-heart-fill']))
+      );
+    const domUnliked =
+      Boolean(targetArticle.querySelector('[data-testid="like"]')) ||
+      Boolean(
+        xwebLikeBtn &&
+          xwebLikeBtn.getAttribute('aria-pressed') === 'false' &&
+          !hasSvgIcon(xwebLikeBtn, ['icon-heart-fill'])
+      );
+    const domBookmarked =
+      Boolean(targetArticle.querySelector('[data-testid="removeBookmark"]')) ||
+      Boolean(
+        xwebBookmarkBtn &&
+          (xwebBookmarkBtn.getAttribute('aria-pressed') === 'true' ||
+            hasSvgIcon(xwebBookmarkBtn, ['icon-bookmark-fill']))
+      );
+    const domUnbookmarked =
+      Boolean(targetArticle.querySelector('[data-testid="bookmark"]')) ||
+      Boolean(
+        xwebBookmarkBtn &&
+          xwebBookmarkBtn.getAttribute('aria-pressed') === 'false' &&
+          !hasSvgIcon(xwebBookmarkBtn, ['icon-bookmark-fill'])
+      );
+    const domRetweeted =
+      Boolean(targetArticle.querySelector('[data-testid="unretweet"]')) ||
+      Boolean(
+        xwebRepostBtn && xwebRepostBtn.getAttribute('aria-pressed') === 'true'
+      );
+    const domUnretweeted =
+      Boolean(targetArticle.querySelector('[data-testid="retweet"]')) ||
+      Boolean(
+        xwebRepostBtn && xwebRepostBtn.getAttribute('aria-pressed') === 'false'
+      );
     if (
       domLiked ||
       domUnliked ||
@@ -2664,9 +3013,7 @@ export class DomController {
       };
     }
 
-    const domAvatarEl = targetArticle.querySelector<HTMLImageElement>(
-      '[data-testid="Tweet-User-Avatar"] img'
-    );
+    const domAvatarEl = findOwnAvatarImg();
     const rawAvatarSrc = (domAvatarEl?.currentSrc || domAvatarEl?.src || '').trim();
     const cachedAvatarUrl = isSafeTwimgMediaUrl(rawAvatarSrc)
       ? rawAvatarSrc
@@ -2678,11 +3025,13 @@ export class DomController {
       )
     );
     const photoCache = captureDomPhotoEntries(
-      allArticlePhotoImgs.filter((img) => !img.closest('div[role="link"]'))
+      allArticlePhotoImgs.filter(
+        (img) => !isInsideQuotedTweet(img, targetArticle)
+      )
     );
     const quotedPhotoCache = captureDomPhotoEntries(
       allArticlePhotoImgs.filter((img) =>
-        Boolean(img.closest('div[role="link"]'))
+        isInsideQuotedTweet(img, targetArticle)
       )
     );
 
@@ -2692,10 +3041,10 @@ export class DomController {
       )
     );
     const primaryDomVideos = allArticleVideos.filter(
-      (v) => !v.closest('div[role="link"]')
+      (v) => !isInsideQuotedTweet(v, targetArticle)
     );
     const quotedDomVideos = allArticleVideos.filter((v) =>
-      Boolean(v.closest('div[role="link"]'))
+      isInsideQuotedTweet(v, targetArticle)
     );
     const videoHandoffs = primaryDomVideos
       .map((v) => captureDomVideoHandoff(v))
@@ -2754,14 +3103,8 @@ export class DomController {
     if (record?.tweetId && /^\d{1,30}$/.test(record.tweetId)) {
       return record.tweetId;
     }
-    const statusLink =
-      [
-        ...article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
-      ].find((a) => Boolean(a.querySelector('time'))) ||
-      article.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
-    const match = statusLink
-      ?.getAttribute('href')
-      ?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
+    const statusHref = extractArticleStatusHref(article);
+    const match = statusHref?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
     return match?.[2];
   }
   private isArticleVisiblyNavigable(
@@ -2789,9 +3132,7 @@ export class DomController {
     tweetId: string;
     effectiveTweetId: string;
   }> {
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
-    );
+    const nodes = queryAllTweetArticles();
     const seen = new Set<string>();
     const list: Array<{
       article: HTMLElement;
@@ -2879,7 +3220,8 @@ export class DomController {
     for (const [article, record] of this.articles.entries()) {
       if (
         !article.isConnected ||
-        article.getAttribute('data-kxc-hidden') === 'true'
+        article.getAttribute('data-kxc-hidden') === 'true' ||
+        article.closest('[data-kxc-hidden="true"]')
       ) {
         continue;
       }
@@ -2893,12 +3235,11 @@ export class DomController {
         return article;
       }
     }
-    for (const el of Array.from(
-      document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
-    )) {
+    for (const el of queryAllTweetArticles()) {
       if (
         !el.isConnected ||
-        el.getAttribute('data-kxc-hidden') === 'true'
+        el.getAttribute('data-kxc-hidden') === 'true' ||
+        el.closest('[data-kxc-hidden="true"]')
       ) {
         continue;
       }
@@ -2932,12 +3273,29 @@ export class DomController {
         action === 'favorite'
           ? '[data-testid="unlike"]'
           : '[data-testid="like"]';
-      const btn = article.querySelector<HTMLElement>(targetSel);
-      if (isBtnEnabled(btn)) {
-        btn.click();
+      const legacyBtn = article.querySelector<HTMLElement>(targetSel);
+      if (isBtnEnabled(legacyBtn)) {
+        legacyBtn.click();
         return true;
       }
-      return Boolean(article.querySelector(alreadySel));
+      if (article.querySelector(alreadySel)) return true;
+
+      const xwebBtn = findOwnArticleButtonByIcon(article, [
+        'icon-heart',
+        'icon-heart-fill',
+      ]);
+      if (xwebBtn) {
+        const isActive =
+          xwebBtn.getAttribute('aria-pressed') === 'true' ||
+          hasSvgIcon(xwebBtn, ['icon-heart-fill']);
+        const wantActive = action === 'favorite';
+        if (isActive === wantActive) return true;
+        if (isBtnEnabled(xwebBtn)) {
+          xwebBtn.click();
+          return true;
+        }
+      }
+      return false;
     }
 
     if (action === 'bookmark' || action === 'unbookmark') {
@@ -2949,12 +3307,29 @@ export class DomController {
         action === 'bookmark'
           ? '[data-testid="removeBookmark"]'
           : '[data-testid="bookmark"]';
-      const btn = article.querySelector<HTMLElement>(targetSel);
-      if (isBtnEnabled(btn)) {
-        btn.click();
+      const legacyBtn = article.querySelector<HTMLElement>(targetSel);
+      if (isBtnEnabled(legacyBtn)) {
+        legacyBtn.click();
         return true;
       }
-      return Boolean(article.querySelector(alreadySel));
+      if (article.querySelector(alreadySel)) return true;
+
+      const xwebBtn = findOwnArticleButtonByIcon(article, [
+        'icon-bookmark',
+        'icon-bookmark-fill',
+      ]);
+      if (xwebBtn) {
+        const isActive =
+          xwebBtn.getAttribute('aria-pressed') === 'true' ||
+          hasSvgIcon(xwebBtn, ['icon-bookmark-fill']);
+        const wantActive = action === 'bookmark';
+        if (isActive === wantActive) return true;
+        if (isBtnEnabled(xwebBtn)) {
+          xwebBtn.click();
+          return true;
+        }
+      }
+      return false;
     }
 
     if (action === 'retweet' || action === 'unretweet') {
@@ -2970,15 +3345,62 @@ export class DomController {
         action === 'retweet'
           ? '[data-testid="retweetConfirm"]'
           : '[data-testid="unretweetConfirm"]';
-      const btn = article.querySelector<HTMLElement>(targetSel);
-      if (!isBtnEnabled(btn)) {
-        return Boolean(article.querySelector(alreadySel));
+      let btn = article.querySelector<HTMLElement>(targetSel);
+      if (!btn) {
+        if (article.querySelector(alreadySel)) return true;
+        const xwebBtn = findOwnArticleButtonByIcon(article, [
+          'icon-repost',
+          'icon-repost-fill',
+        ]);
+        if (xwebBtn) {
+          const isActive = xwebBtn.getAttribute('aria-pressed') === 'true';
+          const wantActive = action === 'retweet';
+          if (isActive === wantActive) return true;
+          btn = xwebBtn;
+        }
       }
+      if (!isBtnEnabled(btn)) {
+        return false;
+      }
+      const isVisibleMenuItem = (el: HTMLElement): boolean => {
+        if (
+          el.hidden ||
+          el.getAttribute('aria-hidden') === 'true' ||
+          el.closest('[hidden], [data-closed], [aria-hidden="true"]')
+        ) {
+          return false;
+        }
+        try {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+          const menu = el.closest<HTMLElement>('[role="menu"]');
+          if (menu) {
+            const mcs = getComputedStyle(menu);
+            if (mcs.display === 'none' || mcs.visibility === 'hidden') {
+              return false;
+            }
+          }
+        } catch {
+          // Ignore computed style errors in detached trees
+        }
+        return true;
+      };
       btn.click();
       const deadline = Date.now() + 360;
       while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 24));
-        const confirmBtn = document.querySelector<HTMLElement>(confirmSel);
+        const confirmBtn =
+          document.querySelector<HTMLElement>(confirmSel) ??
+          Array.from(
+            document.querySelectorAll<HTMLElement>(
+              '[role="menu"] [role="menuitem"]'
+            )
+          ).find(
+            (item) =>
+              isVisibleMenuItem(item) &&
+              hasSvgIcon(item, ['icon-repost', 'icon-repost-fill'])
+          ) ??
+          null;
         if (isBtnEnabled(confirmBtn)) {
           confirmBtn.click();
           return true;
@@ -3002,7 +3424,9 @@ export class DomController {
   tryTriggerNativeReplyModal(tweetId: string): boolean {
     const article = this.findConnectedArticleByTweetId(tweetId);
     if (!article) return false;
-    const replyBtn = article.querySelector<HTMLElement>('[data-testid="reply"]');
+    const replyBtn =
+      article.querySelector<HTMLElement>('[data-testid="reply"]') ??
+      findOwnArticleButtonByIcon(article, ['icon-reply']);
     if (
       !replyBtn ||
       !replyBtn.isConnected ||
@@ -3199,6 +3623,7 @@ export class DomController {
       this.restore(record);
       this.remove(record.quick);
       this.remove(record.badge);
+      record.article.removeAttribute('data-kxc-tweet');
     }
     this.remove(this.profile);
     this.remove(this.hovercard);

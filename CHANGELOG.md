@@ -4,6 +4,16 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-10
+
+### Fixed
+- **Full Compatibility with X's Rebuilt `x-web` Frontend (`@keepxclean/shared` & `@keepxclean/extension`)**: Restored all KeepXClean capabilities on X's new React + Relay + TanStack Start + Base UI (`x-web`) rollout where legacy `data-testid` attributes were removed, while keeping 100% backward compatibility with `responsive-web`:
+  - **Zero-`data-testid` DOM Detection & Mounting (`dom-controller.ts`, `theme.ts`)**: Dual-stack tweet detection distinguishing top-level posts from nested quoted `<article>` elements; clean `<div role="link" data-href>` collapse and `<li>` strip handling; SVG icon-based Quick-Tag, Post X-Ray sub-header, and native Quick Peek Like/Bookmark/Repost/Reply proxying (including Base UI visible `[role="menu"] [role="menuitem"]` confirmation); `<nav aria-label="Primary">` sidebar shortcut without `<header>`; `<main>` Profile Banner & `defaultFollowingTab`; Base UI `[data-base-ui-portal]` HoverCard X-Ray Dock (filtering dialogs/listboxes/form popups); `data-theme="dim"` dark-mode recognition; and dual-stack `uiClean` CSS (with `/i/grok` route protection, query-param nav matching, and Who-to-Follow exclusion on Trends rules).
+  - **Real-Time Streaming SSR & Relay GraphQL Interception (`page-interceptor.content.ts`, `graphql-parser.ts`, `parse-health.ts`)**: Added a `document_start` `MutationObserver` to capture self-removing TanStack Start SSR `$R["tsr"]` scripts before `document.currentScript.remove()`, with read-only pre-sync hydration followed by a single authoritative evaluation pass on first `KXC_SYNC_STATE` (preventing double-counting in `SlidingWindowTracker`/`SessionCopypastaTracker` and preserving first-paint interception logs); added support for `x-web` snake_case fields (`entry_id`, `client_event_info`, `label_text`, `item_type`, `module_items`, `module_entry_id`, `focal_tweet_id`), `viewer_v2` / `viewerQuery`, `user_result_by_rest_id`, read-only `TweetResultByRestId`, `ProfileOriginals`/`ProfileReplies`/`ProfileReposts`/`ProfileMedia` (`/replies` & `/reposts`), non-persisted `/graphql`, `window.fetch` `/blocks/create.json` native block detection, `api.x.com` primary routing with fallback, `userAboutAccountHoverCardContentQuery` lazy chunk resolution (CDN-whitelisted), and `x-web` Relay mutation aliases (`BookmarkAdd`, `BookmarkDelete`, `likeButtonControlUnfavoriteMutation`, `retweetButtonUnretweetMutation`) with camelCase `{ tweetId }` variables.
+
+### Verification
+- **Dual-Stack Unit & Real Chromium MV3 E2E Coverage**: Added `x-web` unit tests across `engine-v9.test.ts`, `page-interceptor.test.ts`, `dom.test.ts`, and `health.test.ts`, plus Chromium MV3 E2E Scenario 14 (`extension.smoke.ts`) verifying self-removing SSR capture, interception logging, zero-`data-testid` collapse/Quick Peek/left-nav mounting, `/i/grok` protection, and `uiClean` isolation. Zero new extension permissions (`['storage', 'alarms']` only).
+
 ## [0.9.1] - 2026-12-09
 
 ### Fixed

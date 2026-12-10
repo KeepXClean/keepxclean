@@ -880,4 +880,47 @@ describe('local X GraphQL parse health self-check (F15)', () => {
       unsub();
     }
   });
+
+  it('treats x-web snake_case cursor-only List/Community timelines (entry_id, module_items) as legitimately empty without degrading', () => {
+    const tracker = new ParseHealthTracker();
+    const listUrl =
+      'https://api.x.com/graphql/abc123456789/ListLatestTweetsTimeline';
+    const xwebEmptyList = {
+      data: {
+        list: {
+          tweets_timeline: {
+            timeline: {
+              instructions: [
+                {
+                  __typename: 'TimelineAddEntries',
+                  entries: [
+                    { entry_id: 'cursor-top-1', content: {} },
+                    { entry_id: 'cursor-bottom-1', content: {} },
+                  ],
+                },
+                {
+                  __typename: 'TimelineAddToModule',
+                  module_items: [],
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+    const t0 = 1_700_000_000_000;
+    for (let i = 0; i < 6; i++) {
+      expect(
+        tracker.observe({
+          url: listUrl,
+          parsed: xwebEmptyList,
+          extractedTweetCount: 0,
+          httpStatus: 200,
+          now: t0 + i * 5_000,
+        })
+      ).toBeNull();
+    }
+    expect(tracker.getState().status).toBe('ok');
+    expect(tracker.getState().consecutiveZeroCount).toBe(0);
+  });
 });

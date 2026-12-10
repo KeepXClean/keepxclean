@@ -8,6 +8,7 @@ import {
   RULE_PACK_FORMAT,
   SlidingWindowTracker,
   ThreadDuplicateTracker,
+  type ExtractedAuthor,
   type ExtractedTweet,
 } from '@keepxclean/shared';
 import { applyConfigCommand } from '../src/background/config';
@@ -3715,5 +3716,473 @@ describe('sidebar nav entry overflow guard & preference toggle', () => {
     expect(
       controller.getSnapshot().filter((item) => item.kind === 'nav')
     ).toHaveLength(1);
+  });
+});
+
+describe('x-web dual-stack DOM compatibility (zero data-testid)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-kxc-x-dark');
+    window.history.replaceState({}, '', '/');
+  });
+
+  function buildXWebTweetLi(opts: {
+    tweetId: string;
+    handle: string;
+    name: string;
+    text: string;
+    mediaUrl?: string;
+    quoted?: {
+      tweetId: string;
+      handle: string;
+      name: string;
+      text: string;
+      mediaUrl?: string;
+    };
+    liked?: boolean;
+    bookmarked?: boolean;
+    reposted?: boolean;
+  }): string {
+    const quotedHtml = opts.quoted
+      ? `
+        <div role="link" data-href="/${opts.quoted.handle}/status/${opts.quoted.tweetId}">
+          <article class="flex flex-col gap-1">
+            <a href="/${opts.quoted.handle}"><div>${opts.quoted.name}</div></a>
+            <a href="/${opts.quoted.handle}/status/${opts.quoted.tweetId}">21h</a>
+            <div lang="en" dir="auto">${opts.quoted.text}</div>
+            ${opts.quoted.mediaUrl ? `<img src="${opts.quoted.mediaUrl}" />` : ''}
+          </article>
+        </div>`
+      : '';
+    return `
+      <li id="xweb-li-${opts.tweetId}">
+        <div role="link" tabindex="0" data-navigation-stop="" data-href="/${opts.handle}/status/${opts.tweetId}">
+          <article class="flex flex-col gap-1">
+            <div class="flex gap-2">
+              <div><div data-post-avatar="true"></div></div>
+              <div class="flex flex-1 flex-col gap-3">
+                <div class="flex flex-col gap-0.5">
+                  <div class="@container/post flex items-start justify-between gap-2">
+                    <div class="x-middot-group">
+                      <a href="/${opts.handle}"><div class="x-avatar"><img src="https://pbs.twimg.com/profile_images/100/avatar_normal.jpg" /></div></a>
+                      <a href="/${opts.handle}"><div dir="auto">${opts.name}</div></a>
+                      <a href="/${opts.handle}">@${opts.handle}</a>
+                      <a href="/${opts.handle}/status/${opts.tweetId}">7h</a>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <button type="button" aria-label="Explain this post"><svg data-icon="icon-logo-grok"></svg></button>
+                      <button type="button" aria-label="More"><svg><use href="#icon-more-dots-hor"></use></svg></button>
+                    </div>
+                  </div>
+                  <div lang="en" dir="auto">${opts.text}</div>
+                </div>
+                ${opts.mediaUrl ? `<div><img src="${opts.mediaUrl}" /></div>` : ''}
+                ${quotedHtml}
+                <div class="flex items-center justify-between">
+                  <button type="button" aria-label="Reply"><svg><use href="#icon-reply"></use></svg></button>
+                  <button type="button" aria-label="Repost" aria-pressed="${opts.reposted ? 'true' : 'false'}"><svg><use href="#icon-repost"></use></svg></button>
+                  <button type="button" aria-label="Like" aria-pressed="${opts.liked ? 'true' : 'false'}"><svg><use href="#${opts.liked ? 'icon-heart-fill' : 'icon-heart'}"></use></svg></button>
+                  <button type="button" aria-label="Bookmark" aria-pressed="${opts.bookmarked ? 'true' : 'false'}"><svg><use href="#${opts.bookmarked ? 'icon-bookmark-fill' : 'icon-bookmark'}"></use></svg></button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </li>`;
+  }
+
+  it('scans, collapses/expands, strips, mounts quick/X-Ray, opens Quick Peek with isolated quoted media, and triggers native actions on x-web DOM', async () => {
+    window.history.replaceState({}, '', '/home');
+    document.documentElement.dataset.theme = 'dim';
+    document.body.innerHTML = `
+      <div>
+        <nav aria-label="Primary">
+          <a href="/home"><svg></svg><span>Home</span></a>
+          <a href="/explore"><svg></svg><span>Explore</span></a>
+          <a href="/notifications"><svg></svg><span>Notifications</span></a>
+          <a href="/i/grok"><svg></svg><span>Grok</span></a>
+          <a href="/i/premium"><svg></svg><span>Premium</span></a>
+        </nav>
+        <main>
+          <div role="tablist">
+            <button role="tab" aria-selected="true">For youFor you</button>
+            <button role="tab" aria-selected="false">FollowingFollowing</button>
+          </div>
+          <ul>
+            ${buildXWebTweetLi({
+              tweetId: '2130001',
+              handle: 'spam_xweb',
+              name: 'Spam Bot',
+              text: 'Blocked spam content',
+            })}
+            ${buildXWebTweetLi({
+              tweetId: '2130002',
+              handle: 'good_xweb',
+              name: 'Good Author',
+              text: 'Main tweet with media and quote',
+              mediaUrl: 'https://pbs.twimg.com/media/MainPhoto123?format=jpg',
+              liked: true,
+              bookmarked: false,
+              reposted: false,
+              quoted: {
+                tweetId: '2130099',
+                handle: 'quoted_user',
+                name: 'Quoted User',
+                text: 'Quoted body',
+                mediaUrl: 'https://pbs.twimg.com/media/QuotedPhoto999?format=jpg',
+              },
+            })}
+          </ul>
+        </main>
+        <aside>
+          <section><h2>You might like</h2><div data-who-to-follow=""></div><a href="/i/connect_people">Show more</a></section>
+          <section><h2>Trending now</h2><a href="/i/trends">Show more</a></section>
+        </aside>
+        <div role="region" aria-label="Grok"><button aria-label="Expand Grok"></button></div>
+      </div>
+    `;
+
+    let followingClicked = 0;
+    const tabs = document.querySelectorAll<HTMLElement>('[role="tab"]');
+    tabs[1]!.addEventListener('click', () => {
+      followingClicked += 1;
+      tabs[0]!.setAttribute('aria-selected', 'false');
+      tabs[1]!.setAttribute('aria-selected', 'true');
+    });
+
+    const cfg = createDefaultConfig('standard');
+    cfg.localBlocklistUids = {
+      '910001': { uid: '910001', screenName: 'spam_xweb', addedAt: Date.now() },
+    };
+    cfg.postXRay = {
+      ...cfg.postXRay!,
+      telemetryMode: 'always_main',
+    };
+    cfg.uiClean = {
+      ...cfg.uiClean!,
+      defaultFollowingTab: true,
+      hideLeftNavBloat: true,
+      hideSidebarTrends: true,
+      hideSidebarWhoToFollow: true,
+      hideFloatingGrok: true,
+    };
+
+    const spamAuthor: ExtractedAuthor = {
+      restId: '910001',
+      screenName: 'spam_xweb',
+      name: 'Spam Bot',
+      bio: '',
+      bioUrls: [],
+      createdAt: '',
+      accountAgeDays: 20,
+      statusesCount: 400,
+      dailyTweetRate: 20,
+      followersCount: 10,
+      friendsCount: 500,
+      followRatio: 0.02,
+      mediaCount: 0,
+      favouritesCount: 0,
+      isBlueVerified: false,
+      following: false,
+      defaultProfileImage: false,
+    };
+    const goodAuthor: ExtractedAuthor = {
+      ...spamAuthor,
+      restId: '910002',
+      screenName: 'good_xweb',
+      name: 'Good Author',
+      accountAgeDays: 1200,
+      followersCount: 5000,
+    };
+    const spamTweet: ExtractedTweet = {
+      tweetId: '2130001',
+      text: 'Blocked spam content',
+      urls: [],
+      hashtagCount: 0,
+      cashtagCount: 0,
+      isPromoted: false,
+      isReply: false,
+      replyCount: 0,
+      favoriteCount: 0,
+      viewCount: 10,
+      scene: 'timeline',
+      author: spamAuthor,
+    };
+    const goodTweet: ExtractedTweet = {
+      tweetId: '2130002',
+      text: 'Main tweet with media and quote',
+      urls: [],
+      hashtagCount: 0,
+      cashtagCount: 0,
+      isPromoted: false,
+      isReply: false,
+      replyCount: 2,
+      favoriteCount: 44,
+      viewCount: 1000,
+      scene: 'timeline',
+      author: goodAuthor,
+    };
+
+    const controller = new DomController('');
+    controller.update(cfg, createDefaultCrowdSnapshot());
+    controller.ingest(
+      {
+        '2130001': { tweet: spamTweet },
+        '2130002': { tweet: goodTweet },
+      },
+      {
+        spam_xweb: { author: spamAuthor },
+        good_xweb: { author: goodAuthor },
+      }
+    );
+
+    // Dim theme detected as dark
+    expect(controller.isPageDark()).toBe(true);
+    // defaultFollowingTab clicked inside <main> without primaryColumn testid
+    expect(followingClicked).toBe(1);
+    // Primary nav shortcut mounted without <header> wrapper
+    expect(
+      document.querySelector('nav[aria-label="Primary"] kxc-inline[data-kxc-kind="nav"]')
+    ).not.toBeNull();
+
+    // Nested quoted <article> is NOT treated as a top-level tweet
+    expect(document.querySelectorAll('article[data-kxc-tweet="true"]')).toHaveLength(2);
+
+    // Blocked x-web tweet hides its <div role="link"> wrapper and mounts collapse bar inside <li>
+    const spamLi = document.getElementById('xweb-li-2130001')!;
+    const spamLinkWrapper = spamLi.querySelector<HTMLElement>('[role="link"][data-href]')!;
+    expect(spamLinkWrapper.dataset.kxcHidden).toBe('true');
+    const collapseHost = spamLi.querySelector<HTMLElement>('kxc-inline[data-kxc-kind="collapse"]');
+    expect(collapseHost?.parentElement).toBe(spamLi);
+
+    // Toggle expand shows wrapper and marks article expanded
+    const collapseItem = controller.getSnapshot().find((i) => i.kind === 'collapse');
+    collapseItem?.toggle?.();
+    expect(spamLinkWrapper.hasAttribute('data-kxc-hidden')).toBe(false);
+    expect(spamLinkWrapper.querySelector('article')?.dataset.kxcExpanded).toBe('true');
+
+    // Clean x-web tweet mounts Quick-Tag before Grok button and X-Ray strip beneath header row above div[lang]
+    const goodLi = document.getElementById('xweb-li-2130002')!;
+    const quickHost = goodLi.querySelector<HTMLElement>('kxc-inline[data-kxc-kind="quick"]');
+    expect(quickHost).not.toBeNull();
+    expect(
+      quickHost?.nextElementSibling?.querySelector('svg[data-icon="icon-logo-grok"]')
+    ).not.toBeNull();
+    const badgeHost = goodLi.querySelector<HTMLElement>('kxc-inline[data-kxc-kind="badge"]');
+    expect(badgeHost).not.toBeNull();
+    expect(badgeHost?.nextElementSibling?.getAttribute('lang')).toBe('en');
+
+    // Right-click Quick Peek works on x-web tweet and separates main media vs nested quoted media
+    const goodArticle = goodLi.querySelector<HTMLElement>('article')!;
+    const textEl = goodArticle.querySelector<HTMLElement>('div[lang="en"]')!;
+    const ctxEv = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    Object.defineProperty(ctxEv, 'target', { value: textEl });
+    expect(controller.canInterceptRightClick(ctxEv)).toBe(true);
+    const qpTarget = controller.resolveQuickPeekTarget(ctxEv);
+    expect(qpTarget?.tweet.tweetId).toBe('2130002');
+    expect(qpTarget?.tweet.viewerFavorited).toBe(true);
+    expect(qpTarget?.tweet.viewerBookmarked).toBe(false);
+    expect(qpTarget?.photoCache?.map((p) => p.mediaId)).toEqual(['MainPhoto123']);
+    expect(qpTarget?.quotedPhotoCache?.map((p) => p.mediaId)).toEqual(['QuotedPhoto999']);
+    expect(qpTarget?.cachedAvatarUrl).toContain('avatar_normal.jpg');
+
+    // Native DOM actions work on x-web icon buttons
+    let bmClicks = 0;
+    let replyClicks = 0;
+    let repostConfirmClicks = 0;
+    const bmBtn = goodArticle.querySelector<HTMLButtonElement>('button[aria-label="Bookmark"]')!;
+    bmBtn.addEventListener('click', () => { bmClicks += 1; });
+    const replyBtn = goodArticle.querySelector<HTMLButtonElement>('button[aria-label="Reply"]')!;
+    replyBtn.addEventListener('click', () => { replyClicks += 1; });
+    const repostBtn = goodArticle.querySelector<HTMLButtonElement>('button[aria-label="Repost"]')!;
+    repostBtn.addEventListener('click', () => {
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      menu.innerHTML = `<button role="menuitem"><svg><use href="#icon-repost"></use></svg>Repost</button>`;
+      menu.querySelector('button')!.addEventListener('click', () => { repostConfirmClicks += 1; });
+      document.body.appendChild(menu);
+    });
+
+    expect(await controller.tryNativeDomTweetAction('2130002', 'bookmark')).toBe(true);
+    expect(bmClicks).toBe(1);
+    expect(await controller.tryNativeDomTweetAction('2130002', 'retweet')).toBe(true);
+    expect(repostConfirmClicks).toBe(1);
+    expect(controller.tryTriggerNativeReplyModal('2130002')).toBe(true);
+    expect(replyClicks).toBe(1);
+
+    // Strip mode hides entire <li>
+    const stripCfg = structuredClone(cfg);
+    stripCfg.interceptionMode = 'strip';
+    controller.update(stripCfg, createDefaultCrowdSnapshot());
+    expect(spamLi.dataset.kxcHidden).toBe('true');
+
+    controller.dispose();
+  });
+
+  it('mounts Profile Banner inside x-web <main> before tablist and HoverCard X-Ray inside Base UI portal', () => {
+    window.history.replaceState({}, '', '/good_xweb/reposts');
+    document.body.innerHTML = `
+      <main>
+        <div><h1>Good Author</h1><span>@good_xweb</span></div>
+        <div id="profile-tabs-wrap">
+          <div role="tablist">
+            <button role="tab" aria-selected="false">Posts</button>
+            <button role="tab" aria-selected="true">Reposts</button>
+          </div>
+        </div>
+      </main>
+      <div data-base-ui-portal="">
+        <div role="tooltip" data-open="" data-side="bottom">Tooltip text</div>
+        <div data-open="" data-side="bottom" tabindex="-1" id="xweb-hovercard">
+          <a href="/good_xweb"><img src="https://pbs.twimg.com/profile_images/1/a.jpg" />Good Author</a>
+        </div>
+      </div>
+    `;
+
+    const author: ExtractedAuthor = {
+      restId: '910002',
+      screenName: 'good_xweb',
+      name: 'Good Author',
+      bio: '',
+      bioUrls: [],
+      createdAt: '',
+      accountAgeDays: 500,
+      statusesCount: 200,
+      dailyTweetRate: 0.4,
+      followersCount: 1500,
+      friendsCount: 120,
+      followRatio: 12.5,
+      mediaCount: 10,
+      favouritesCount: 50,
+      isBlueVerified: true,
+      following: false,
+      defaultProfileImage: false,
+    };
+
+    const controller = new DomController('');
+    controller.update(createDefaultConfig('standard'), createDefaultCrowdSnapshot());
+    controller.ingest({}, { good_xweb: { author } });
+
+    const profileHost = document.querySelector<HTMLElement>(
+      'main > kxc-inline[data-kxc-kind="profile"]'
+    );
+    expect(profileHost).not.toBeNull();
+    expect(profileHost?.nextElementSibling?.id).toBe('profile-tabs-wrap');
+
+    const hoverHost = document.querySelector<HTMLElement>(
+      '#xweb-hovercard > kxc-inline[data-kxc-kind="hovercard"]'
+    );
+    expect(hoverHost).not.toBeNull();
+    expect(
+      document.querySelector('[role="tooltip"] kxc-inline')
+    ).toBeNull();
+
+    controller.dispose();
+  });
+
+  it('guards /i/grok route, prioritizes div[lang][dir="auto"] text, ignores dialog HoverCard & hidden repost menus, skips numeric nav badges, and cleans data-kxc-tweet on dispose', async () => {
+    window.history.replaceState({}, '', '/i/grok');
+    document.body.innerHTML = `
+      <div>
+        <nav aria-label="Primary">
+          <a href="/home"><svg width="24" height="24"></svg><div>3</div><span>Home</span></a>
+          <a href="/notifications"><svg width="24" height="24"></svg><div>12+</div><span>Notifications</span></a>
+        </nav>
+        <main>
+          <div role="region" aria-label="Grok" id="grok-main-region">Main Grok UI</div>
+          <ul>
+            <li id="li-dom-fallback">
+              <div role="link" data-href="/fallback_user/status/777001">
+                <article id="art-dom-fallback">
+                  <div dir="auto">Pinned</div>
+                  <div class="header-row">
+                    <a href="/fallback_user">Fallback User</a>
+                    <a href="/fallback_user/status/777001">3h</a>
+                  </div>
+                  <div lang="en" dir="auto">Real tweet body text</div>
+                  <button type="button" aria-label="Repost" aria-pressed="false"><svg><use href="#icon-repost"></use></svg></button>
+                </article>
+              </div>
+            </li>
+            <li id="li-quoted-only">
+              <article id="art-no-own-href">
+                <div data-post-avatar="true"></div>
+                <div role="link" data-href="/quoted_only/status/999888">
+                  <article><a href="/quoted_only/status/999888">5h</a></article>
+                </div>
+              </article>
+            </li>
+          </ul>
+        </main>
+        <div data-base-ui-portal="">
+          <div role="dialog" data-open="" data-side="bottom" id="portal-dialog">
+            <a href="/fallback_user"><img src="https://pbs.twimg.com/profile_images/1/a.jpg" />Fallback</a>
+          </div>
+          <div role="menu" data-closed="" style="display:none">
+            <button id="hidden-repost-confirm" role="menuitem"><svg><use href="#icon-repost"></use></svg>Repost</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const cfg = createDefaultConfig('standard');
+    cfg.uiClean = { ...cfg.uiClean!, hideFloatingGrok: true };
+
+    const controller = new DomController('');
+    controller.update(cfg, createDefaultCrowdSnapshot());
+
+    // 1. On /i/grok, hideFloatingGrok MUST NOT set data-kxc-hide-grok-fab so main Grok UI stays visible
+    expect(document.documentElement.hasAttribute('data-kxc-hide-grok-fab')).toBe(false);
+
+    // Navigating back to /home enables data-kxc-hide-grok-fab
+    window.history.replaceState({}, '', '/home');
+    controller.scan();
+    expect(document.documentElement.dataset.kxcHideGrokFab).toBe('true');
+
+    // 2. Quoted-only outer article without its own status link MUST NOT steal quoted tweet ID or get marked
+    const noOwnHrefArticle = document.getElementById('art-no-own-href')!;
+    expect(noOwnHrefArticle.hasAttribute('data-kxc-tweet')).toBe(false);
+
+    // 3. Quick Peek DOM fallback picks `div[lang][dir="auto"]` ("Real tweet body text"), NOT earlier `div[dir="auto"]` ("Pinned")
+    const fallbackArticle = document.getElementById('art-dom-fallback')!;
+    expect(fallbackArticle.dataset.kxcTweet).toBe('true');
+    const ctxEv = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    Object.defineProperty(ctxEv, 'target', {
+      value: fallbackArticle.querySelector('div[lang="en"]')!,
+    });
+    const qpTarget = controller.resolveQuickPeekTarget(ctxEv);
+    expect(qpTarget?.tweet.text).toBe('Real tweet body text');
+
+    // 4. Base UI role="dialog" portal is NOT treated as HoverCard
+    expect(document.querySelector('#portal-dialog kxc-inline')).toBeNull();
+
+    // 5. Hidden/closed repost menu item is ignored; newly opened visible menu item is clicked
+    let hiddenClicks = 0;
+    let visibleClicks = 0;
+    document
+      .getElementById('hidden-repost-confirm')!
+      .addEventListener('click', () => {
+        hiddenClicks += 1;
+      });
+    const repostBtn = fallbackArticle.querySelector<HTMLButtonElement>(
+      'button[aria-label="Repost"]'
+    )!;
+    repostBtn.addEventListener('click', () => {
+      const openMenu = document.createElement('div');
+      openMenu.setAttribute('role', 'menu');
+      openMenu.innerHTML = `<button id="visible-repost-confirm" role="menuitem"><svg><use href="#icon-repost"></use></svg>Repost</button>`;
+      openMenu.querySelector('button')!.addEventListener('click', () => {
+        visibleClicks += 1;
+      });
+      document.body.appendChild(openMenu);
+    });
+    expect(await controller.tryNativeDomTweetAction('777001', 'retweet')).toBe(true);
+    expect(hiddenClicks).toBe(0);
+    expect(visibleClicks).toBe(1);
+
+    // 6. dispose() removes data-kxc-tweet
+    controller.dispose();
+    expect(fallbackArticle.hasAttribute('data-kxc-tweet')).toBe(false);
   });
 });

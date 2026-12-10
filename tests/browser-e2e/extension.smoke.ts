@@ -2636,8 +2636,332 @@ async function run() {
       '[browser-e2e] ✓ Scenario 13 (v0.6.1–v0.9.0): XHR coexistence, Community Note veto, Quick Peek 2.5 (Poll/CN/?/C/J) & uiClean verified'
     );
 
+    // 14. Scenario 14 (x-web dual-stack): real Chromium MV3 verification against zero-data-testid x-web DOM
+    //     + self-removing TanStack Start SSR `$R["tsr"]` <script> + uiClean CSS + Quick Peek + left nav
+    const s14Prefs = await context.newPage();
+    await s14Prefs.goto(`chrome-extension://${extensionId}/options.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await sendKxcCommand(s14Prefs, {
+      type: 'config.patch',
+      patch: {
+        enabled: true,
+        uiClean: {
+          hideSidebarTrends: true,
+          hideSidebarWhoToFollow: true,
+          hideFloatingGrok: true,
+          hideLeftNavBloat: true,
+          defaultFollowingTab: true,
+        },
+      },
+    });
+    await sendKxcCommand(s14Prefs, {
+      type: 'account.save',
+      list: 'block',
+      entry: {
+        uid: '988101',
+        screenName: 'xweb_spam_bot',
+        addedAt: Date.now(),
+      },
+    });
+    await s14Prefs.close();
+
+    const s14XPage = await context.newPage();
+    const s14Errors = attachErrorCollector(s14XPage, 's14-xweb');
+    const s14SsrPayload = JSON.stringify({
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                __typename: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entry_id: 'tweet-88101',
+                    content: {
+                      __typename: 'TimelineTimelineItem',
+                      content: {
+                        __typename: 'TimelineTweet',
+                        tweet_results: {
+                          rest_id: '88101',
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '88101',
+                            details: {
+                              full_text: 'Blocked x-web SSR spam post',
+                              created_at_ms: Date.now() - 60_000,
+                            },
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: 'User',
+                                  rest_id: '988101',
+                                  core: {
+                                    name: 'XWeb Spam Bot',
+                                    screen_name: 'xweb_spam_bot',
+                                  },
+                                  relationship_counts: {
+                                    followers: 12,
+                                    following: 500,
+                                  },
+                                  tweet_counts: { tweets: 200 },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    entry_id: 'tweet-88102',
+                    content: {
+                      __typename: 'TimelineTimelineItem',
+                      content: {
+                        __typename: 'TimelineTweet',
+                        tweet_results: {
+                          rest_id: '88102',
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '88102',
+                            details: {
+                              full_text: 'Clean x-web SSR post verified in Chromium',
+                              created_at_ms: Date.now() - 120_000,
+                            },
+                            counts: {
+                              favorite_count: 88,
+                              reply_count: 4,
+                              retweet_count: 12,
+                              bookmark_count: 9,
+                            },
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: 'User',
+                                  rest_id: '988102',
+                                  core: {
+                                    name: 'XWeb Legit Dev',
+                                    screen_name: 'xweb_legit_dev',
+                                  },
+                                  relationship_counts: {
+                                    followers: 4200,
+                                    following: 300,
+                                  },
+                                  tweet_counts: { tweets: 640 },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    const s14Html = `<!doctype html>
+      <html lang="en" data-app-version="xweb-e2e-test" data-theme="light">
+        <head><meta charset="utf-8"><title>Home / X</title></head>
+        <body style="background:#ffffff;color:#0f1419">
+          <div style="display:flex">
+            <nav aria-label="Primary" style="display:flex;flex-direction:column;width:240px">
+              <a href="/home"><svg width="24" height="24"></svg><span>Home</span></a>
+              <a href="/explore"><svg width="24" height="24"></svg><span>Explore</span></a>
+              <a href="/notifications"><svg width="24" height="24"></svg><span>Notifications</span></a>
+              <a id="xweb-nav-grok" href="/i/grok?src=nav"><svg width="24" height="24"></svg><span>Grok</span></a>
+              <a id="xweb-nav-premium" href="/i/premium?referring_page=primary_nav"><svg width="24" height="24"></svg><span>Subscription</span></a>
+            </nav>
+            <main style="width:600px">
+              <div role="tablist">
+                <button role="tab" aria-selected="true" onclick="this.setAttribute('aria-selected','true')">For you</button>
+                <button id="xweb-tab-following" role="tab" aria-selected="false" onclick="window.__xwebFollowingClicks=(window.__xwebFollowingClicks||0)+1;this.previousElementSibling.setAttribute('aria-selected','false');this.setAttribute('aria-selected','true')">Following</button>
+              </div>
+              <ul style="list-style:none;padding:0">
+                <li id="xweb-li-88101">
+                  <div id="xweb-link-88101" role="link" tabindex="0" data-href="/xweb_spam_bot/status/88101">
+                    <article>
+                      <div style="display:flex;gap:8px">
+                        <div><div data-post-avatar="true"></div></div>
+                        <div style="display:flex;flex-direction:column;flex:1">
+                          <div style="display:flex;flex-direction:column">
+                            <div style="display:flex;justify-content:space-between">
+                              <div><a href="/xweb_spam_bot">XWeb Spam Bot</a> <a href="/xweb_spam_bot/status/88101">1m</a></div>
+                              <div><button type="button" aria-label="More"><svg><use href="#icon-more-dots-hor"></use></svg></button></div>
+                            </div>
+                            <div lang="en" dir="auto">Blocked x-web SSR spam post</div>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </li>
+                <li id="xweb-li-88102">
+                  <div id="xweb-link-88102" role="link" tabindex="0" data-href="/xweb_legit_dev/status/88102">
+                    <article>
+                      <div style="display:flex;gap:8px">
+                        <div><div data-post-avatar="true"></div></div>
+                        <div style="display:flex;flex-direction:column;flex:1">
+                          <div style="display:flex;flex-direction:column">
+                            <div style="display:flex;justify-content:space-between">
+                              <div><a href="/xweb_legit_dev">XWeb Legit Dev</a> <a href="/xweb_legit_dev/status/88102">2m</a></div>
+                              <div style="display:flex;gap:4px">
+                                <button type="button" aria-label="Explain this post"><svg data-icon="icon-logo-grok"></svg></button>
+                                <button type="button" aria-label="More"><svg><use href="#icon-more-dots-hor"></use></svg></button>
+                              </div>
+                            </div>
+                            <div id="xweb-text-88102" lang="en" dir="auto">Clean x-web SSR post verified in Chromium</div>
+                          </div>
+                          <div role="link" data-href="/quoted_author/status/88199">
+                            <article><a href="/quoted_author/status/88199">5h</a><div lang="en" dir="auto">Nested quoted post</div></article>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </li>
+              </ul>
+            </main>
+            <aside>
+              <section id="xweb-aside-wtf"><h2>You might like</h2><div data-who-to-follow=""><a href="/search?q=%23ai">#ai</a></div><a href="/i/connect_people">Show more</a></section>
+              <section id="xweb-aside-trends"><h2>Trending now</h2><a href="/i/trends">Show more</a></section>
+            </aside>
+            <div id="xweb-grok-drawer" role="region" aria-label="Grok"><button aria-label="Expand Grok"></button></div>
+          </div>
+          <script>(self.$R=self.$R||{})["tsr"]=[{next(){}}];($R=>$R[0].next({kind:1,requestId:1,key:"XWebHome{\\"__relay_internal__pv__replydownvoteenabledrelayprovider\\":false}",value:{kind:"Result.Ok",value:${JSON.stringify(s14SsrPayload)}}}))($R["tsr"]);document.currentScript.remove();</script>
+        </body>
+      </html>`;
+    await s14XPage.route('https://x.com/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: s14Html,
+      });
+    });
+    await s14XPage.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+    await s14XPage.waitForFunction(
+      () => {
+        const spamWrapper = document.getElementById('xweb-link-88101');
+        const collapseHost = document.querySelector(
+          '#xweb-li-88101 > kxc-inline[data-kxc-kind="collapse"]'
+        );
+        const navHost = document.querySelector(
+          'nav[aria-label="Primary"] kxc-inline[data-kxc-kind="nav"]'
+        );
+        const quickHost = document.querySelector(
+          '#xweb-li-88102 kxc-inline[data-kxc-kind="quick"]'
+        );
+        return (
+          spamWrapper?.getAttribute('data-kxc-hidden') === 'true' &&
+          Boolean(collapseHost) &&
+          Boolean(navHost) &&
+          Boolean(quickHost) &&
+          (window as unknown as { __xwebFollowingClicks?: number })
+            .__xwebFollowingClicks === 1
+        );
+      },
+      { timeout: 10_000 }
+    );
+
+    const s14UiCleanStyles = await s14XPage.evaluate(() => ({
+      navGrokDisplay: getComputedStyle(document.getElementById('xweb-nav-grok')!).display,
+      navPremiumDisplay: getComputedStyle(document.getElementById('xweb-nav-premium')!).display,
+      asideWtfDisplay: getComputedStyle(document.getElementById('xweb-aside-wtf')!).display,
+      asideTrendsDisplay: getComputedStyle(document.getElementById('xweb-aside-trends')!).display,
+      grokDrawerDisplay: getComputedStyle(document.getElementById('xweb-grok-drawer')!).display,
+      markedTweets: document.querySelectorAll('article[data-kxc-tweet="true"]').length,
+      remainingSsrScripts: [...document.scripts].filter((s) =>
+        (s.textContent ?? '').includes('Result.Ok')
+      ).length,
+    }));
+    assert(
+      s14UiCleanStyles.remainingSsrScripts === 0,
+      'Expected self-removing SSR <script> to be absent from DOM after execution'
+    );
+    assert(
+      s14UiCleanStyles.markedTweets === 2,
+      `Expected exactly 2 top-level x-web tweets (ignoring nested quoted article), got ${s14UiCleanStyles.markedTweets}`
+    );
+    assert(
+      s14UiCleanStyles.navGrokDisplay === 'none' &&
+        s14UiCleanStyles.navPremiumDisplay === 'none' &&
+        s14UiCleanStyles.asideWtfDisplay === 'none' &&
+        s14UiCleanStyles.asideTrendsDisplay === 'none' &&
+        s14UiCleanStyles.grokDrawerDisplay === 'none',
+      `Expected all x-web uiClean targets hidden, got ${JSON.stringify(s14UiCleanStyles)}`
+    );
+
+    // Turning OFF hideSidebarWhoToFollow while keeping hideSidebarTrends ON MUST NOT hide
+    // a Who-to-Follow section that contains a bio hashtag `<a href="/search?q=%23ai">`
+    const s14TogglePage = await context.newPage();
+    await s14TogglePage.goto(`chrome-extension://${extensionId}/options.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await sendKxcCommand(s14TogglePage, {
+      type: 'config.patch',
+      patch: { uiClean: { hideSidebarWhoToFollow: false } },
+    });
+    await s14TogglePage.close();
+    await s14XPage.waitForFunction(
+      () =>
+        getComputedStyle(document.getElementById('xweb-aside-wtf')!).display !==
+          'none' &&
+        getComputedStyle(document.getElementById('xweb-aside-trends')!)
+          .display === 'none',
+      { timeout: 6_000 }
+    );
+
+    // Verify SSR spam tweet generated an interception log entry (no log loss on boot race)
+    const s14LogsPage = await context.newPage();
+    await s14LogsPage.goto(`chrome-extension://${extensionId}/options.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    const s14LogsResp = await sendKxcCommand(s14LogsPage, { type: 'state.get' });
+    await s14LogsPage.close();
+    const s14SsrLogMatches = (
+      (s14LogsResp as { logs?: Array<{ tweetId?: string }> })?.logs ?? []
+    ).filter((entry) => entry.tweetId === '88101');
+    assert(
+      s14SsrLogMatches.length === 1,
+      `Expected exactly 1 interception log for SSR spam tweet 88101, got ${s14SsrLogMatches.length}`
+    );
+
+    // Right-click clean x-web post -> opens Quick Peek with SSR tweet text
+    await s14XPage.locator('#xweb-text-88102').click({ button: 'right' });
+    await s14XPage.waitForFunction(
+      () => {
+        const root = document.querySelector('kxc-main-ui')?.shadowRoot;
+        return Boolean(
+          root
+            ?.querySelector('[data-kxc-qp-text="true"]')
+            ?.textContent?.includes('Clean x-web SSR post verified in Chromium')
+        );
+      },
+      { timeout: 8_000 }
+    );
+
+    // Navigating to /i/grok MUST keep Grok region visible even when hideFloatingGrok is true
+    await s14XPage.goto('https://x.com/i/grok', { waitUntil: 'domcontentloaded' });
+    await s14XPage.waitForFunction(
+      () =>
+        !document.documentElement.hasAttribute('data-kxc-hide-grok-fab') &&
+        getComputedStyle(document.getElementById('xweb-grok-drawer')!).display !==
+          'none',
+      { timeout: 8_000 }
+    );
+
+    assert(s14Errors.length === 0, `Scenario 14 errors: ${s14Errors.join('; ')}`);
+    await s14XPage.close();
+    await closeExtensionPages(context, extensionId);
     console.log(
-      '[browser-e2e] ALL 17 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0 + 1 v0.5.0 + 1 v0.9.0) PASSED'
+      '[browser-e2e] ✓ Scenario 14 (x-web): self-removing SSR $R["tsr"] capture, zero-testid collapse/Quick Peek/left-nav & uiClean verified'
+    );
+
+    console.log(
+      '[browser-e2e] ALL 18 BROWSER E2E FLOWS (4 BASELINE + 7 v0.2.0 + 4 v0.3.0 + 1 v0.5.0 + 1 v0.9.0 + 1 x-web) PASSED'
     );
   } finally {
     await context?.close().catch(() => undefined);

@@ -372,16 +372,25 @@ function isLegitimatelyEmptyCuratedTimeline(payload: unknown): boolean {
           for (const entry of entriesProp.value) {
             if (!isPlainObject(entry)) return false;
             const idProp = readOwnData(entry, 'entryId');
-            if (!idProp.ok || !isCursorEntryId(idProp.value)) {
+            const snakeIdProp = readOwnData(entry, 'entry_id');
+            if (!idProp.ok || !snakeIdProp.ok) {
+              return false;
+            }
+            const resolvedEntryId =
+              idProp.value !== undefined ? idProp.value : snakeIdProp.value;
+            if (!isCursorEntryId(resolvedEntryId)) {
               return false;
             }
           }
         }
         const moduleItemsProp = readOwnData(inst, 'moduleItems');
-        if (!moduleItemsProp.ok) return false;
+        const snakeModuleItemsProp = readOwnData(inst, 'module_items');
+        if (!moduleItemsProp.ok || !snakeModuleItemsProp.ok) return false;
         if (
-          Array.isArray(moduleItemsProp.value) &&
-          moduleItemsProp.value.length > 0
+          (Array.isArray(moduleItemsProp.value) &&
+            moduleItemsProp.value.length > 0) ||
+          (Array.isArray(snakeModuleItemsProp.value) &&
+            snakeModuleItemsProp.value.length > 0)
         ) {
           return false;
         }

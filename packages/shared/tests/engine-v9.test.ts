@@ -12,12 +12,15 @@ import {
   extractCommunityNote,
   extractLinkCard,
   extractPoll,
+  extractQuickPeekThreadFromGraphql,
   formatQuickPeekAsMarkdown,
   formatQuickPeekAsMarkdownFile,
   formatQuickPeekAsPlainText,
   formatTopSignalsDigestMarkdown,
   isDefaultQuickPeekConfig,
   processGraphqlResponsePayload,
+  SessionCopypastaTracker,
+  SlidingWindowTracker,
   stripXTrackingParams,
   toTopSignalEntry,
   type ExtractedAuthor,
@@ -707,5 +710,322 @@ describe('KeepXClean v0.9.0 shared engine, parser & export', () => {
     expect(safeMd).not.toContain('\u2028');
     expect(safeMd).toContain('https://en.wikipedia.org/wiki/Foo_%28bar%29');
     expect(() => buildQuickPeekMarkdownFilename(trickyTweet, trickyAuthor)).not.toThrow();
+  });
+
+  it('supports x-web Relay snake_case fields (entry_id, client_event_info, module_items), viewer_v2, and TweetResultByRestId', () => {
+    const cfg = createDefaultConfig('standard');
+    cfg.rules.feedCleaner = {
+      enabled: true,
+      stripWhoToFollow: true,
+      stripDiscoverMore: true,
+      stripCommunitiesToJoin: true,
+      stripPremiumUpsells: true,
+    };
+    cfg.interceptionMode = 'strip';
+    cfg.localBlocklistUids = {
+      '990011': { uid: '990011', screenName: 'spam_xweb', addedAt: Date.now() },
+    };
+    const snap = createDefaultCrowdSnapshot();
+
+    // 1. x-web timeline with snake_case entry_id & client_event_info + module_items + viewer_v2
+    const xwebReplyPayload = {
+      data: {
+        viewer_v2: {
+          user_results: {
+            result: {
+              __typename: 'User',
+              rest_id: '555001',
+              core: { screen_name: 'viewer_xweb', name: 'Viewer XWeb', created_at_ms: 1577836800000 },
+              relationship_counts: { followers: 120, following: 50 },
+              tweet_counts: { tweets: 42 },
+            },
+          },
+        },
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              __typename: 'TimelineAddEntries',
+              entries: [
+                {
+                  entry_id: 'who-to-follow-1',
+                  content: {
+                    __typename: 'TimelineTimelineModule',
+                    client_event_info: { component: 'suggest_who_to_follow' },
+                    items: [],
+                  },
+                },
+                {
+                  entry_id: 'tweet-70001',
+                  content: {
+                    __typename: 'TimelineTimelineItem',
+                    content: {
+                      __typename: 'TimelineTweet',
+                      tweet_results: {
+                        rest_id: '70001',
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '70001',
+                          details: { full_text: 'Focal post', created_at_ms: 1796843315000 },
+                          counts: { favorite_count: 100, reply_count: 5, retweet_count: 10, bookmark_count: 8 },
+                          core: {
+                            user_results: {
+                              result: {
+                                __typename: 'User',
+                                rest_id: '7001',
+                                core: { name: 'OP', screen_name: 'op_user' },
+                                relationship_counts: { followers: 1000, following: 100 },
+                                tweet_counts: { tweets: 500 },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+                {
+                  entry_id: 'label-discover-1',
+                  content: {
+                    __typename: 'TimelineTimelineItem',
+                    client_event_info: { component: 'related_tweets' },
+                    content: {
+                      __typename: 'TimelineLabel',
+                      label_text: 'Discover more',
+                    },
+                  },
+                },
+                {
+                  entry_id: 'tweet-70099',
+                  content: {
+                    __typename: 'TimelineTimelineItem',
+                    content: {
+                      __typename: 'TimelineTweet',
+                      tweet_results: {
+                        rest_id: '70099',
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '70099',
+                          details: { full_text: 'Unrelated discover tweet', created_at_ms: 1796843315000 },
+                          core: {
+                            user_results: {
+                              result: {
+                                __typename: 'User',
+                                rest_id: '7099',
+                                core: { name: 'Other', screen_name: 'other_user' },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+            {
+              __typename: 'TimelineAddToModule',
+              module_entry_id: 'conversationthread-70002',
+              module_items: [
+                {
+                  entry_id: 'conversationthread-70002-tweet-70002',
+                  item: {
+                    content: {
+                      __typename: 'TimelineTweet',
+                      tweet_results: {
+                        rest_id: '70002',
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '70002',
+                          details: { full_text: 'Blocked reply in module_items', created_at_ms: 1796843399000 },
+                          core: {
+                            user_results: {
+                              result: {
+                                __typename: 'User',
+                                rest_id: '990011',
+                                core: { name: 'Spam', screen_name: 'spam_xweb' },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+                {
+                  entry_id: 'conversationthread-70002-tweet-70003',
+                  item: {
+                    content: {
+                      __typename: 'TimelineTweet',
+                      tweet_results: {
+                        rest_id: '70003',
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '70003',
+                          details: { full_text: 'Clean reply in module_items', created_at_ms: 1796843405000 },
+                          core: {
+                            user_results: {
+                              result: {
+                                __typename: 'User',
+                                rest_id: '7003',
+                                core: { name: 'Clean', screen_name: 'clean_reply' },
+                                relationship_counts: { followers: 900, following: 100 },
+                                tweet_counts: { tweets: 200 },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const res = processGraphqlResponsePayload(
+      structuredClone(xwebReplyPayload),
+      'https://api.x.com/graphql/qid1234567890/TweetDetail?variables=%7B%22focal_tweet_id%22%3A%2270001%22%7D',
+      '/op_user/status/70001',
+      cfg,
+      snap
+    );
+    expect(res.modified).toBe(true);
+    expect(res.clutterStrippedCount).toBe(3); // who-to-follow + discover label + discover tweet
+    expect(res.authorsByScreenName.viewer_xweb?.author.restId).toBe('555001');
+    expect(res.decisionsByTweetId['70002']?.decision.blocked).toBe(true);
+    expect(res.decisionsByTweetId['70003']?.decision.blocked).toBe(false);
+
+    // Quick Peek extractor also handles snake_case entry_id + module_items and ignores Discover More
+    const qp = extractQuickPeekThreadFromGraphql(
+      xwebReplyPayload,
+      '70001',
+      cfg,
+      snap
+    );
+    expect(qp.focalTweet?.tweetId).toBe('70001');
+    expect(qp.cleanReplies.map((r) => r.tweetId)).toEqual(['70003']);
+    expect(qp.hiddenReplies.map((r) => r.tweet.tweetId)).toEqual(['70002']);
+
+    // 2. Single-tweet x-web TweetResultByRestId response (no instructions array):
+    //    must hydrate metadata/decisions read-only without mutating trackers or emitting logs
+    const singleTweetPayload = {
+      data: {
+        tweet_result_by_rest_id: {
+          rest_id: '88001',
+          result: {
+            __typename: 'Tweet',
+            rest_id: '88001',
+            details: { full_text: 'Single Relay post', created_at_ms: 1796843315000 },
+            core: {
+              user_results: {
+                result: {
+                  __typename: 'User',
+                  rest_id: '990011',
+                  core: { name: 'Single Author', screen_name: 'spam_xweb' },
+                  relationship_counts: { followers: 500, following: 50 },
+                  tweet_counts: { tweets: 100 },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const windowTracker = new SlidingWindowTracker();
+    const copypastaTracker = new SessionCopypastaTracker();
+    const singleRes = processGraphqlResponsePayload(
+      singleTweetPayload,
+      'https://api.x.com/graphql/qid1234567890/TweetResultByRestId',
+      '/home',
+      cfg,
+      snap,
+      windowTracker,
+      undefined,
+      { copypastaTracker }
+    );
+    expect(singleRes.extractedTweetCount).toBe(1);
+    expect(singleRes.decisionsByTweetId['88001']?.tweet.text).toBe('Single Relay post');
+    expect(singleRes.decisionsByTweetId['88001']?.decision.blocked).toBe(true);
+    expect(singleRes.interceptedLogs).toEqual([]);
+    expect(singleRes.authorsByScreenName.spam_xweb?.author.restId).toBe('990011');
+    expect(windowTracker.count('990011', 24, 1796843315000)).toBe(0);
+
+    // 3. `recordInWindow: false` evaluates without polluting SlidingWindowTracker
+    const timelinePayload = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                __typename: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entry_id: 'tweet-88002',
+                    content: {
+                      __typename: 'TimelineTimelineItem',
+                      content: {
+                        __typename: 'TimelineTweet',
+                        tweet_results: {
+                          rest_id: '88002',
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '88002',
+                            details: { full_text: 'Pre-sync SSR post', created_at_ms: 1796843315000 },
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: 'User',
+                                  rest_id: '8802',
+                                  core: { name: 'Window User', screen_name: 'window_user' },
+                                  relationship_counts: { followers: 500, following: 50 },
+                                  tweet_counts: { tweets: 100 },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const windowCfg = structuredClone(cfg);
+    windowCfg.rules.highFrequency = {
+      ...windowCfg.rules.highFrequency,
+      enabled: true,
+      slidingWindowEnabled: true,
+      slidingWindowHours: 24,
+      slidingWindowMaxTweets: 5,
+    };
+    processGraphqlResponsePayload(
+      timelinePayload,
+      'SSR_RELAY',
+      '/home',
+      windowCfg,
+      snap,
+      windowTracker,
+      undefined,
+      { copypastaTracker, recordInWindow: false }
+    );
+    expect(windowTracker.count('8802', 24, 1796843315000)).toBe(0);
+    processGraphqlResponsePayload(
+      timelinePayload,
+      'SSR_RELAY',
+      '/home',
+      windowCfg,
+      snap,
+      windowTracker,
+      undefined,
+      { copypastaTracker, recordInWindow: true }
+    );
+    expect(windowTracker.count('8802', 24, 1796843315000)).toBe(1);
   });
 });
