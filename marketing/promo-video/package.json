@@ -5,12 +5,19 @@
   "license": "MIT",
   "scripts": {
     "music": "node scripts/make-music.mjs",
+    "music:v010": "node scripts/make-music-v010.mjs",
     "studio": "node scripts/make-music.mjs && remotion studio src/index.tsx",
     "render:zh": "remotion render src/index.tsx PromoZH out/keepxclean-v07-promo-zh-1080p.mp4",
     "render:en": "remotion render src/index.tsx PromoEN out/keepxclean-v07-promo-en-1080p.mp4",
     "export": "node scripts/export.mjs",
     "export:zh": "node scripts/export.mjs zh",
     "export:en": "node scripts/export.mjs en",
+    "export:v010": "node scripts/export-v010.mjs",
+    "export:v010:zh": "node scripts/export-v010.mjs zh",
+    "export:v010:en": "node scripts/export-v010.mjs en",
+    "export:v010:demo": "node scripts/export-v010-demo.mjs",
+    "export:v010:demo:zh": "node scripts/export-v010-demo.mjs zh",
+    "export:v010:demo:en": "node scripts/export-v010-demo.mjs en",
     "encode:web": "node scripts/encode-web.mjs"
   },
   "dependencies": {

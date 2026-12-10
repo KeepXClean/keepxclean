@@ -10,6 +10,10 @@ import { RevealScene } from './scenes/Reveal';
 import { TrustScene } from './scenes/Trust';
 import { XRayScene } from './scenes/XRay';
 import { DURATION, FPS, SECTIONS } from './timing';
+import { PromoV010 } from './v010/PromoV010';
+import { V010_DURATION } from './v010/timing';
+import { DemoV010 } from './v010/demo/DemoV010';
+import { V010_DEMO_DURATION } from './v010/demo/V010DemoScene';
 
 export interface PromoProps {
   locale?: Locale;
@@ -83,6 +87,44 @@ const Root: React.FC = () => (
       width={1920}
       height={1080}
       defaultProps={{ locale: 'en', withAudio: true }}
+    />
+    {/* v0.10.0 Quick Peek Media Split-Theatre X Promo (32 s) */}
+    <Composition
+      id="V010QuickPeekZH"
+      component={PromoV010}
+      durationInFrames={V010_DURATION}
+      fps={FPS}
+      width={1920}
+      height={1080}
+      defaultProps={{ locale: 'zh', withAudio: true }}
+    />
+    <Composition
+      id="V010QuickPeekEN"
+      component={PromoV010}
+      durationInFrames={V010_DURATION}
+      fps={FPS}
+      width={1920}
+      height={1080}
+      defaultProps={{ locale: 'en', withAudio: true }}
+    />
+    {/* v0.10.0 Authentic Screen-Studio Product Demo (39 s) */}
+    <Composition
+      id="V010DemoZH"
+      component={DemoV010}
+      durationInFrames={V010_DEMO_DURATION}
+      fps={FPS}
+      width={1920}
+      height={1080}
+      defaultProps={{ locale: 'zh' }}
+    />
+    <Composition
+      id="V010DemoEN"
+      component={DemoV010}
+      durationInFrames={V010_DEMO_DURATION}
+      fps={FPS}
+      width={1920}
+      height={1080}
+      defaultProps={{ locale: 'en' }}
     />
   </>
 );
