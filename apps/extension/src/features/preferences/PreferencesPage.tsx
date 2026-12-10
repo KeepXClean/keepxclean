@@ -183,6 +183,8 @@ function normalizeQuickPeekForDiff(
     copyFormat: merged.copyFormat === 'plain' ? 'plain' : 'markdown',
     enableShortcuts: merged.enableShortcuts !== false,
     playbackRate: merged.playbackRate ?? 1,
+    mediaDirectTheatre: merged.mediaDirectTheatre !== false,
+    theatreAutoUnmute: merged.theatreAutoUnmute !== false,
     closeOnRightClick: merged.closeOnRightClick ?? true,
     closeOnSpace: Boolean(merged.closeOnSpace),
     closeOnMidOrDblClick: Boolean(merged.closeOnMidOrDblClick),
@@ -1194,6 +1196,36 @@ export function PreferencesPage() {
               perform({
                 type: 'config.patch',
                 patch: { quickPeek: { ...quickPeek, copyFormat } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={qpr.prefMediaDirectTheatreTitle}
+          description={qpr.prefMediaDirectTheatreDesc}
+        >
+          <Switch
+            label={qpr.prefMediaDirectTheatreTitle}
+            checked={quickPeek.mediaDirectTheatre !== false}
+            onChange={(mediaDirectTheatre) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, mediaDirectTheatre } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
+          title={qpr.prefTheatreAutoUnmuteTitle}
+          description={qpr.prefTheatreAutoUnmuteDesc}
+        >
+          <Switch
+            label={qpr.prefTheatreAutoUnmuteTitle}
+            checked={quickPeek.theatreAutoUnmute !== false}
+            onChange={(theatreAutoUnmute) =>
+              perform({
+                type: 'config.patch',
+                patch: { quickPeek: { ...quickPeek, theatreAutoUnmute } },
               })
             }
           />

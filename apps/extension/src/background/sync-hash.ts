@@ -568,6 +568,12 @@ export function extractSyncedPayload(
           const { dismissedIntroTip: _localOnly, ...syncedQp } =
             structuredClone(config.quickPeek);
           void _localOnly;
+          if (syncedQp.mediaDirectTheatre === true) {
+            delete syncedQp.mediaDirectTheatre;
+          }
+          if (syncedQp.theatreAutoUnmute === true) {
+            delete syncedQp.theatreAutoUnmute;
+          }
           return { quickPeek: syncedQp };
         })()
       : {}),

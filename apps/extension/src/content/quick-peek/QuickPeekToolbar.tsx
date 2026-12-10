@@ -4,6 +4,7 @@ import {
   Ban,
   Bookmark,
   Check,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   ShieldAlert,
   Sparkles,
   Tag,
+  Volume2,
   VolumeX,
 } from 'lucide-react';
 import type {
@@ -40,6 +42,8 @@ export function QuickPeekToolbar({
   cleanTweetUrl,
   copyFormat,
   enableShortcuts,
+  mediaDirectTheatre,
+  theatreAutoUnmute,
   replyLoadMode,
   closeOnRightClick,
   closeOnSpace,
@@ -80,6 +84,8 @@ export function QuickPeekToolbar({
   cleanTweetUrl: string;
   copyFormat: QuickPeekCopyFormat;
   enableShortcuts: boolean;
+  mediaDirectTheatre: boolean;
+  theatreAutoUnmute: boolean;
   replyLoadMode: QuickPeekReplyLoadMode;
   closeOnRightClick: boolean;
   closeOnSpace: boolean;
@@ -416,6 +422,43 @@ export function QuickPeekToolbar({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={mediaDirectTheatre}
+                data-kxc-qp-theatre-opt="media-direct"
+                className="kxc-qp-more-item"
+                onClick={() =>
+                  onPatchQuickPeek({
+                    mediaDirectTheatre: !mediaDirectTheatre,
+                  })
+                }
+              >
+                <Columns2 size={14} />
+                <span>{qp.prefMediaDirectTheatreTitle}</span>
+                {mediaDirectTheatre && (
+                  <Check size={14} className="kxc-qp-more-check" />
+                )}
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={theatreAutoUnmute}
+                data-kxc-qp-theatre-opt="auto-unmute"
+                className="kxc-qp-more-item"
+                onClick={() =>
+                  onPatchQuickPeek({
+                    theatreAutoUnmute: !theatreAutoUnmute,
+                  })
+                }
+              >
+                <Volume2 size={14} />
+                <span>{qp.prefTheatreAutoUnmuteTitle}</span>
+                {theatreAutoUnmute && (
+                  <Check size={14} className="kxc-qp-more-check" />
+                )}
+              </button>
 
               <div className="kxc-qp-more-sep" role="separator" />
               <div className="kxc-qp-more-label">

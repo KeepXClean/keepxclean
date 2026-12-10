@@ -683,12 +683,14 @@ export default defineContentScript({
     const queryTweetDetail = async (
       focalTweetId: string,
       loadMode: 'auto' | 'manual',
-      screenName?: string
+      screenName?: string,
+      cursor?: string
     ): Promise<QuickPeekThreadResult> => {
       const res = await bridge.request('FETCH_TWEET_DETAIL', {
         focalTweetId,
         loadMode,
         ...(screenName ? { screenName } : {}),
+        ...(cursor ? { cursor } : {}),
       });
       if (!res.ok || !res.quickPeekThread) {
         const err = new Error(res.error || 'Unable to load thread') as Error & {

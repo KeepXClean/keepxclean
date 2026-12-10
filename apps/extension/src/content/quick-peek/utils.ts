@@ -1,4 +1,7 @@
-import type { ExtractedMediaItem } from '@keepxclean/shared';
+import {
+  isSafeTwimgMediaUrl,
+  type ExtractedMediaItem,
+} from '@keepxclean/shared';
 import { command } from '../../services/client';
 import type { QuickPeekPhotoCacheEntry } from '../dom-controller';
 
@@ -458,4 +461,168 @@ export function buildProgressiveHdPhotoUrl(
   return fallbackUrl && fallbackUrl !== cachedEntry.cachedUrl
     ? fallbackUrl
     : null;
+}
+
+const SPLIT_RIGHT_FRACTION_KEY = 'kxc_qp_split_right_frac_v1';
+
+export function readStoredSplitRightFraction(): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage?.getItem(SPLIT_RIGHT_FRACTION_KEY);
+    if (!raw) return null;
+    const num = Number.parseFloat(raw);
+    if (!Number.isFinite(num)) return null;
+    return Math.min(0.58, Math.max(0.24, num));
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredSplitRightFraction(fraction: number | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (fraction === null) {
+      window.localStorage?.removeItem(SPLIT_RIGHT_FRACTION_KEY);
+    } else {
+      const clamped = Math.min(0.58, Math.max(0.24, fraction));
+      window.localStorage?.setItem(
+        SPLIT_RIGHT_FRACTION_KEY,
+        clamped.toFixed(4)
+      );
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
+export function parseVideoTimestampToSeconds(
+  raw: string,
+  maxDurationSec?: number
+): number | null {
+  const m = raw.match(/^(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)$/);
+  if (!m) return null;
+  const hrs = m[1] !== undefined ? Number.parseInt(m[1], 10) : 0;
+  const mins = Number.parseInt(m[2]!, 10);
+  const secs = Number.parseInt(m[3]!, 10);
+  if (
+    !Number.isFinite(hrs) ||
+    !Number.isFinite(mins) ||
+    !Number.isFinite(secs) ||
+    hrs > 12 ||
+    mins > 59 ||
+    secs > 59
+  ) {
+    return null;
+  }
+  // When hours are present, require two-digit minutes (e.g. 1:05:20) to avoid matching version numbers or ratios
+  if (m[1] !== undefined && m[2]!.length < 2) {
+    return null;
+  }
+  const totalSec = hrs * 3600 + mins * 60 + secs;
+  if (
+    typeof maxDurationSec === 'number' &&
+    Number.isFinite(maxDurationSec) &&
+    maxDurationSec > 0 &&
+    totalSec > Math.ceil(maxDurationSec)
+  ) {
+    return null;
+  }
+  return totalSec;
+}
+
+export async function copyVideoFrameToClipboard(
+  videoEl: HTMLVideoElement
+): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    throw new Error('Clipboard image API unavailable');
+  }
+  const w = videoEl.videoWidth;
+  const h = videoEl.videoHeight;
+  if (!w || !h) {
+    throw new Error('Video frame not ready');
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas context unavailable');
+  }
+  ctx.drawImage(videoEl, 0, 0, w, h);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    try {
+      canvas.toBlob((out) => {
+        if (out) resolve(out);
+        else reject(new Error('Frame encode failed'));
+      }, 'image/png');
+    } catch (err) {
+      reject(err);
+    }
+  });
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+}
+
+export async function copyImageUrlsToClipboard(urls: string[]): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    throw new Error('Clipboard image API unavailable');
+  }
+  let fetchedBlob: Blob | null = null;
+  for (const url of urls) {
+    if (!url || !isSafeTwimgMediaUrl(url)) continue;
+    try {
+      const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+      if (resp.ok) {
+        fetchedBlob = await resp.blob();
+        break;
+      }
+    } catch {
+      // Try next URL candidate
+    }
+  }
+  if (!fetchedBlob) {
+    throw new Error('Failed to fetch image');
+  }
+  if (fetchedBlob.type === 'image/png') {
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': fetchedBlob }),
+    ]);
+    return;
+  }
+  const pngBlob = await new Promise<Blob>((resolve, reject) => {
+    const objUrl = URL.createObjectURL(fetchedBlob!);
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, img.naturalWidth || img.width);
+      canvas.height = Math.max(1, img.naturalHeight || img.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas context unavailable'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob((out) => {
+        if (out) resolve(out);
+        else reject(new Error('PNG conversion failed'));
+      }, 'image/png');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Image decode failed'));
+    };
+    img.src = objUrl;
+  });
+  await navigator.clipboard.write([
+    new ClipboardItem({ 'image/png': pngBlob }),
+  ]);
 }

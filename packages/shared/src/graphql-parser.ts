@@ -3310,13 +3310,58 @@ function compareSnowflakeIds(a: string, b: string): number {
  * - Filters reader replies with `evaluateTweet` (`recordInWindow = false`) and groups
  *   blocked replies into `hiddenReplies` + `totalHiddenCount`
  */
+export interface QuickPeekFocalContext {
+  focalAuthor?: FocalTweetAuthor;
+  focalCreatedAtMs?: number;
+}
+
+export function extractQuickPeekFocalContextFromGraphql(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any,
+  focalTweetId: string
+): QuickPeekFocalContext | undefined {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    typeof focalTweetId !== 'string' ||
+    !/^\d{1,30}$/.test(focalTweetId)
+  ) {
+    return undefined;
+  }
+  const located = locateFocalAuthor(payload, focalTweetId);
+  const focalAuthor: FocalTweetAuthor | undefined = located
+    ? {
+        restId: located.restId,
+        screenName: located.screenName,
+        name: located.name,
+        followersCount: located.followersCount,
+      }
+    : undefined;
+  let focalCreatedAtMs: number | undefined;
+  try {
+    const idBig = BigInt(focalTweetId);
+    const derived = Number((idBig >> 22n) + 1288834974657n);
+    if (Number.isFinite(derived) && derived > 1_288_834_974_657) {
+      focalCreatedAtMs = derived;
+    }
+  } catch {
+    // Ignore non-Snowflake id
+  }
+  if (!focalAuthor && focalCreatedAtMs === undefined) return undefined;
+  return {
+    ...(focalAuthor ? { focalAuthor } : {}),
+    ...(focalCreatedAtMs !== undefined ? { focalCreatedAtMs } : {}),
+  };
+}
+
 export function extractQuickPeekThreadFromGraphql(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: any,
   focalTweetId: string,
   config: FilterConfig,
   crowdSnapshot?: CrowdBlockSnapshot | null,
-  options?: EvaluateTweetOptions
+  options?: EvaluateTweetOptions,
+  fallbackFocal?: QuickPeekFocalContext
 ): QuickPeekThreadResult {
   const fetchedAt = options?.nowMs ?? Date.now();
   const emptyResult: QuickPeekThreadResult = {
@@ -3344,7 +3389,7 @@ export function extractQuickPeekThreadFromGraphql(
         name: locatedAuthor.name,
         followersCount: locatedAuthor.followersCount,
       }
-    : undefined;
+    : fallbackFocal?.focalAuthor;
 
   const duplicateTracker = new ThreadDuplicateTracker();
   if (focalAuthor) {
@@ -3451,6 +3496,43 @@ export function extractQuickPeekThreadFromGraphql(
 
   const collected: ExtractedTweet[] = [];
   const seenIds = new Set<string>();
+  let primaryBottomCursor: string | undefined;
+  let fallbackShowMoreCursor: string | undefined;
+  const hasControlChar = (s: string): boolean => {
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) < 32) return true;
+    }
+    return false;
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const captureCursorNode = (node: any, entryIdHint = ''): void => {
+    if (!node || typeof node !== 'object') return;
+    const rawVal = typeof node.value === 'string' ? node.value.trim() : '';
+    if (!rawVal || rawVal.length > 512 || hasControlChar(rawVal)) {
+      return;
+    }
+    const rawType = String(
+      node.cursorType ?? node.cursor_type ?? ''
+    ).trim();
+    const isCursorObject =
+      node.entryType === 'TimelineTimelineCursor' ||
+      node.itemType === 'TimelineTimelineCursor' ||
+      node.item_type === 'TimelineTimelineCursor' ||
+      node.__typename === 'TimelineTimelineCursor' ||
+      rawType.length > 0;
+    if (!isCursorObject) return;
+    if (/prompt/i.test(rawType) || /prompt/i.test(entryIdHint)) return;
+    if (/^bottom$/i.test(rawType) || /^cursor-bottom-/i.test(entryIdHint)) {
+      if (!primaryBottomCursor) primaryBottomCursor = rawVal;
+      return;
+    }
+    if (
+      /^(?:showmore|showmorethreads)$/i.test(rawType) ||
+      /^cursor-showmore/i.test(entryIdHint)
+    ) {
+      if (!fallbackShowMoreCursor) fallbackShowMoreCursor = rawVal;
+    }
+  };
   const pushItem = (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     itemContent: any,
@@ -3484,11 +3566,16 @@ export function extractQuickPeekThreadFromGraphql(
             if (!entry?.content) continue;
             if (isDiscoverEntry(entry, discoverState)) continue;
             const content = entry.content;
+            const entryIdStr = String(entry.entryId ?? entry.entry_id ?? '');
+            captureCursorNode(content, entryIdStr);
             const single =
               content.itemContent ??
               content.content ??
               content.item?.content?.post ??
               content.post;
+            if (single) {
+              captureCursorNode(single, entryIdStr);
+            }
             if (single?.tweet_results) {
               pushItem(single, false);
               continue;
@@ -3534,16 +3621,37 @@ export function extractQuickPeekThreadFromGraphql(
               modItem?.item?.itemContent ??
               modItem?.item?.content?.post ??
               modItem?.item?.content;
-            if (subItem) pushItem(subItem, moduleTrusted);
+            if (subItem) {
+              captureCursorNode(
+                subItem,
+                String(modItem?.entryId ?? modItem?.entry_id ?? '')
+              );
+              pushItem(subItem, moduleTrusted);
+            }
           }
         }
-        const pinItem =
-          instruction.entry?.content?.itemContent ??
-          instruction.entry?.content?.content ??
-          instruction.entry?.content?.item?.content?.post ??
-          instruction.entry?.content?.post;
-        if (pinItem?.tweet_results) {
-          pushItem(pinItem, false);
+        if (instruction.entry && typeof instruction.entry === 'object') {
+          const singleDiscoverState = { active: false };
+          if (!isDiscoverEntry(instruction.entry, singleDiscoverState)) {
+            const singleEntryId = String(
+              instruction.entry.entryId ?? instruction.entry.entry_id ?? ''
+            );
+            const singleContent = instruction.entry.content;
+            if (singleContent) {
+              captureCursorNode(singleContent, singleEntryId);
+            }
+            const pinItem =
+              singleContent?.itemContent ??
+              singleContent?.content ??
+              singleContent?.item?.content?.post ??
+              singleContent?.post;
+            if (pinItem) {
+              captureCursorNode(pinItem, singleEntryId);
+            }
+            if (pinItem?.tweet_results) {
+              pushItem(pinItem, false);
+            }
+          }
         }
       }
       return;
@@ -3627,11 +3735,13 @@ export function extractQuickPeekThreadFromGraphql(
       }
       continue;
     }
+    const effectiveFocalCreatedAtMs =
+      focalTweet?.createdAtMs ?? fallbackFocal?.focalCreatedAtMs;
     if (
-      focalTweet?.createdAtMs !== undefined &&
+      effectiveFocalCreatedAtMs !== undefined &&
       t.focalCreatedAtMs === undefined
     ) {
-      t.focalCreatedAtMs = focalTweet.createdAtMs;
+      t.focalCreatedAtMs = effectiveFocalCreatedAtMs;
     }
     if (config.enabled) {
       const decision = evaluateTweet(
@@ -3660,6 +3770,8 @@ export function extractQuickPeekThreadFromGraphql(
     }
   }
 
+  const bottomCursor = primaryBottomCursor ?? fallbackShowMoreCursor;
+
   return {
     focalTweetId,
     ...(focalTweet ? { focalTweet } : {}),
@@ -3669,6 +3781,7 @@ export function extractQuickPeekThreadFromGraphql(
     cleanReplies,
     hiddenReplies,
     totalHiddenCount,
+    ...(bottomCursor ? { bottomCursor } : {}),
     fetchedAt,
   };
 }

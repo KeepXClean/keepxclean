@@ -16,7 +16,7 @@ export const ko: TranslationDictionary = {
     faq: '자주 묻는 질문',
     privacy: '개인정보 처리방침',
     github: 'GitHub 소스코드',
-    downloadCta: 'v0.9.2 다운로드',
+    downloadCta: 'v0.10.0 다운로드',
     addToChrome: 'Chrome에 추가',
     cwsBadge: 'Chrome 웹 스토어 심사 중',
     cwsReviewBadge: 'Chrome 웹 스토어 심사 중',
@@ -32,8 +32,8 @@ export const ko: TranslationDictionary = {
     headlineHighlight: 'X 타임라인과 답글창 되찾기',
     subheadline:
       'X GraphQL 응답을 브라우저 로컬에서 1ms 미만으로 처리합니다. 우클릭 Quick Peek 및 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 아바타 dHash 사칭 탐지, 개인 사이버 노트를 추가 권한 없이 제공합니다.',
-    ctaDownload: 'GitHub 릴리스 (v0.9.2) 다운로드',
-    ctaPrimary: 'GitHub 릴리스 (v0.9.2) 다운로드',
+    ctaDownload: 'GitHub 릴리스 (v0.10.0) 다운로드',
+    ctaPrimary: 'GitHub 릴리스 (v0.10.0) 다운로드',
     ctaStore: 'Chrome에 추가',
     ctaSecondary: 'GitHub에서 소스 보기',
     ctaGitHub: 'GitHub에서 소스 보기',
@@ -83,7 +83,7 @@ export const ko: TranslationDictionary = {
       author: 'KeepXClean',
       handle: '@keepxclean',
       content:
-        'KeepXClean v0.9.2 출시! 우클릭 Quick Peek + 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 사칭 탐지 및 1ms 미만 로컬 정화를 최소 2개 권한 그대로 담았습니다.',
+        'KeepXClean v0.10.0 출시! 우클릭 Quick Peek + 0ms 플로팅 분할 시어터 영상, 게시물 X-Ray·48시간 시그널 레이더, 사칭 탐지 및 1ms 미만 로컬 정화를 최소 2개 권한 그대로 담았습니다.',
       time: '2시간 전',
       replies: '142',
       reposts: '389',
@@ -433,10 +433,10 @@ export const ko: TranslationDictionary = {
     sectionDesc:
       '릴리스 ZIP 다운로드 · 압축 해제 · Chrome 개발자 모드에서 압축해제된 확장 프로그램 로드.',
     copyTooltip: 'chrome://extensions 복사',
-    readyStatus: 'KeepXClean v0.9.2 · 사용 준비 완료',
+    readyStatus: 'KeepXClean v0.10.0 · 사용 준비 완료',
     step1Title: '1단계: 배포 패키지 (.zip) 다운로드',
     step1Desc:
-      'GitHub Releases에서 최신 keepxclean-v0.9.2.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
+      'GitHub Releases에서 최신 keepxclean-v0.10.0.zip 파일을 다운로드하고 로컬 폴더에 압축을 풉니다.',
     step1Action: '릴리스 ZIP 다운로드',
     step2Title: '2단계: 개발자 모드 활성화',
     step2Desc:
@@ -505,7 +505,7 @@ export const ko: TranslationDictionary = {
     install: '설치 가이드',
     faq: '자주 묻는 질문',
     githubRepo: 'GitHub 저장소',
-    releaseZip: '릴리스 v0.9.2 (.zip)',
+    releaseZip: '릴리스 v0.10.0 (.zip)',
     statsApi: '커뮤니티 통계 API',
     issues: '이슈 트래커',
     privacyPolicy: '개인정보 처리방침 (이중언어)',

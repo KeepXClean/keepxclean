@@ -72,6 +72,8 @@ export function isDefaultQuickPeekConfig(
     qp.copyFormat !== 'plain' &&
     qp.enableShortcuts !== false &&
     (qp.playbackRate === undefined || qp.playbackRate === 1) &&
+    qp.mediaDirectTheatre !== false &&
+    qp.theatreAutoUnmute !== false &&
     qp.closeOnRightClick !== false &&
     !qp.closeOnSpace &&
     !qp.closeOnMidOrDblClick &&

@@ -175,6 +175,30 @@ export interface QuickPeekUiMessages {
   shortcutFullscreenVideo: string;
   shortcutSeekVideo: string;
   shortcutShowHelp: string;
+  // v0.10.0 Unified Media Split-Theatre, Video Dock Extras & Comment Tools
+  enterSplitTheatre: string;
+  theatrePlayingHere: string;
+  photoTheatreViewingHere: string;
+  theatreDockBack: string;
+  splitResizerHint: string;
+  volumeSliderAria: string;
+  osPipTitle: string;
+  osPipFailedToast: string;
+  copyFrameTitle: string;
+  copiedFrameToast: string;
+  copyFrameFailedToast: string;
+  replyFilterAll: string;
+  replyFilterTop: string;
+  replyFilterOp: string;
+  replyFilterMedia: string;
+  replyFilterLinks: string;
+  replyFilterEmpty: string;
+  loadMoreRepliesBtn: string;
+  loadingMoreReplies: string;
+  prefMediaDirectTheatreTitle: string;
+  prefMediaDirectTheatreDesc: string;
+  prefTheatreAutoUnmuteTitle: string;
+  prefTheatreAutoUnmuteDesc: string;
 }
 
 export const QUICK_PEEK_UI_LOCALES: Record<
@@ -363,6 +387,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Toggle video fullscreen',
     shortcutSeekVideo: 'Seek video ±5s',
     shortcutShowHelp: 'Show / Hide this cheat-sheet',
+    enterSplitTheatre: 'Split-Theatre view',
+    theatrePlayingHere: 'Playing in Split-Theatre',
+    photoTheatreViewingHere: 'Viewing in Split-Theatre',
+    theatreDockBack: 'Dock inline',
+    splitResizerHint: 'Drag to resize · Double-click to reset',
+    volumeSliderAria: 'Volume',
+    osPipTitle: 'Browser Picture-in-Picture',
+    osPipFailedToast: 'Picture-in-Picture is unavailable for this video',
+    copyFrameTitle: 'Copy current frame',
+    copiedFrameToast: 'Copied current video frame to clipboard',
+    copyFrameFailedToast: 'Unable to copy video frame directly',
+    replyFilterAll: 'All',
+    replyFilterTop: 'Top Likes',
+    replyFilterOp: 'Author (OP)',
+    replyFilterMedia: 'Media',
+    replyFilterLinks: 'Links',
+    replyFilterEmpty: 'No replies match this filter',
+    loadMoreRepliesBtn: 'Load more purified replies',
+    loadingMoreReplies: 'Loading more replies…',
+    prefMediaDirectTheatreTitle: 'Right-click media opens Split-Theatre',
+    prefMediaDirectTheatreDesc:
+      'Right-clicking a video, GIF, or photo opens an expanded media stage alongside the post and comments.',
+    prefTheatreAutoUnmuteTitle: 'Auto-unmute Video Theatre',
+    prefTheatreAutoUnmuteDesc:
+      'Automatically unmutes videos opened directly via right-click; closing still restores timeline mute.',
   },
   'zh-CN': {
     windowTitle: '快速浏览',
@@ -542,6 +591,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: '切换视频全屏',
     shortcutSeekVideo: '视频快退 / 快进 5 秒',
     shortcutShowHelp: '显示 / 隐藏快捷键卡片',
+    enterSplitTheatre: '分栏剧场模式',
+    theatrePlayingHere: '正在左侧剧场播放',
+    photoTheatreViewingHere: '正在左侧剧场看图',
+    theatreDockBack: '收回正文',
+    splitResizerHint: '拖拽调节左右分栏宽度 · 双击还原默认',
+    volumeSliderAria: '音量调节',
+    osPipTitle: '浏览器画中画 (PiP)',
+    osPipFailedToast: '当前视频暂不支持浏览器画中画',
+    copyFrameTitle: '复制当前画面截图',
+    copiedFrameToast: '已复制当前视频画面到剪贴板',
+    copyFrameFailedToast: '当前视频受跨域限制，无法直接截帧',
+    replyFilterAll: '全部',
+    replyFilterTop: '按高赞',
+    replyFilterOp: '仅看作者',
+    replyFilterMedia: '含媒体',
+    replyFilterLinks: '含外链',
+    replyFilterEmpty: '当前筛选下暂无匹配评论',
+    loadMoreRepliesBtn: '加载更多净化评论',
+    loadingMoreReplies: '正在加载更多评论…',
+    prefMediaDirectTheatreTitle: '右击视频/图片直达分栏剧场',
+    prefMediaDirectTheatreDesc:
+      '右击时间流或评论中的视频、GIF、图片时，直接展开大图/大视频分栏并同屏滑动查看评论。',
+    prefTheatreAutoUnmuteTitle: '右击视频进剧场自动取消静音',
+    prefTheatreAutoUnmuteDesc:
+      '直接右击视频开启剧场时自动出声；关闭窗口后仍会自动将时间流原视频恢复静音。',
   },
   'zh-TW': {
     windowTitle: '快速瀏覽',
@@ -721,6 +795,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: '切換影片全螢幕',
     shortcutSeekVideo: '影片快退 / 快進 5 秒',
     shortcutShowHelp: '顯示 / 隱藏快捷鍵列表',
+    enterSplitTheatre: '分欄劇院模式',
+    theatrePlayingHere: '正在左側劇院播放',
+    photoTheatreViewingHere: '正在左側劇院看圖',
+    theatreDockBack: '收回正文',
+    splitResizerHint: '拖曳調整左右分欄寬度 · 雙擊還原預設',
+    volumeSliderAria: '音量調整',
+    osPipTitle: '瀏覽器子母畫面 (PiP)',
+    osPipFailedToast: '目前影片暫不支援瀏覽器子母畫面',
+    copyFrameTitle: '複製目前畫面截圖',
+    copiedFrameToast: '已複製目前影片畫面到剪貼簿',
+    copyFrameFailedToast: '目前影片受跨網域限制，無法直接截圖',
+    replyFilterAll: '全部',
+    replyFilterTop: '依按讚',
+    replyFilterOp: '只看作者',
+    replyFilterMedia: '含媒體',
+    replyFilterLinks: '含外連',
+    replyFilterEmpty: '目前篩選條件下暫無相符留言',
+    loadMoreRepliesBtn: '載入更多淨化留言',
+    loadingMoreReplies: '正在載入更多留言…',
+    prefMediaDirectTheatreTitle: '右鍵點擊影片/圖片直達分欄劇院',
+    prefMediaDirectTheatreDesc:
+      '右鍵點擊時間軸或留言中的影片、GIF、圖片時，直接展開大畫面分欄並同畫面滑動看留言。',
+    prefTheatreAutoUnmuteTitle: '右鍵影片進劇院自動取消靜音',
+    prefTheatreAutoUnmuteDesc:
+      '直接右鍵影片開啟劇院時自動出聲；關閉視窗後仍會自動將時間軸原影片恢復靜音。',
   },
   ja: {
     windowTitle: 'クイックプレビュー',
@@ -902,6 +1001,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: '動画フルスクリーン',
     shortcutSeekVideo: '動画 ±5秒シーク',
     shortcutShowHelp: 'このヘルプを表示/非表示',
+    enterSplitTheatre: '分割シアター表示',
+    theatrePlayingHere: '分割シアターで再生中',
+    photoTheatreViewingHere: '分割シアターで表示中',
+    theatreDockBack: '本文に戻す',
+    splitResizerHint: 'ドラッグで幅を調整 · ダブルクリックでリセット',
+    volumeSliderAria: '音量',
+    osPipTitle: 'ブラウザ ピクチャーインピクチャー',
+    osPipFailedToast: 'この動画ではピクチャーインピクチャーを利用できません',
+    copyFrameTitle: '現在のフレームをコピー',
+    copiedFrameToast: '動画フレームをクリップボードにコピーしました',
+    copyFrameFailedToast: '動画フレームを直接コピーできませんでした',
+    replyFilterAll: 'すべて',
+    replyFilterTop: 'いいね順',
+    replyFilterOp: '投稿者のみ',
+    replyFilterMedia: 'メディア',
+    replyFilterLinks: 'リンク',
+    replyFilterEmpty: '条件に一致する返信はありません',
+    loadMoreRepliesBtn: '浄化済みの返信をさらに読み込む',
+    loadingMoreReplies: '返信を読み込み中…',
+    prefMediaDirectTheatreTitle: 'メディア右クリックで分割シアターを開く',
+    prefMediaDirectTheatreDesc:
+      '動画・GIF・画像を右クリックすると、拡大表示と返信一覧を並べた分割シアターを直接開きます。',
+    prefTheatreAutoUnmuteTitle: '動画シアター起動時にミュート解除',
+    prefTheatreAutoUnmuteDesc:
+      '動画を右クリックしてシアターを開いた際に自動で音声をオンにします（閉じるとタイムライン側はミュートに戻ります）。',
   },
   ko: {
     windowTitle: '빠른 미리보기',
@@ -1083,6 +1207,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: '동영상 전체 화면',
     shortcutSeekVideo: '동영상 ±5초 이동',
     shortcutShowHelp: '단축키 안내 표시/숨기기',
+    enterSplitTheatre: '분할 시어터 보기',
+    theatrePlayingHere: '분할 시어터에서 재생 중',
+    photoTheatreViewingHere: '분할 시어터에서 보는 중',
+    theatreDockBack: '본문으로 복귀',
+    splitResizerHint: '드래그하여 너비 조절 · 더블클릭으로 초기화',
+    volumeSliderAria: '볼륨',
+    osPipTitle: '브라우저 화면 속 화면 (PiP)',
+    osPipFailedToast: '이 동영상에서는 PiP 모드를 사용할 수 없습니다',
+    copyFrameTitle: '현재 프레임 복사',
+    copiedFrameToast: '현재 동영상 프레임을 클립보드에 복사했습니다',
+    copyFrameFailedToast: '동영상 프레임을 직접 복사할 수 없습니다',
+    replyFilterAll: '전체',
+    replyFilterTop: '좋아요순',
+    replyFilterOp: '작성자만',
+    replyFilterMedia: '미디어',
+    replyFilterLinks: '링크',
+    replyFilterEmpty: '조건에 맞는 답글이 없습니다',
+    loadMoreRepliesBtn: '정화된 답글 더 불러오기',
+    loadingMoreReplies: '답글을 더 불러오는 중…',
+    prefMediaDirectTheatreTitle: '미디어 우클릭 시 분할 시어터 바로 열기',
+    prefMediaDirectTheatreDesc:
+      '동영상, GIF, 이미지를 우클릭하면 큰 미디어 화면과 답글을 나란히 볼 수 있는 분할 시어터가 바로 열립니다.',
+    prefTheatreAutoUnmuteTitle: '동영상 시어터 자동 음소거 해제',
+    prefTheatreAutoUnmuteDesc:
+      '동영상을 우클릭해 시어터를 열 때 자동으로 소리를 켭니다(창을 닫으면 타임라인 음소거가 유지됩니다).',
   },
   es: {
     windowTitle: 'Vista rápida',
@@ -1266,6 +1415,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Pantalla completa',
     shortcutSeekVideo: 'Avanzar / retroceder 5s',
     shortcutShowHelp: 'Mostrar / ocultar ayuda',
+    enterSplitTheatre: 'Vista teatro dividida',
+    theatrePlayingHere: 'Reproduciendo en vista teatro',
+    photoTheatreViewingHere: 'Viendo en vista teatro',
+    theatreDockBack: 'Volver al texto',
+    splitResizerHint: 'Arrastra para redimensionar · Doble clic para restablecer',
+    volumeSliderAria: 'Volumen',
+    osPipTitle: 'Imagen en imagen (PiP)',
+    osPipFailedToast: 'Imagen en imagen no está disponible para este vídeo',
+    copyFrameTitle: 'Copiar fotograma actual',
+    copiedFrameToast: 'Fotograma copiado al portapapeles',
+    copyFrameFailedToast: 'No se pudo copiar el fotograma directamente',
+    replyFilterAll: 'Todas',
+    replyFilterTop: 'Más likes',
+    replyFilterOp: 'Autor (OP)',
+    replyFilterMedia: 'Multimedia',
+    replyFilterLinks: 'Enlaces',
+    replyFilterEmpty: 'Ninguna respuesta coincide con este filtro',
+    loadMoreRepliesBtn: 'Cargar más respuestas limpias',
+    loadingMoreReplies: 'Cargando más respuestas…',
+    prefMediaDirectTheatreTitle: 'Clic derecho en multimedia abre vista teatro',
+    prefMediaDirectTheatreDesc:
+      'Al hacer clic derecho en un vídeo, GIF o foto se abre el panel ampliado junto al texto y los comentarios.',
+    prefTheatreAutoUnmuteTitle: 'Activar sonido automáticamente en teatro',
+    prefTheatreAutoUnmuteDesc:
+      'Activa el audio al abrir un vídeo directamente con clic derecho; al cerrar vuelve a silenciar el timeline.',
   },
   pt: {
     windowTitle: 'Prévia rápida',
@@ -1449,6 +1623,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Tela cheia do vídeo',
     shortcutSeekVideo: 'Avançar / voltar 5s',
     shortcutShowHelp: 'Mostrar / ocultar ajuda',
+    enterSplitTheatre: 'Modo teatro dividido',
+    theatrePlayingHere: 'Reproduzindo no modo teatro',
+    photoTheatreViewingHere: 'Visualizando no modo teatro',
+    theatreDockBack: 'Recolher ao texto',
+    splitResizerHint: 'Arraste para ajustar · Clique duplo para restaurar',
+    volumeSliderAria: 'Volume',
+    osPipTitle: 'Picture-in-Picture do navegador',
+    osPipFailedToast: 'Picture-in-Picture indisponível para este vídeo',
+    copyFrameTitle: 'Copiar quadro atual',
+    copiedFrameToast: 'Quadro do vídeo copiado',
+    copyFrameFailedToast: 'Não foi possível copiar o quadro diretamente',
+    replyFilterAll: 'Todas',
+    replyFilterTop: 'Mais curtidas',
+    replyFilterOp: 'Autor (OP)',
+    replyFilterMedia: 'Mídia',
+    replyFilterLinks: 'Links',
+    replyFilterEmpty: 'Nenhuma resposta corresponde a este filtro',
+    loadMoreRepliesBtn: 'Carregar mais respostas limpas',
+    loadingMoreReplies: 'Carregando mais respostas…',
+    prefMediaDirectTheatreTitle: 'Clique direito em mídia abre modo teatro',
+    prefMediaDirectTheatreDesc:
+      'Clicar com o botão direito em vídeo, GIF ou foto abre a mídia ampliada ao lado do post e das respostas.',
+    prefTheatreAutoUnmuteTitle: 'Ativar som automaticamente no teatro',
+    prefTheatreAutoUnmuteDesc:
+      'Ativa o som ao abrir vídeos direto pelo clique direito; ao fechar mantém o timeline silenciado.',
   },
   fr: {
     windowTitle: 'Aperçu rapide',
@@ -1632,6 +1831,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Plein écran vidéo',
     shortcutSeekVideo: 'Avancer / reculer 5s',
     shortcutShowHelp: 'Afficher / masquer l’aide',
+    enterSplitTheatre: 'Vue théâtre partagée',
+    theatrePlayingHere: 'Lecture en mode théâtre',
+    photoTheatreViewingHere: 'Affichage en mode théâtre',
+    theatreDockBack: 'Réintégrer au texte',
+    splitResizerHint: 'Glisser pour redimensionner · Double-clic pour réinitialiser',
+    volumeSliderAria: 'Volume',
+    osPipTitle: 'Incrustation vidéo (PiP)',
+    osPipFailedToast: 'L’incrustation vidéo est indisponible pour cette vidéo',
+    copyFrameTitle: 'Copier l’image actuelle',
+    copiedFrameToast: 'Image vidéo copiée dans le presse-papiers',
+    copyFrameFailedToast: 'Impossible de copier directement cette image',
+    replyFilterAll: 'Tout',
+    replyFilterTop: 'Plus aimées',
+    replyFilterOp: 'Auteur (OP)',
+    replyFilterMedia: 'Médias',
+    replyFilterLinks: 'Liens',
+    replyFilterEmpty: 'Aucune réponse ne correspond à ce filtre',
+    loadMoreRepliesBtn: 'Charger plus de réponses filtrées',
+    loadingMoreReplies: 'Chargement de réponses supplémentaires…',
+    prefMediaDirectTheatreTitle: 'Clic droit sur média ouvre le mode théâtre',
+    prefMediaDirectTheatreDesc:
+      'Un clic droit sur une vidéo, un GIF ou une photo ouvre le média agrandi à côté du post et des réponses.',
+    prefTheatreAutoUnmuteTitle: 'Activer le son en mode théâtre vidéo',
+    prefTheatreAutoUnmuteDesc:
+      'Active le son automatiquement à l’ouverture directe d’une vidéo ; la fermeture rétablit le mode muet du fil.',
   },
   de: {
     windowTitle: 'Schnellvorschau',
@@ -1815,6 +2039,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Video-Vollbild',
     shortcutSeekVideo: 'Video ±5s springen',
     shortcutShowHelp: 'Hilfe anzeigen / ausblenden',
+    enterSplitTheatre: 'Geteilter Theatermodus',
+    theatrePlayingHere: 'Wird im Theatermodus abgespielt',
+    photoTheatreViewingHere: 'Wird im Theatermodus angezeigt',
+    theatreDockBack: 'Im Text andocken',
+    splitResizerHint: 'Ziehen zum Anpassen · Doppelklick zum Zurücksetzen',
+    volumeSliderAria: 'Lautstärke',
+    osPipTitle: 'Browser-Bild-in-Bild (PiP)',
+    osPipFailedToast: 'Bild-in-Bild ist für dieses Video nicht verfügbar',
+    copyFrameTitle: 'Aktuellen Frame kopieren',
+    copiedFrameToast: 'Video-Frame in die Zwischenablage kopiert',
+    copyFrameFailedToast: 'Video-Frame konnte nicht direkt kopiert werden',
+    replyFilterAll: 'Alle',
+    replyFilterTop: 'Top Likes',
+    replyFilterOp: 'Autor (OP)',
+    replyFilterMedia: 'Medien',
+    replyFilterLinks: 'Links',
+    replyFilterEmpty: 'Keine Antworten für diesen Filter',
+    loadMoreRepliesBtn: 'Mehr bereinigte Antworten laden',
+    loadingMoreReplies: 'Weitere Antworten werden geladen…',
+    prefMediaDirectTheatreTitle: 'Rechtsklick auf Medien öffnet Theatermodus',
+    prefMediaDirectTheatreDesc:
+      'Rechtsklick auf Video, GIF oder Foto öffnet direkt die vergrößerte Medienansicht neben Beitrag und Antworten.',
+    prefTheatreAutoUnmuteTitle: 'Video-Theater automatisch laut schalten',
+    prefTheatreAutoUnmuteDesc:
+      'Aktiviert den Ton beim direkten Rechtsklick auf Videos; beim Schließen bleibt die Timeline stumm.',
   },
   ru: {
     windowTitle: 'Быстрый просмотр',
@@ -1998,6 +2247,31 @@ export const QUICK_PEEK_UI_LOCALES: Record<
     shortcutFullscreenVideo: 'Полный экран видео',
     shortcutSeekVideo: 'Перемотка видео ±5с',
     shortcutShowHelp: 'Показать / скрыть справку',
+    enterSplitTheatre: 'Раздельный кинотеатр',
+    theatrePlayingHere: 'Воспроизводится в кинотеатре',
+    photoTheatreViewingHere: 'Открыто в окне просмотра',
+    theatreDockBack: 'Вернуть в текст',
+    splitResizerHint: 'Потяните для изменения ширины · Двойной клик — сброс',
+    volumeSliderAria: 'Громкость',
+    osPipTitle: 'Картинка в картинке (PiP)',
+    osPipFailedToast: 'Режим «Картинка в картинке» недоступен для этого видео',
+    copyFrameTitle: 'Копировать текущий кадр',
+    copiedFrameToast: 'Кадр видео скопирован в буфер обмена',
+    copyFrameFailedToast: 'Не удалось скопировать кадр напрямую',
+    replyFilterAll: 'Все',
+    replyFilterTop: 'По лайкам',
+    replyFilterOp: 'Автор (OP)',
+    replyFilterMedia: 'Медиа',
+    replyFilterLinks: 'Ссылки',
+    replyFilterEmpty: 'Нет ответов по этому фильтру',
+    loadMoreRepliesBtn: 'Загрузить ещё очищенные ответы',
+    loadingMoreReplies: 'Загрузка ответов…',
+    prefMediaDirectTheatreTitle: 'ПКМ по медиа открывает раздельный кинотеатр',
+    prefMediaDirectTheatreDesc:
+      'Клик правой кнопкой по видео, GIF или фото сразу открывает увеличенный просмотр рядом с текстом и ответами.',
+    prefTheatreAutoUnmuteTitle: 'Включать звук при открытии видео-кинотеатра',
+    prefTheatreAutoUnmuteDesc:
+      'Автоматически включает звук при прямом открытии видео; после закрытия лента снова остаётся без звука.',
   },
 };
 

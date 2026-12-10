@@ -12,12 +12,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import {
-  isSafeTwimgMediaUrl,
-  type ExtractedMediaItem,
-} from '@keepxclean/shared';
+import type { ExtractedMediaItem } from '@keepxclean/shared';
 import type { useQuickPeekUiI18n } from '../i18n';
 import { command } from '../services/client';
+import { copyImageUrlsToClipboard } from './quick-peek/utils';
 
 export interface LightboxPhotoSlide {
   item: ExtractedMediaItem;
@@ -114,72 +112,6 @@ export function armPointerReleaseShield(
   window.addEventListener('auxclick', onReleaseOrClick, true);
   window.addEventListener('touchend', onReleaseOrClick, true);
   timer = setTimeout(cleanup, windowMs);
-}
-
-async function copyImageUrlToClipboard(urls: string[]): Promise<void> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.clipboard?.write ||
-    typeof ClipboardItem === 'undefined'
-  ) {
-    throw new Error('Clipboard image API unavailable');
-  }
-
-  let fetchedBlob: Blob | null = null;
-  for (const url of urls) {
-    if (!url || !isSafeTwimgMediaUrl(url)) continue;
-    try {
-      const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
-      if (resp.ok) {
-        fetchedBlob = await resp.blob();
-        break;
-      }
-    } catch {
-      // Try next URL candidate
-    }
-  }
-  if (!fetchedBlob) {
-    throw new Error('Failed to fetch image');
-  }
-
-  if (fetchedBlob.type === 'image/png') {
-    await navigator.clipboard.write([
-      new ClipboardItem({ 'image/png': fetchedBlob }),
-    ]);
-    return;
-  }
-
-  // Convert JPEG/WebP to universally supported image/png for ClipboardItem
-  const pngBlob = await new Promise<Blob>((resolve, reject) => {
-    const objUrl = URL.createObjectURL(fetchedBlob!);
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      URL.revokeObjectURL(objUrl);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, img.naturalWidth || img.width);
-      canvas.height = Math.max(1, img.naturalHeight || img.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Canvas context unavailable'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0);
-      canvas.toBlob((out) => {
-        if (out) resolve(out);
-        else reject(new Error('PNG conversion failed'));
-      }, 'image/png');
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objUrl);
-      reject(new Error('Image decode failed'));
-    };
-    img.src = objUrl;
-  });
-
-  await navigator.clipboard.write([
-    new ClipboardItem({ 'image/png': pngBlob }),
-  ]);
 }
 
 export function QuickPeekMediaLightbox({
@@ -702,7 +634,7 @@ export function QuickPeekMediaLightbox({
             className="kxc-qp-lb-btn"
             data-kxc-qp-lb-action="copy-image"
             onClick={() => {
-              void copyImageUrlToClipboard([origUrl, displaySrc])
+              void copyImageUrlsToClipboard([origUrl, displaySrc])
                 .then(() => onToast('success', qp.copiedImageToast))
                 .catch(() => onToast('error', qp.copyImageFailedToast));
             }}

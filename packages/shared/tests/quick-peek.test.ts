@@ -3,11 +3,13 @@ import {
   createDefaultConfig,
   createDefaultQuickPeekConfig,
   extractMediaItems,
+  extractQuickPeekFocalContextFromGraphql,
   extractQuickPeekThreadFromGraphql,
   extractTweetFromItemContent,
   formatArticleAsMarkdown,
   formatQuickPeekAsMarkdown,
   formatQuickPeekAsPlainText,
+  isDefaultQuickPeekConfig,
   isSafeTwimgMediaUrl,
 } from '../src';
 
@@ -1129,5 +1131,344 @@ describe('Quick Peek Shared Parser — Media, NoteTweet/Article & Purified Threa
     });
     expect(md).toContain('https://keepxclean.com/guide');
     expect(md).not.toContain('https://t.co/mediaPic9');
+  });
+
+  it('extracts bottomCursor across responsive-web & x-web TweetDetail while ignoring Top, ShowMoreThreadsPrompt, and post-Discover cursors', () => {
+    const baseMs = Date.UTC(2026, 11, 10, 8, 0, 0);
+    const focalId = makeSnowflakeId(baseMs, 1n);
+    const replyId = makeSnowflakeId(baseMs + 30_000, 2n);
+    const opUser = makeRawUser('91001', 'video_creator', { followers: 18_000 });
+    const replyUser = makeRawUser('91002', 'viewer_reply', { followers: 1_200 });
+    const config = createDefaultConfig('standard');
+
+    // 1. responsive-web payload with Top cursor, Bottom cursor, and a noise cursor after Discover more
+    const rwebPayload = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              entries: [
+                {
+                  entryId: 'cursor-top-1',
+                  content: {
+                    entryType: 'TimelineTimelineCursor',
+                    cursorType: 'Top',
+                    value: 'TOP_SHOULD_IGNORE',
+                  },
+                },
+                makeRawTweetEntry(`tweet-${focalId}`, focalId, opUser, 'Focal video post'),
+                makeRawTweetEntry(
+                  `tweet-${replyId}`,
+                  replyId,
+                  replyUser,
+                  'Great breakdown at 01:23!',
+                  { legacy: { in_reply_to_status_id_str: focalId } }
+                ),
+                {
+                  entryId: 'cursor-showmorethreads-prompt-spam',
+                  content: {
+                    entryType: 'TimelineTimelineCursor',
+                    cursorType: 'ShowMoreThreadsPrompt',
+                    value: 'PROMPT_SHOULD_IGNORE',
+                  },
+                },
+                {
+                  entryId: 'cursor-bottom-replies-1',
+                  content: {
+                    entryType: 'TimelineTimelineCursor',
+                    cursorType: 'Bottom',
+                    value: 'CURSOR_RWEB_PAGE_2',
+                  },
+                },
+                {
+                  entryId: 'label-discover-more',
+                  content: {
+                    itemContent: {
+                      __typename: 'TimelineLabel',
+                      text: 'Discover more',
+                    },
+                  },
+                },
+                {
+                  entryId: 'cursor-bottom-after-discover',
+                  content: {
+                    entryType: 'TimelineTimelineCursor',
+                    cursorType: 'Bottom',
+                    value: 'CURSOR_AFTER_DISCOVER_IGNORE',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const rwebRes = extractQuickPeekThreadFromGraphql(
+      rwebPayload,
+      focalId,
+      config,
+      null,
+      { nowMs: baseMs + 60_000 }
+    );
+    expect(rwebRes.bottomCursor).toBe('CURSOR_RWEB_PAGE_2');
+    expect(rwebRes.cleanReplies.map((r) => r.tweetId)).toEqual([replyId]);
+
+    // 2. x-web snake_case cursor_type payload
+    const xwebPayload = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              entries: [
+                makeRawTweetEntry(`tweet-${focalId}`, focalId, opUser, 'Focal x-web post'),
+                {
+                  entry_id: 'cursor-bottom-xweb',
+                  content: {
+                    __typename: 'TimelineTimelineCursor',
+                    cursor_type: 'Bottom',
+                    value: 'CURSOR_XWEB_PAGE_2',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const xwebRes = extractQuickPeekThreadFromGraphql(
+      xwebPayload,
+      focalId,
+      config,
+      null,
+      { nowMs: baseMs + 60_000 }
+    );
+    expect(xwebRes.bottomCursor).toBe('CURSOR_XWEB_PAGE_2');
+
+    // 3. isDefaultQuickPeekConfig zero-conflict parity for v0.10.0 flags
+    expect(isDefaultQuickPeekConfig(createDefaultQuickPeekConfig())).toBe(true);
+    expect(
+      isDefaultQuickPeekConfig({
+        ...createDefaultQuickPeekConfig(),
+        mediaDirectTheatre: true,
+        theatreAutoUnmute: true,
+      })
+    ).toBe(true);
+    expect(
+      isDefaultQuickPeekConfig({
+        ...createDefaultQuickPeekConfig(),
+        mediaDirectTheatre: false,
+      })
+    ).toBe(false);
+    expect(
+      isDefaultQuickPeekConfig({
+        ...createDefaultQuickPeekConfig(),
+        theatreAutoUnmute: false,
+      })
+    ).toBe(false);
+  });
+
+  it('extracts cursors from TimelineReplaceEntry/moduleItems and preserves Page 1 OP/focal context on Page 2 replies', () => {
+    const baseMs = Date.UTC(2026, 6, 15, 12, 0, 0);
+    const focalId = makeSnowflakeId(baseMs, 1n);
+    const trustedReplyId = makeSnowflakeId(baseMs + 30_000, 2n);
+    const opReplyToTrustedId = makeSnowflakeId(baseMs + 45_000, 3n);
+    const page2OpFollowupId = makeSnowflakeId(baseMs + 60_000, 4n);
+    const page2TrustedFollowupId = makeSnowflakeId(baseMs + 75_000, 5n);
+
+    // Give OP low followers & spam-like text on page 2 so OP exemption is meaningfully tested
+    const opUser = makeRawUser('9910', 'brand_new_op', {
+      followers: 2,
+      isBlue: false,
+    });
+    const trustedUser = makeRawUser('9920', 'trusted_peer', {
+      followers: 8,
+      isBlue: false,
+    });
+
+    const page1Payload = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              entries: [
+                makeRawTweetEntry(
+                  `tweet-${focalId}`,
+                  focalId,
+                  opUser,
+                  'Launching our open-source video tool!'
+                ),
+                {
+                  entryId: 'conversationthread-p1-1',
+                  content: {
+                    items: [
+                      {
+                        entryId: `conversationthread-p1-1-tweet-${trustedReplyId}`,
+                        item: makeRawTweetEntry(
+                          `t-${trustedReplyId}`,
+                          trustedReplyId,
+                          trustedUser,
+                          'Congrats on the launch!',
+                          { legacy: { in_reply_to_status_id_str: focalId } }
+                        ).content,
+                      },
+                      {
+                        entryId: `conversationthread-p1-1-tweet-${opReplyToTrustedId}`,
+                        item: makeRawTweetEntry(
+                          `t-${opReplyToTrustedId}`,
+                          opReplyToTrustedId,
+                          opUser,
+                          '@trusted_peer Thanks so much!',
+                          {
+                            legacy: {
+                              in_reply_to_status_id_str: trustedReplyId,
+                              in_reply_to_user_id_str: '9920',
+                            },
+                          }
+                        ).content,
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const focalCtx = extractQuickPeekFocalContextFromGraphql(
+      page1Payload,
+      focalId
+    );
+    expect(focalCtx).toBeDefined();
+    expect(focalCtx?.focalAuthor?.restId).toBe('9910');
+    expect(focalCtx?.focalAuthor?.screenName).toBe('brand_new_op');
+    expect(focalCtx?.focalCreatedAtMs).toBeGreaterThan(0);
+
+    const cfg = createDefaultConfig('standard');
+    cfg.rules.grokFilter = {
+      ...cfg.rules.grokFilter,
+      enabled: true,
+      blockShortMentions: true,
+    };
+
+    // Page 2 payload omits the focal tweet completely, puts replies in TimelineAddToModule
+    // (a reader asking `@grok is this true?` + OP replying to that reader),
+    // and places the next Bottom cursor inside a TimelineReplaceEntry (`instruction.entry`).
+    const page2Payload = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              type: 'TimelineAddToModule',
+              moduleItems: [
+                {
+                  entryId: `conversationthread-p2-tweet-${page2TrustedFollowupId}`,
+                  item: makeRawTweetEntry(
+                    `t-${page2TrustedFollowupId}`,
+                    page2TrustedFollowupId,
+                    trustedUser,
+                    '@grok is this true?',
+                    { legacy: { in_reply_to_status_id_str: focalId } }
+                  ).content,
+                },
+                {
+                  entryId: `conversationthread-p2-tweet-${page2OpFollowupId}`,
+                  item: makeRawTweetEntry(
+                    `t-${page2OpFollowupId}`,
+                    page2OpFollowupId,
+                    opUser,
+                    '@trusted_peer @grok verify',
+                    {
+                      legacy: {
+                        in_reply_to_status_id_str: page2TrustedFollowupId,
+                        in_reply_to_user_id_str: '9920',
+                      },
+                    }
+                  ).content,
+                },
+              ],
+            },
+            {
+              type: 'TimelineReplaceEntry',
+              entry: {
+                entryId: 'cursor-bottom-replace-3',
+                content: {
+                  entryType: 'TimelineTimelineCursor',
+                  cursorType: 'Bottom',
+                  value: 'CURSOR_REPLACE_PAGE_3',
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+
+    // Without fallbackFocal, Page 2 misses focal author identity and filters both short @grok mentions
+    const withoutFallback = extractQuickPeekThreadFromGraphql(
+      page2Payload,
+      focalId,
+      cfg,
+      null,
+      { nowMs: baseMs + 120_000 }
+    );
+    expect(withoutFallback.bottomCursor).toBe('CURSOR_REPLACE_PAGE_3');
+    expect(withoutFallback.cleanReplies).toHaveLength(0);
+    expect(withoutFallback.totalHiddenCount).toBe(2);
+
+    // With fallbackFocal from Page 1, OP & conversation-trusted module replies are preserved on Page 2
+    // and inherit Page 1's focalCreatedAtMs
+    const withFallback = extractQuickPeekThreadFromGraphql(
+      page2Payload,
+      focalId,
+      cfg,
+      null,
+      { nowMs: baseMs + 120_000 },
+      focalCtx
+    );
+    expect(withFallback.bottomCursor).toBe('CURSOR_REPLACE_PAGE_3');
+    expect(withFallback.cleanReplies.map((r) => r.tweetId)).toEqual([
+      page2TrustedFollowupId,
+      page2OpFollowupId,
+    ]);
+    expect(withFallback.cleanReplies[0]?.conversationTrusted).toBe(true);
+    expect(withFallback.cleanReplies[0]?.focalCreatedAtMs).toBe(
+      focalCtx?.focalCreatedAtMs
+    );
+
+    // Also verify cursor extraction inside moduleItems (TimelineAddToModule)
+    const moduleCursorPayload = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [
+            {
+              type: 'TimelineAddToModule',
+              moduleItems: [
+                {
+                  entryId: 'cursor-showmore-module-4',
+                  item: {
+                    itemContent: {
+                      itemType: 'TimelineTimelineCursor',
+                      cursorType: 'ShowMoreThreads',
+                      value: 'CURSOR_MODULE_PAGE_4',
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const modCursorRes = extractQuickPeekThreadFromGraphql(
+      moduleCursorPayload,
+      focalId,
+      cfg,
+      null,
+      { nowMs: baseMs + 120_000 },
+      focalCtx
+    );
+    expect(modCursorRes.bottomCursor).toBe('CURSOR_MODULE_PAGE_4');
   });
 });

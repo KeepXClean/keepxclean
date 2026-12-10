@@ -4,6 +4,26 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-10
+
+### Added
+- **Unified Media Direct-Entry Split-Theatre for Videos, GIFs & Photos (`@keepxclean/extension`, 10 locales)**: Right-clicking any video, GIF, or photo on X (including main posts, quoted-tweet media, and non-focal replies or quoted posts inside `/status/:id` detail pages while keeping the focal post itself un-intercepted) now opens directly into an expanded **Left Media + Right Post & Comments Split-Theatre**:
+  - **Expanded Video & GIF Split-Theatre (`QuickPeekMedia.tsx`)**: Immediately launches the clicked video/GIF in the full-height left theatre stage (`0ms` `captureStream()` live handoff) with a compact inline placeholder on the right so replies sit immediately above the fold; defaults to auto-unmuting videos on direct theatre entry (`quickPeek.theatreAutoUnmute`, default `true`, with full timeline mute restoration on close); adds a hover volume slider, clamped scrubber hover timestamp tooltip, browser OS Picture-in-Picture (`requestPictureInPicture`, preserving active OS PiP across Quick Peek sessions), 1-click **Copy Current Frame**, and clickable video timestamps (`01:23` / `1:05:30`) in both post bodies and replies (duration-validated per active video).
+  - **Unified Photo Split-Theatre (`QuickPeekPhotoTheatre.tsx`)**: Right-clicking photos opens the matching slide directly in the left Split-Theatre with `1×–4×` wheel/double-click zoom, boundary-clamped drag pan, `←`/`→` multi-photo navigation, `90°` rotation, 1-click Copy / Download, scrollable & selectable ALT text caption, 4K Lightbox fullscreen jump, and 1-step right-click close (or Shrink / `W` back to single-column).
+  - **Adaptive Portrait Layout, Draggable Split Divider & Narrow-Screen Stacked Split**: Automatically adapts left/right proportions for portrait (`9:16`) vs landscape media on desktop (`>= 1024px`) with a draggable vertical divider persisted strictly device-locally (`localStorage`, double-click resets), and switches to a top-pinned media + bottom-scrollable comments stacked Split-Theatre (`< 1024px`).
+  - **Seamless `J` / `K` Auto-Theatre Stepping**: Stepping across timeline posts via `J`/`K` or header prev/next buttons automatically opens Video/GIF/Photo Split-Theatre on media posts (including crossing `Media → Text → Media` or `Text → Media` transitions whenever `quickPeek.mediaDirectTheatre` is enabled), and cleanly centers on text-only posts.
+- **Purified Comments Filter Chips, Cursor Pagination & Inline Reply Quick-Actions (`@keepxclean/shared` & `@keepxclean/extension`, 10 locales)**:
+  - **Zero-API Local Filter & Sort Chips**: Filter and sort loaded replies instantaneously on-device (`All` / `Top` / `OP` / `Media` / `Links`) while strictly honoring `replyLoadMode: 'on_demand'` (zero automatic `TweetDetail` requests even in Split-Theatre).
+  - **Manual Cursor Pagination (`Load more purified replies`)**: Extracts `Bottom` / `ShowMoreThreads` cursors across `responsive-web` & `x-web` payloads (`TimelineAddEntries`, `TimelineReplaceEntry`, `TimelineAddToModule`) while ignoring `Top`, `ShowMoreThreadsPrompt`, and post-`Discover more` cursors, and carries Page 1 focal author / timestamp context (`extractQuickPeekFocalContextFromGraphql`) onto Page 2+ replies so OP & trusted-conversation exemptions stay intact.
+  - **Per-Reply Hover Quick-Actions**: Added inline **Like** (with cross-tweet stale-response isolation), **Quick-Tag** author, and **Block** author (immediately hiding the author's replies and restoring them live on Toast Undo).
+- **Preferences & Zero-Conflict Sync Parity (`quickPeek.mediaDirectTheatre`, `quickPeek.theatreAutoUnmute`)**: Added 2 localized switches across all 10 locales under Preferences (both default `true`, omitted from `chrome.storage.sync` payloads when at default for zero-conflict upgrades, and strictly zero new extension permissions: `['storage', 'alarms']` only).
+
+### Fixed
+- **Rock-Solid Split-Theatre Persistence Across Hydration & Multi-Video Posts**: Stabilized `<ExpandedVideoItem>` keys/IDs by per-scope video ordinal (`curVideoOrd`), anchored `<MediaGallery>` keys to `baseTweetId`, decoupled `registerVideo` from `item.type` hydration, isolated `preferredVideoOrd` from `theatreAutoUnmute`, suppressed non-focus background bridged video auto-resume, prevented inline videos from auto-playing behind Photo Split-Theatre, and added cold-start DOM fallback for quoted media (`quotedMediaItems`) and quoted text on `/status/:id`.
+
+### Verification
+- Expanded `@keepxclean/shared` (`168/168`), `@keepxclean/extension` (`239/239`), `@keepxclean/server` (`41/41`), `@keepxclean/web` (`318/318`), 5-tier E2E (`900/900`), and real Chromium MV3 browser E2E (`18/18` flows) covering Split-Theatre hydration persistence, multi-video/mixed-media isolation, `/status/:id` quote & Link Card boundaries, cursor pagination, and Undo reply recovery. Zero new extension permissions (`['storage', 'alarms']` only on Chrome MV3 and Firefox MV3).
+
 ## [0.9.2] - 2026-12-10
 
 ### Fixed

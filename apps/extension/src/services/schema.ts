@@ -1061,6 +1061,8 @@ export function validateConfigWithErrors(
           'copyFormat',
           'enableShortcuts',
           'playbackRate',
+          'mediaDirectTheatre',
+          'theatreAutoUnmute',
           'closeOnRightClick',
           'closeOnSpace',
           'closeOnMidOrDblClick',
@@ -1110,6 +1112,22 @@ export function validateConfigWithErrors(
       if (rawQp.playbackRate !== 1) {
         mergedQp.playbackRate = rawQp.playbackRate as QuickPeekPlaybackRate;
       }
+    }
+    if (rawQp.mediaDirectTheatre !== undefined) {
+      const val = boolWithErrors(
+        rawQp.mediaDirectTheatre,
+        'quickPeek.mediaDirectTheatre',
+        e
+      );
+      if (val === false) mergedQp.mediaDirectTheatre = false;
+    }
+    if (rawQp.theatreAutoUnmute !== undefined) {
+      const val = boolWithErrors(
+        rawQp.theatreAutoUnmute,
+        'quickPeek.theatreAutoUnmute',
+        e
+      );
+      if (val === false) mergedQp.theatreAutoUnmute = false;
     }
     if (rawQp.closeOnRightClick !== undefined) {
       const val = boolWithErrors(

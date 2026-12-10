@@ -78,6 +78,13 @@ export function extractTwimgMediaId(rawUrl: string | undefined): string {
   return m?.[1] ?? '';
 }
 
+export interface QuickPeekMediaTrigger {
+  kind: 'video' | 'photo';
+  scope: 'focal' | 'quote';
+  index: number;
+  autoUnmute?: boolean;
+}
+
 export interface QuickPeekTargetInfo {
   tweet: ExtractedTweet;
   author: ExtractedAuthor;
@@ -94,6 +101,7 @@ export interface QuickPeekTargetInfo {
   videoHandoffs?: QuickPeekVideoHandoff[];
   quotedVideoHandoff?: QuickPeekVideoHandoff;
   quotedVideoHandoffs?: QuickPeekVideoHandoff[];
+  mediaTrigger?: QuickPeekMediaTrigger;
 }
 
 function captureDomVideoHandoff(
@@ -159,11 +167,258 @@ function captureDomVideoHandoff(
   };
 }
 
-function isInsideQuotedTweet(el: Element, article: HTMLElement): boolean {
+const NON_QUOTE_ROLE_LINK_ANCESTORS =
+  '[data-testid="card.wrapper"], [data-testid="birdwatch-pivot"], [data-testid="cardPoll"]';
+
+function findEnclosingQuoteContainer(
+  el: Element,
+  article: HTMLElement
+): HTMLElement | null {
   const closestArt = el.closest('article');
-  if (closestArt && closestArt !== article) return true;
-  const qLink = el.closest('div[role="link"]');
-  return Boolean(qLink && qLink !== article && article.contains(qLink));
+  if (closestArt && closestArt !== article) {
+    return closestArt;
+  }
+  let cur: Element | null = el.closest('div[role="link"]');
+  while (cur && cur !== article && article.contains(cur)) {
+    const nonQuoteCard = cur.closest(NON_QUOTE_ROLE_LINK_ANCESTORS);
+    if (
+      nonQuoteCard &&
+      article.contains(nonQuoteCard) &&
+      (nonQuoteCard === cur || nonQuoteCard.contains(cur))
+    ) {
+      cur = nonQuoteCard.parentElement?.closest('div[role="link"]') ?? null;
+      continue;
+    }
+    return cur as HTMLElement;
+  }
+  return null;
+}
+
+function isInsideQuotedTweet(el: Element, article: HTMLElement): boolean {
+  return findEnclosingQuoteContainer(el, article) !== null;
+}
+
+function getDetailPageFocalTweetId(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const m = window.location.pathname.match(/\/status\/(\d+)(?:\/|$)/i);
+  return m?.[1];
+}
+
+function findEventQuoteContainer(
+  rawPath: EventTarget[],
+  target: EventTarget | null,
+  article: HTMLElement
+): HTMLElement | null {
+  for (const node of rawPath) {
+    if (node === article) break;
+    if (node instanceof Element) {
+      const container = findEnclosingQuoteContainer(node, article);
+      if (container) return container;
+    }
+  }
+  if (target instanceof Element) {
+    return findEnclosingQuoteContainer(target, article);
+  }
+  return null;
+}
+
+function isPointInsideElementRect(
+  el: Element,
+  clientX: number,
+  clientY: number
+): boolean {
+  if (clientX === 0 && clientY === 0) return false;
+  if (typeof el.getBoundingClientRect !== 'function') return false;
+  const r = el.getBoundingClientRect();
+  return (
+    r.width > 0 &&
+    r.height > 0 &&
+    clientX >= r.left &&
+    clientX <= r.right &&
+    clientY >= r.top &&
+    clientY <= r.bottom
+  );
+}
+
+function detectClickedMediaTrigger(
+  event: MouseEvent | undefined,
+  targetArticle: HTMLElement,
+  primaryDomVideos: HTMLVideoElement[],
+  quotedDomVideos: HTMLVideoElement[],
+  primaryPhotoImgs: HTMLImageElement[],
+  quotedPhotoImgs: HTMLImageElement[],
+  tweet: ExtractedTweet,
+  autoUnmuteEnabled: boolean
+): QuickPeekMediaTrigger | undefined {
+  if (!event) return undefined;
+  const rawPath =
+    typeof event.composedPath === 'function'
+      ? event.composedPath()
+      : event.target
+        ? [event.target]
+        : [];
+
+  const resolveVideoTrigger = (
+    videoEl: HTMLVideoElement,
+    scope: 'focal' | 'quote',
+    domList: HTMLVideoElement[]
+  ): QuickPeekMediaTrigger => {
+    const domIdx = Math.max(0, domList.indexOf(videoEl));
+    const scopeItems =
+      scope === 'quote'
+        ? (tweet.quotedMediaItems ?? [])
+        : (tweet.mediaItems ?? []);
+    const videoItems = scopeItems.filter(
+      (it) => it.type === 'video' || it.type === 'animated_gif'
+    );
+    const matchedItem = videoItems[domIdx] ?? videoItems[0];
+    const isGif =
+      matchedItem?.type === 'animated_gif' ||
+      (videoEl.currentSrc || videoEl.src || '').includes('/tweet_video/');
+    return {
+      kind: 'video',
+      scope,
+      index: matchedItem ? Math.min(domIdx, Math.max(0, videoItems.length - 1)) : domIdx,
+      ...(autoUnmuteEnabled && !isGif ? { autoUnmute: true } : {}),
+    };
+  };
+
+  const resolvePhotoTrigger = (
+    imgEl: HTMLImageElement,
+    scope: 'focal' | 'quote',
+    domList: HTMLImageElement[]
+  ): QuickPeekMediaTrigger => {
+    const domIdx = Math.max(0, domList.indexOf(imgEl));
+    const scopeItems =
+      scope === 'quote'
+        ? (tweet.quotedMediaItems ?? [])
+        : (tweet.mediaItems ?? []);
+    const photoItems = scopeItems.filter((it) => it.type === 'photo');
+    const clickedMediaId = extractTwimgMediaId(imgEl.currentSrc || imgEl.src);
+    let resolvedIdx = domIdx;
+    if (clickedMediaId && photoItems.length > 0) {
+      const idIdx = photoItems.findIndex(
+        (it) => extractTwimgMediaId(it.url) === clickedMediaId
+      );
+      if (idIdx >= 0) resolvedIdx = idIdx;
+    } else if (photoItems.length > 0) {
+      resolvedIdx = Math.min(domIdx, photoItems.length - 1);
+    }
+    return {
+      kind: 'photo',
+      scope,
+      index: resolvedIdx,
+    };
+  };
+
+  // 1. Direct DOM path match (responsive-web + x-web)
+  for (const node of rawPath) {
+    if (node === targetArticle) break;
+    if (!(node instanceof Element)) continue;
+    const tag = node.tagName.toLowerCase();
+    const testId = node.getAttribute('data-testid');
+
+    if (tag === 'video') {
+      const vid = node as HTMLVideoElement;
+      if (quotedDomVideos.includes(vid)) {
+        return resolveVideoTrigger(vid, 'quote', quotedDomVideos);
+      }
+      if (primaryDomVideos.includes(vid)) {
+        return resolveVideoTrigger(vid, 'focal', primaryDomVideos);
+      }
+    }
+
+    if (testId === 'videoPlayer' || testId === 'videoComponent') {
+      const innerVid = node.querySelector<HTMLVideoElement>('video');
+      if (innerVid) {
+        if (quotedDomVideos.includes(innerVid)) {
+          return resolveVideoTrigger(innerVid, 'quote', quotedDomVideos);
+        }
+        if (primaryDomVideos.includes(innerVid)) {
+          return resolveVideoTrigger(innerVid, 'focal', primaryDomVideos);
+        }
+      }
+      // Video wrapper matched before <video> hydrated in DOM: fall back to scope ordinal 0
+      const scope: 'focal' | 'quote' = isInsideQuotedTweet(node, targetArticle)
+        ? 'quote'
+        : 'focal';
+      const scopeItems =
+        scope === 'quote'
+          ? (tweet.quotedMediaItems ?? [])
+          : (tweet.mediaItems ?? []);
+      const firstVid = scopeItems.find(
+        (it) => it.type === 'video' || it.type === 'animated_gif'
+      );
+      if (firstVid) {
+        return {
+          kind: 'video',
+          scope,
+          index: 0,
+          ...(autoUnmuteEnabled && firstVid.type === 'video'
+            ? { autoUnmute: true }
+            : {}),
+        };
+      }
+    }
+
+    if (tag === 'img') {
+      const img = node as HTMLImageElement;
+      if (quotedPhotoImgs.includes(img)) {
+        return resolvePhotoTrigger(img, 'quote', quotedPhotoImgs);
+      }
+      if (primaryPhotoImgs.includes(img)) {
+        return resolvePhotoTrigger(img, 'focal', primaryPhotoImgs);
+      }
+    }
+
+    if (testId === 'tweetPhoto') {
+      const innerImg = node.querySelector<HTMLImageElement>('img');
+      if (innerImg) {
+        if (quotedPhotoImgs.includes(innerImg)) {
+          return resolvePhotoTrigger(innerImg, 'quote', quotedPhotoImgs);
+        }
+        if (primaryPhotoImgs.includes(innerImg)) {
+          return resolvePhotoTrigger(innerImg, 'focal', primaryPhotoImgs);
+        }
+      }
+      const scope: 'focal' | 'quote' = isInsideQuotedTweet(node, targetArticle)
+        ? 'quote'
+        : 'focal';
+      const scopePhotos = (
+        scope === 'quote'
+          ? (tweet.quotedMediaItems ?? [])
+          : (tweet.mediaItems ?? [])
+      ).filter((it) => it.type === 'photo');
+      if (scopePhotos.length > 0) {
+        return { kind: 'photo', scope, index: 0 };
+      }
+    }
+  }
+
+  // 2. Coordinate rect fallback (handles x-web transparent overlay divs above <video> / <img>)
+  const cx = event.clientX;
+  const cy = event.clientY;
+  for (const v of quotedDomVideos) {
+    if (isPointInsideElementRect(v, cx, cy)) {
+      return resolveVideoTrigger(v, 'quote', quotedDomVideos);
+    }
+  }
+  for (const v of primaryDomVideos) {
+    if (isPointInsideElementRect(v, cx, cy)) {
+      return resolveVideoTrigger(v, 'focal', primaryDomVideos);
+    }
+  }
+  for (const img of quotedPhotoImgs) {
+    if (isPointInsideElementRect(img, cx, cy)) {
+      return resolvePhotoTrigger(img, 'quote', quotedPhotoImgs);
+    }
+  }
+  for (const img of primaryPhotoImgs) {
+    if (isPointInsideElementRect(img, cx, cy)) {
+      return resolvePhotoTrigger(img, 'focal', primaryPhotoImgs);
+    }
+  }
+  return undefined;
 }
 
 function isTweetArticle(el: Element | null | undefined): el is HTMLElement {
@@ -2480,12 +2735,6 @@ export class DomController {
     if (!this.config?.enabled || this.config.quickPeek?.enabled === false) {
       return false;
     }
-    if (
-      typeof window !== 'undefined' &&
-      /\/status\/\d+(?:\/|$)/i.test(window.location.pathname)
-    ) {
-      return false;
-    }
     if (event.shiftKey) {
       return false;
     }
@@ -2502,7 +2751,8 @@ export class DomController {
         : event.target
           ? [event.target]
           : [];
-    let matchedCard = false;
+    let collapseHost: HTMLElement | undefined;
+    let articleEl: HTMLElement | undefined;
     for (const node of rawPath) {
       if (!node || typeof node !== 'object' || !('tagName' in node)) continue;
       const el = node as HTMLElement;
@@ -2531,28 +2781,57 @@ export class DomController {
         return false;
       }
       if (
-        (tag === 'kxc-inline' && el.dataset?.kxcKind === 'collapse') ||
-        isQuickPeekCardArticle(el)
+        !collapseHost &&
+        tag === 'kxc-inline' &&
+        el.dataset?.kxcKind === 'collapse'
       ) {
-        matchedCard = true;
+        collapseHost = el;
+      }
+      if (!articleEl && isQuickPeekCardArticle(el)) {
+        articleEl = el;
       }
     }
-    if (!matchedCard && event.target instanceof Element) {
-      matchedCard = Boolean(
+    if (!collapseHost && !articleEl && event.target instanceof Element) {
+      articleEl =
         findClosestTweetArticle(event.target) ??
-          event.target.closest('article[data-testid="notification"]')
-      );
+        event.target.closest<HTMLElement>('article[data-testid="notification"]') ??
+        undefined;
     }
-    return matchedCard;
+    if (!collapseHost && !articleEl) {
+      return false;
+    }
+    const detailFocalId = getDetailPageFocalTweetId();
+    if (detailFocalId && !collapseHost && articleEl) {
+      const record = this.articles.get(articleEl);
+      const artId = this.extractArticleTweetId(articleEl, record);
+      if (!artId || artId === detailFocalId) {
+        // On /status/:id, do NOT intercept the focal tweet itself, EXCEPT when right-clicking a quoted post inside it
+        const quoteContainer = findEventQuoteContainer(
+          rawPath,
+          event.target,
+          articleEl
+        );
+        if (!quoteContainer) {
+          return false;
+        }
+        const cachedFocal = artId ? this.tweets.get(artId) : undefined;
+        const linkWrap = quoteContainer.closest(
+          'div[role="link"][data-href*="/status/"]'
+        );
+        const hasQuotedInfo = Boolean(
+          cachedFocal?.quotedTweetId ||
+            (linkWrap && articleEl.contains(linkWrap)) ||
+            quoteContainer.querySelector('a[href*="/status/"]') ||
+            (quoteContainer.tagName.toLowerCase() === 'article' &&
+              quoteContainer !== articleEl)
+        );
+        return hasQuotedInfo;
+      }
+    }
+    return true;
   }
   resolveQuickPeekTarget(event: MouseEvent): QuickPeekTargetInfo | null {
     if (!this.config?.enabled || this.config.quickPeek?.enabled === false) {
-      return null;
-    }
-    if (
-      typeof window !== 'undefined' &&
-      /\/status\/\d+(?:\/|$)/i.test(window.location.pathname)
-    ) {
       return null;
     }
     if (event.shiftKey) {
@@ -2648,16 +2927,167 @@ export class DomController {
 
     const targetArticle = record?.article ?? articleEl;
     if (!targetArticle) return null;
+
+    const detailFocalId = getDetailPageFocalTweetId();
+    if (detailFocalId && !isCollapsedBar) {
+      const artId = this.extractArticleTweetId(targetArticle, record);
+      if (!artId || artId === detailFocalId) {
+        const quoteContainer = findEventQuoteContainer(
+          rawPath,
+          event.target,
+          targetArticle
+        );
+        if (!quoteContainer) {
+          return null;
+        }
+        return this.buildQuotedTargetFromFocalArticle(
+          targetArticle,
+          record,
+          event,
+          quoteContainer
+        );
+      }
+    }
+
     return this.buildQuickPeekTargetFromArticle(
       targetArticle,
       record,
-      isCollapsedBar
+      isCollapsedBar,
+      isCollapsedBar ? undefined : event
     );
+  }
+  private buildQuotedTargetFromFocalArticle(
+    focalArticle: HTMLElement,
+    record: ArticleRecord | undefined,
+    event: MouseEvent,
+    quoteContainer?: HTMLElement
+  ): QuickPeekTargetInfo | null {
+    const outer = this.buildQuickPeekTargetFromArticle(
+      focalArticle,
+      record,
+      false,
+      event
+    );
+    if (!outer) return null;
+    const outerTweet = outer.tweet;
+    let quotedId = outerTweet.quotedTweetId;
+    let quotedHandle = outerTweet.quotedAuthor?.screenName ?? '';
+    if (!quotedId) {
+      const linkWrap = quoteContainer?.closest<HTMLElement>(
+        'div[role="link"][data-href*="/status/"]'
+      );
+      const safeLinkWrap =
+        linkWrap && focalArticle.contains(linkWrap) ? linkWrap : null;
+      const quoteLink =
+        safeLinkWrap ??
+        quoteContainer?.querySelector<HTMLElement>('a[href*="/status/"]') ??
+        focalArticle.querySelector<HTMLElement>(
+          'div[role="link"][data-href*="/status/"], article article a[href*="/status/"]'
+        );
+      const rawHref =
+        quoteLink?.getAttribute('data-href') ??
+        quoteLink?.getAttribute('href') ??
+        '';
+      const m = rawHref.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
+      if (m) {
+        quotedHandle = m[1]!.toLowerCase() === 'i' ? '' : m[1]!;
+        quotedId = m[2];
+      }
+    }
+    if (!quotedId || !/^\d{1,30}$/.test(quotedId)) return null;
+    let fallbackQuoteText = outerTweet.quotedText ?? '';
+    if (!fallbackQuoteText) {
+      const searchRoot =
+        quoteContainer ??
+        focalArticle.querySelector<HTMLElement>(
+          'article article, div[role="link"][data-href*="/status/"]'
+        );
+      if (searchRoot) {
+        const textNodes = Array.from(
+          searchRoot.querySelectorAll<HTMLElement>(
+            '[data-testid="tweetText"], div[lang]'
+          )
+        );
+        const picked = textNodes
+          .map((n) => (n.textContent ?? '').trim())
+          .filter((t) => t.length > 0);
+        if (picked.length > 0) {
+          fallbackQuoteText = picked.join('\n');
+        }
+      }
+    }
+    const fallbackAuthor: ExtractedAuthor = outerTweet.quotedAuthor ?? {
+      restId: '',
+      screenName: quotedHandle,
+      name: quotedHandle || 'X',
+      bio: '',
+      bioUrls: [],
+      createdAt: '',
+      accountAgeDays: 365,
+      statusesCount: 0,
+      dailyTweetRate: 0,
+      followersCount: 0,
+      friendsCount: 0,
+      followRatio: 0,
+      mediaCount: 0,
+      favouritesCount: 0,
+      isBlueVerified: false,
+      following: false,
+      defaultProfileImage: false,
+    };
+    const quotedRaw: ExtractedTweet = {
+      tweetId: quotedId,
+      ...(outerTweet.quotedCreatedAtMs
+        ? { createdAtMs: outerTweet.quotedCreatedAtMs }
+        : {}),
+      text: fallbackQuoteText,
+      ...(outerTweet.quotedCardText ? { cardText: outerTweet.quotedCardText } : {}),
+      ...(outerTweet.quotedMediaItems?.length
+        ? { hasMedia: true, mediaItems: outerTweet.quotedMediaItems }
+        : {}),
+      ...(outerTweet.quotedCommunityNote
+        ? { communityNote: outerTweet.quotedCommunityNote }
+        : {}),
+      ...(outerTweet.quotedPoll ? { poll: outerTweet.quotedPoll } : {}),
+      ...(outerTweet.quotedLinkCard
+        ? { linkCard: outerTweet.quotedLinkCard }
+        : {}),
+      urls: outerTweet.quotedUrls ?? [],
+      ...(outerTweet.urlMap ? { urlMap: outerTweet.urlMap } : {}),
+      hashtagCount: 0,
+      cashtagCount: 0,
+      isPromoted: false,
+      isReply: false,
+      replyCount: 0,
+      favoriteCount: 0,
+      viewCount: 0,
+      scene: 'timeline',
+      author: fallbackAuthor,
+    };
+    const built = this.buildQuickPeekTargetFromTweet(quotedRaw);
+    const remappedTrigger: QuickPeekMediaTrigger | undefined =
+      outer.mediaTrigger && outer.mediaTrigger.scope === 'quote'
+        ? { ...outer.mediaTrigger, scope: 'focal' }
+        : undefined;
+    return {
+      ...built,
+      ...(outer.quotedPhotoCache?.length
+        ? { photoCache: outer.quotedPhotoCache }
+        : {}),
+      ...(outer.quotedVideoHandoff
+        ? { videoHandoff: outer.quotedVideoHandoff }
+        : {}),
+      ...(outer.quotedVideoHandoffs?.length
+        ? { videoHandoffs: outer.quotedVideoHandoffs }
+        : {}),
+      ...(remappedTrigger ? { mediaTrigger: remappedTrigger } : {}),
+    };
   }
   private buildQuickPeekTargetFromArticle(
     targetArticle: HTMLElement,
     record?: ArticleRecord,
-    isCollapsedBar = false
+    isCollapsedBar = false,
+    sourceEvent?: MouseEvent
   ): QuickPeekTargetInfo | null {
     const statusHref = extractArticleStatusHref(targetArticle);
     const match = statusHref?.match(/\/([a-zA-Z0-9_]{1,15})\/status\/(\d+)/);
@@ -3024,16 +3454,14 @@ export class DomController {
         '[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media/"]'
       )
     );
-    const photoCache = captureDomPhotoEntries(
-      allArticlePhotoImgs.filter(
-        (img) => !isInsideQuotedTweet(img, targetArticle)
-      )
+    const primaryPhotoImgs = allArticlePhotoImgs.filter(
+      (img) => !isInsideQuotedTweet(img, targetArticle)
     );
-    const quotedPhotoCache = captureDomPhotoEntries(
-      allArticlePhotoImgs.filter((img) =>
-        isInsideQuotedTweet(img, targetArticle)
-      )
+    const quotedPhotoImgs = allArticlePhotoImgs.filter((img) =>
+      isInsideQuotedTweet(img, targetArticle)
     );
+    const photoCache = captureDomPhotoEntries(primaryPhotoImgs);
+    const quotedPhotoCache = captureDomPhotoEntries(quotedPhotoImgs);
 
     const allArticleVideos = Array.from(
       targetArticle.querySelectorAll<HTMLVideoElement>(
@@ -3054,6 +3482,69 @@ export class DomController {
       .filter((h): h is QuickPeekVideoHandoff => Boolean(h));
     const videoHandoff = videoHandoffs[0];
     const quotedVideoHandoff = quotedVideoHandoffs[0];
+    if (
+      (!tweet.quotedMediaItems || tweet.quotedMediaItems.length === 0) &&
+      (quotedDomVideos.length > 0 || quotedPhotoImgs.length > 0)
+    ) {
+      const domQuotedMedia: ExtractedMediaItem[] = [];
+      for (const v of quotedDomVideos) {
+        if (domQuotedMedia.length >= 8) break;
+        const rawSrc = v.currentSrc || v.src || '';
+        const directMp4 = isSafeTwimgMediaUrl(rawSrc)
+          ? rawSrc.trim()
+          : undefined;
+        const safePoster = isSafeTwimgMediaUrl(v.poster)
+          ? v.poster.trim()
+          : undefined;
+        domQuotedMedia.push({
+          type: directMp4?.includes('/tweet_video/') ? 'animated_gif' : 'video',
+          url: safePoster || directMp4 || '',
+          ...(directMp4 ? { videoUrl: directMp4 } : {}),
+        });
+      }
+      for (const img of quotedPhotoImgs) {
+        if (domQuotedMedia.length >= 8) break;
+        const liveImgSrc = (img.currentSrc || img.src || '').trim();
+        if (!isSafeTwimgMediaUrl(liveImgSrc)) continue;
+        try {
+          const orig = new URL(liveImgSrc);
+          if (orig.hostname.toLowerCase() === 'pbs.twimg.com') {
+            orig.searchParams.set('name', 'orig');
+          }
+          domQuotedMedia.push({
+            type: 'photo',
+            url: liveImgSrc,
+            origUrl: orig.toString(),
+            ...(img.alt?.trim() ? { alt: img.alt.trim().slice(0, 500) } : {}),
+          });
+        } catch {
+          // Ignore malformed img src
+        }
+      }
+      if (domQuotedMedia.length > 0) {
+        tweet = {
+          ...tweet,
+          quotedMediaItems: domQuotedMedia,
+        };
+      }
+    }
+    const mediaDirectEnabled =
+      this.config?.quickPeek?.mediaDirectTheatre !== false;
+    const autoUnmuteEnabled =
+      this.config?.quickPeek?.theatreAutoUnmute !== false;
+    const mediaTrigger =
+      mediaDirectEnabled && sourceEvent && !isCollapsedBar
+        ? detectClickedMediaTrigger(
+            sourceEvent,
+            targetArticle,
+            primaryDomVideos,
+            quotedDomVideos,
+            primaryPhotoImgs,
+            quotedPhotoImgs,
+            tweet,
+            autoUnmuteEnabled
+          )
+        : undefined;
 
     const decision =
       record?.collapse?.decision ??
@@ -3094,6 +3585,7 @@ export class DomController {
       ...(videoHandoffs.length > 0 ? { videoHandoffs } : {}),
       ...(quotedVideoHandoff ? { quotedVideoHandoff } : {}),
       ...(quotedVideoHandoffs.length > 0 ? { quotedVideoHandoffs } : {}),
+      ...(mediaTrigger ? { mediaTrigger } : {}),
     };
   }
   private extractArticleTweetId(
@@ -3609,6 +4101,9 @@ export class DomController {
       isSelf,
       isCollapsedBar: Boolean(decision?.blocked),
     };
+  }
+  getViewerUid(): string | undefined {
+    return this.viewerUid;
   }
   stop() {
     this.dispose();

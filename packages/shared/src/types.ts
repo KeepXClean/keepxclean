@@ -355,6 +355,8 @@ export interface QuickPeekConfig {
   copyFormat?: QuickPeekCopyFormat;
   enableShortcuts?: boolean;
   playbackRate?: QuickPeekPlaybackRate;
+  mediaDirectTheatre?: boolean;
+  theatreAutoUnmute?: boolean;
   closeOnRightClick?: boolean;
   closeOnSpace?: boolean;
   closeOnMidOrDblClick?: boolean;
@@ -911,6 +913,7 @@ export interface QuickPeekThreadResult {
   cleanReplies: ExtractedTweet[];
   hiddenReplies: QuickPeekHiddenReplyItem[];
   totalHiddenCount: number;
+  bottomCursor?: string;
   fetchedAt: number;
 }
 

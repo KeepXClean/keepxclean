@@ -464,7 +464,7 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       window.history.replaceState({}, '', '/home');
     }
 
-    // 3. Normal right-click on post (even directly on photo!) opens Quick Peek at 1.5x dimensions
+    // 3. Normal right-click directly on photo opens Quick Peek in Unified Photo Split-Theatre!
     Object.defineProperty(window, 'innerWidth', {
       value: 1440,
       configurable: true,
@@ -489,13 +489,25 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
       '[data-kxc-quick-peek="true"]'
     );
     expect(peekWin).not.toBeNull();
-    expect(peekWin!.style.width).toBe('756px');
+    expect(peekWin!.getAttribute('data-pip-split')).toBe('true');
+    expect(peekWin!.style.width).toBe('var(--kxc-qp-split-w)');
     expect(peekWin!.style.height).toBe('920px');
+    expect(
+      peekWin!.querySelector('[data-kxc-qp-photo-theatre-stage="true"]')
+    ).not.toBeNull();
     expect(peekWin!.textContent).toContain(
       'Full NoteTweet body with deep systems insight'
     );
     expect(peekWin!.textContent).toContain('ALT · Architecture diagram');
     expect(queryDetailMock).not.toHaveBeenCalled();
+
+    // Shrinking Photo Split-Theatre returns smoothly to classic 756px centered Quick Peek
+    await clickEl(
+      peekWin!.querySelector('[data-kxc-qp-photo-action="shrink"]')
+    );
+    await flushUi();
+    expect(peekWin!.getAttribute('data-pip-split')).toBe('false');
+    expect(peekWin!.style.width).toBe('756px');
 
     // 3b. More actions menu opens secondary items cleanly without cluttering top toolbar
     const moreBtn = peekWin!.querySelector(
@@ -2727,7 +2739,12 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     });
     await flushUi();
     expect(feedUnmuteResponder).not.toHaveBeenCalled();
-    expect(feedVideo.muted).toBe(true);
+    // Direct right-click on video opens expanded Split-Theatre and auto-unmutes while open (theatreAutoUnmute default ON)
+    const openWin = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    );
+    expect(openWin?.getAttribute('data-pip-split')).toBe('true');
+    expect(feedVideo.muted).toBe(false);
 
     // 2. Right-click on the video INSIDE Quick Peek (macOS fires contextmenu on press -> Quick Peek unmounts -> finger release lands on feedVideo underneath!)
     const modalVideo = appView.container.querySelector<HTMLVideoElement>(
@@ -2748,6 +2765,8 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     expect(
       appView.container.querySelector('[data-kxc-quick-peek="true"]')
     ).toBeNull();
+    // Closing Video Split-Theatre immediately restores timeline video mute!
+    expect(feedVideo.muted).toBe(true);
 
     // Finger lifts 40ms later directly over X's feed video player -> ALL trailing release events are swallowed!
     await act(async () => {
@@ -2801,9 +2820,16 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     });
     await flushUi();
 
+    // Direct video right-click auto-unmutes silent-via-zero-volume feed video while theatre is open
+    expect(feedVideo.muted).toBe(false);
+    expect(feedVideo.volume).toBe(1);
+
+    // Mute button toggles mute -> unmute cleanly inside Video Theatre dock
     const muteBtn = appView.container.querySelector<HTMLElement>(
       '[data-kxc-qp-bridge-action="mute"]'
     )!;
+    await clickEl(muteBtn);
+    expect(feedVideo.muted).toBe(true);
     await clickEl(muteBtn);
     expect(feedVideo.muted).toBe(false);
     expect(feedVideo.volume).toBe(1);
@@ -3431,5 +3457,1749 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
         'a.kxc-unwound-link[href="https://keepxclean.com/docs"]'
       )
     ).not.toBeNull();
+  });
+
+  it('opens Expanded Video & Photo Split-Theatre directly on media right-click (including quote media & GIFs), adapts portrait/narrow layouts & divider drag, continues theatre across J/K, supports /status/:id non-focal replies & quotes, and powers comment timestamps, filters, pagination & reply quick actions', async () => {
+    window.localStorage.removeItem('kxc_qp_split_right_frac_v1');
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 960,
+      configurable: true,
+    });
+    const { snapshot } = await setupHarness();
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    controller.setViewer('100001');
+
+    const opAuthor = makeAuthor('88001', 'cinema_op', {
+      name: 'Cinema OP',
+    });
+    const quoteAuthor = makeAuthor('88002', 'quoted_dev', {
+      name: 'Quoted Dev',
+    });
+    const replyAuthor1 = makeAuthor('88003', 'high_like_fan', {
+      name: 'High Like Fan',
+    });
+    const replyAuthor2 = makeAuthor('88004', 'media_sharer', {
+      name: 'Media Sharer',
+    });
+    const replyAuthor3 = makeAuthor('88005', 'link_poster', {
+      name: 'Link Poster',
+    });
+
+    // Post 1: Portrait 9:16 Video + Quoted Photo
+    const post1: ExtractedTweet = makeTweet(
+      '997001',
+      opAuthor,
+      'Watch the keynote clip — best moment at 01:23!',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/997001/pu/img/p.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/997001/pu/vid/720x1280/clip.mp4',
+            width: 720,
+            height: 1280,
+          },
+        ],
+        quotedTweetId: '997099',
+        quotedAuthor: quoteAuthor,
+        quotedText: 'Original quoted photo post',
+        quotedMediaItems: [
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/QuotePhotoA?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/QuotePhotoA?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+            alt: 'Quoted diagram',
+          },
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/QuotePhotoB?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/QuotePhotoB?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+            alt: 'Second quoted slide',
+          },
+        ],
+        replyCount: 42,
+        favoriteCount: 300,
+        viewCount: 12000,
+      }
+    );
+
+    // Post 2: Multi-Photo Post (for J stepping theatre continuity)
+    const post2: ExtractedTweet = makeTweet(
+      '997002',
+      quoteAuthor,
+      'Two architecture diagrams side-by-side',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/ArchSlide1?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/ArchSlide1?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+            alt: 'Slide 1',
+          },
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/ArchSlide2?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/ArchSlide2?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+            alt: 'Slide 2',
+          },
+        ],
+        replyCount: 5,
+        favoriteCount: 90,
+        viewCount: 3000,
+      }
+    );
+
+    // Post 3: Text-only Post (J stepping from theatre should cleanly exit back to centered Quick Peek)
+    const post3: ExtractedTweet = makeTweet(
+      '997003',
+      replyAuthor1,
+      'Pure text post with zero media.',
+      {
+        hasMedia: false,
+        replyCount: 2,
+        favoriteCount: 15,
+        viewCount: 800,
+      }
+    );
+
+    // Post 4: GIF post
+    const post4: ExtractedTweet = makeTweet(
+      '997004',
+      replyAuthor2,
+      'Smooth GIF animation',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'animated_gif',
+            url: 'https://pbs.twimg.com/tweet_video_thumb/997004.jpg',
+            videoUrl: 'https://video.twimg.com/tweet_video/997004.mp4',
+            width: 800,
+            height: 450,
+          },
+        ],
+      }
+    );
+
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-997001">
+          <a href="/cinema_op/status/997001"><time>10m</time></a>
+          <div data-testid="tweetText">Watch the keynote clip — best moment at 01:23!</div>
+          <div data-testid="videoPlayer"><video id="vid-997001" src="https://video.twimg.com/ext_tw_video/997001/pu/vid/720x1280/clip.mp4"></video></div>
+          <div role="link" data-href="/quoted_dev/status/997099" id="quote-box-997099">
+            <article>
+              <a href="/quoted_dev/status/997099">1h</a>
+              <div>Original quoted photo post</div>
+              <div data-testid="tweetPhoto"><img id="qimg-1" src="https://pbs.twimg.com/media/QuotePhotoA?format=jpg&name=small" /></div>
+              <div data-testid="tweetPhoto"><img id="qimg-2" src="https://pbs.twimg.com/media/QuotePhotoB?format=jpg&name=small" /></div>
+            </article>
+          </div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-997002">
+          <a href="/quoted_dev/status/997002"><time>9m</time></a>
+          <div data-testid="tweetText">Two architecture diagrams side-by-side</div>
+          <div data-testid="tweetPhoto"><img id="p2-img-1" src="https://pbs.twimg.com/media/ArchSlide1?format=jpg&name=small" /></div>
+          <div data-testid="tweetPhoto"><img id="p2-img-2" src="https://pbs.twimg.com/media/ArchSlide2?format=jpg&name=small" /></div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-997003">
+          <a href="/high_like_fan/status/997003"><time>8m</time></a>
+          <div data-testid="tweetText">Pure text post with zero media.</div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-997004">
+          <a href="/media_sharer/status/997004"><time>7m</time></a>
+          <div data-testid="tweetText">Smooth GIF animation</div>
+          <div data-testid="videoPlayer"><video id="gif-997004" src="https://video.twimg.com/tweet_video/997004.mp4"></video></div>
+        </article>
+      </div>
+    `;
+
+    const vid997001 = document.getElementById('vid-997001') as HTMLVideoElement;
+    vid997001.muted = true;
+    Object.defineProperty(vid997001, 'duration', {
+      value: 180,
+      configurable: true,
+    });
+    Object.defineProperty(vid997001, 'videoWidth', {
+      value: 720,
+      configurable: true,
+    });
+    Object.defineProperty(vid997001, 'videoHeight', {
+      value: 1280,
+      configurable: true,
+    });
+
+    const page1Replies: QuickPeekThreadResult = {
+      focalTweetId: '997001',
+      selfThread: [],
+      cleanReplies: [
+        makeTweet('997101', replyAuthor1, 'Loved the transition at 01:23!', {
+          favoriteCount: 250,
+          isReply: true,
+        }),
+        makeTweet(
+          '997102',
+          opAuthor,
+          'Thanks everyone, full notes coming soon.',
+          {
+            favoriteCount: 40,
+            isReply: true,
+          }
+        ),
+        makeTweet('997103', replyAuthor2, 'Here is my screenshot comparison', {
+          favoriteCount: 12,
+          isReply: true,
+          hasMedia: true,
+          mediaItems: [
+            {
+              type: 'photo',
+              url: 'https://pbs.twimg.com/media/ReplyShot1?format=jpg&name=large',
+            },
+          ],
+        }),
+        makeTweet(
+          '997104',
+          replyAuthor3,
+          'Check docs https://keepxclean.com/ref',
+          {
+            urls: ['https://keepxclean.com/ref'],
+            favoriteCount: 5,
+            isReply: true,
+          }
+        ),
+      ],
+      hiddenReplies: [],
+      totalHiddenCount: 0,
+      bottomCursor: 'CURSOR_NEXT_PAGE_2',
+      fetchedAt: Date.now(),
+    };
+    const page2Replies: QuickPeekThreadResult = {
+      focalTweetId: '997001',
+      selfThread: [],
+      cleanReplies: [
+        makeTweet('997105', replyAuthor3, 'Page 2 extra clean reply!', {
+          favoriteCount: 18,
+          isReply: true,
+        }),
+      ],
+      hiddenReplies: [],
+      totalHiddenCount: 1,
+      fetchedAt: Date.now(),
+    };
+
+    const queryDetailMock = vi
+      .fn()
+      .mockImplementation(
+        async (
+          _id: string,
+          _mode: 'auto' | 'manual',
+          _handle?: string,
+          cursor?: string
+        ) => (cursor === 'CURSOR_NEXT_PAGE_2' ? page2Replies : page1Replies)
+      );
+    const nativeActionMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true as const, channel: 'api' as const });
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        {
+          '997001': { tweet: post1 },
+          '997002': { tweet: post2 },
+          '997003': { tweet: post3 },
+          '997004': { tweet: post4 },
+        },
+        {
+          cinema_op: { author: opAuthor },
+          quoted_dev: { author: quoteAuthor },
+          high_like_fan: { author: replyAuthor1 },
+          media_sharer: { author: replyAuthor2 },
+          link_poster: { author: replyAuthor3 },
+        }
+      );
+    });
+
+    const appView = await renderMounted(
+      <ContentApp
+        controller={controller}
+        onQueryTweetDetail={queryDetailMock}
+        onNativeTweetAction={nativeActionMock}
+      />
+    );
+
+    // 1. Right-click directly on video -> opens Expanded Split-Theatre immediately with compact placeholder, portrait adaptive width, and strict on_demand (0 auto TweetDetail requests)!
+    await act(async () => {
+      vid997001.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+          clientX: 200,
+          clientY: 200,
+        })
+      );
+    });
+    await flushUi();
+
+    const win = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win).not.toBeNull();
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(win.getAttribute('data-split-layout')).toBe('side');
+    expect(queryDetailMock).not.toHaveBeenCalled();
+
+    const pipWrap = win.querySelector<HTMLElement>('[data-kxc-qp-pip="true"]')!;
+    expect(pipWrap).not.toBeNull();
+    expect(pipWrap.getAttribute('data-pip-size')).toBe('large');
+    expect(pipWrap.getAttribute('data-pip-portrait')).toBe('true');
+
+    // Compact 36px placeholder instead of giant 240px empty box!
+    const placeholder = win.querySelector<HTMLElement>(
+      '[data-kxc-qp-pip-placeholder="true"]'
+    )!;
+    expect(placeholder.getAttribute('data-placeholder-compact')).toBe('true');
+
+    // Portrait 9:16 adapts right-panel width generously (>= 420px)
+    const portraitSplitW = Number.parseInt(
+      win.style.getPropertyValue('--kxc-qp-split-w'),
+      10
+    );
+    expect(portraitSplitW).toBeGreaterThanOrEqual(420);
+
+    // Volume slider & Copy Frame present in Video Theatre dock
+    const volSlider = win.querySelector<HTMLInputElement>(
+      '[data-kxc-qp-volume-slider="true"]'
+    )!;
+    expect(volSlider).not.toBeNull();
+    expect(
+      win.querySelector('[data-kxc-qp-pip-action="copy-frame"]')
+    ).not.toBeNull();
+
+    // Dragging the split resizer adjusts right-panel width and double-click resets it
+    const resizer = win.querySelector<HTMLElement>(
+      '[data-kxc-qp-split-resizer="true"]'
+    )!;
+    expect(resizer).not.toBeNull();
+    await act(async () => {
+      resizer.dispatchEvent(
+        new MouseEvent('pointerdown', {
+          button: 0,
+          clientX: 800,
+          bubbles: true,
+        })
+      );
+      window.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 700, bubbles: true })
+      );
+      window.dispatchEvent(
+        new MouseEvent('pointerup', { clientX: 700, bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(
+      window.localStorage.getItem('kxc_qp_split_right_frac_v1')
+    ).not.toBeNull();
+    await act(async () => {
+      resizer.dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+      );
+    });
+    await flushUi();
+    expect(
+      window.localStorage.getItem('kxc_qp_split_right_frac_v1')
+    ).toBeNull();
+
+    // 2. Manual click "Load thread" -> replies appear, timestamp 01:23 seeks video, local filter chips filter cleanly, pagination loads page 2, and reply hover Like / Block work!
+    await clickEl(win.querySelector('[data-kxc-qp-action="load-thread"]'));
+    await flushUi();
+    expect(queryDetailMock).toHaveBeenCalledWith(
+      '997001',
+      'manual',
+      'cinema_op'
+    );
+
+    // Clickable video timestamp 01:23 (= 83s) inside reply seeks the modal video
+    const tsBtn = win.querySelector<HTMLButtonElement>(
+      '[data-kxc-qp-timestamp-sec="83"]'
+    );
+    expect(tsBtn).not.toBeNull();
+    const modalVideo = win.querySelector<HTMLVideoElement>('video.kxc-qp-video')!;
+    Object.defineProperty(modalVideo, 'duration', {
+      value: 180,
+      configurable: true,
+    });
+    await clickEl(tsBtn);
+    await flushUi();
+    expect(modalVideo.currentTime).toBe(83);
+
+    // Local comment filter chips (0 extra API calls!)
+    await clickEl(win.querySelector('[data-kxc-qp-reply-filter="top"]'));
+    await flushUi();
+    const topOrderIds = Array.from(
+      win.querySelectorAll<HTMLElement>('[data-kxc-qp-reply-id]')
+    ).map((el) => el.dataset.kxcQpReplyId);
+    expect(topOrderIds[0]).toBe('997101');
+
+    await clickEl(win.querySelector('[data-kxc-qp-reply-filter="op"]'));
+    await flushUi();
+    expect(
+      Array.from(
+        win.querySelectorAll<HTMLElement>('[data-kxc-qp-reply-id]')
+      ).map((el) => el.dataset.kxcQpReplyId)
+    ).toEqual(['997102']);
+
+    await clickEl(win.querySelector('[data-kxc-qp-reply-filter="media"]'));
+    await flushUi();
+    expect(
+      Array.from(
+        win.querySelectorAll<HTMLElement>('[data-kxc-qp-reply-id]')
+      ).map((el) => el.dataset.kxcQpReplyId)
+    ).toEqual(['997103']);
+
+    await clickEl(win.querySelector('[data-kxc-qp-reply-filter="links"]'));
+    await flushUi();
+    expect(
+      Array.from(
+        win.querySelectorAll<HTMLElement>('[data-kxc-qp-reply-id]')
+      ).map((el) => el.dataset.kxcQpReplyId)
+    ).toEqual(['997104']);
+
+    await clickEl(win.querySelector('[data-kxc-qp-reply-filter="all"]'));
+    await flushUi();
+
+    // Manual pagination: "Load more purified replies" passes CURSOR_NEXT_PAGE_2 & appends 997105
+    await clickEl(
+      win.querySelector('[data-kxc-qp-action="load-more-replies"]')
+    );
+    await flushUi();
+    expect(queryDetailMock).toHaveBeenCalledWith(
+      '997001',
+      'manual',
+      'cinema_op',
+      'CURSOR_NEXT_PAGE_2'
+    );
+    expect(win.querySelector('[data-kxc-qp-reply-id="997105"]')).not.toBeNull();
+    // No next cursor on page 2 -> button hides cleanly
+    expect(
+      win.querySelector('[data-kxc-qp-action="load-more-replies"]')
+    ).toBeNull();
+
+    // Inline reply Like + Block author
+    const replyLikeBtn = win.querySelector(
+      '[data-kxc-qp-reply-id="997101"] [data-kxc-qp-reply-action="like"]'
+    )!;
+    await clickEl(replyLikeBtn);
+    await flushUi();
+    expect(nativeActionMock).toHaveBeenCalledWith('997101', 'favorite');
+    expect(replyLikeBtn.getAttribute('aria-pressed')).toBe('true');
+
+    const replyBlockBtn = win.querySelector(
+      '[data-kxc-qp-reply-id="997104"] [data-kxc-qp-reply-action="block"]'
+    )!;
+    await clickEl(replyBlockBtn);
+    await flushUi();
+    // Replies by blocked author (88005: 997104 & 997105) immediately disappear!
+    expect(win.querySelector('[data-kxc-qp-reply-id="997104"]')).toBeNull();
+    expect(win.querySelector('[data-kxc-qp-reply-id="997105"]')).toBeNull();
+
+    // 3. J stepping from Video Split-Theatre -> Post 2 (Photos) stays in Split-Theatre (Photo Theatre!), then J -> Post 3 (Text-only) cleanly exits Split-Theatre back to centered Quick Peek!
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'j', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(
+      win.querySelector('[data-kxc-qp-photo-theatre-stage="true"]')
+    ).not.toBeNull();
+    expect(win.textContent).toContain('Two architecture diagrams');
+
+    // ArrowRight in Photo Theatre advances to slide 2
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.textContent).toContain('Slide 2');
+
+    // Narrow viewport (< 1024px) switches Split-Theatre to top-stacked layout!
+    Object.defineProperty(window, 'innerWidth', {
+      value: 820,
+      configurable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await flushUi();
+    expect(win.getAttribute('data-split-layout')).toBe('stacked');
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await flushUi();
+
+    // J -> Post 3 (text-only) exits Split-Theatre cleanly
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'j', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.getAttribute('data-pip-split')).toBe('false');
+    expect(win.textContent).toContain('Pure text post with zero media.');
+
+    // J -> Post 4 (GIF) from text-only post AUTOMATICALLY re-opens Media Split-Theatre!
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'j', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(win.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    expect(win.textContent).toContain('Smooth GIF animation');
+
+    // K -> Post 3 (text-only) -> K -> Post 2 (Photos) ALSO auto-opens Photo Split-Theatre!
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.getAttribute('data-pip-split')).toBe('false');
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(
+      win.querySelector('[data-kxc-qp-photo-theatre-stage="true"]')
+    ).not.toBeNull();
+
+    // Close Quick Peek
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 4. Right-clicking 2nd quoted photo inside Post 1 opens Photo Split-Theatre on slide 2 while keeping outer Post 1 context on right!
+    const qImg2 = document.getElementById('qimg-2')!;
+    await act(async () => {
+      qImg2.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const quoteWin = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(quoteWin.getAttribute('data-pip-split')).toBe('true');
+    expect(quoteWin.textContent).toContain('Watch the keynote clip');
+    expect(quoteWin.textContent).toContain('Second quoted slide');
+
+    // Right-click on Photo Theatre stage closes entire Quick Peek in 1 step!
+    await act(async () => {
+      quoteWin
+        .querySelector('[data-kxc-qp-photo-theatre-stage="true"]')!
+        .dispatchEvent(
+          new MouseEvent('contextmenu', {
+            button: 2,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+
+    // 5. Right-clicking GIF opens Split-Theatre directly!
+    const gifEl = document.getElementById('gif-997004')!;
+    await act(async () => {
+      gifEl.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const gifWin = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(gifWin.getAttribute('data-pip-split')).toBe('true');
+    expect(gifWin.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 6. On /status/997001 detail page: focal tweet itself passes through, while non-focal reply (997002) AND quoted post inside focal (997099) open Quick Peek / Split-Theatre!
+    window.history.replaceState({}, '', '/cinema_op/status/997001');
+    try {
+      const focalTextEv = new MouseEvent('contextmenu', {
+        button: 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        document
+          .querySelector('#art-997001 [data-testid="tweetText"]')!
+          .dispatchEvent(focalTextEv);
+      });
+      expect(focalTextEv.defaultPrevented).toBe(false);
+
+      // Non-focal reply card (997002 photo 2) opens Photo Split-Theatre directly!
+      const replyPhoto2 = document.getElementById('p2-img-2')!;
+      const replyEv = new MouseEvent('contextmenu', {
+        button: 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        replyPhoto2.dispatchEvent(replyEv);
+      });
+      await flushUi();
+      expect(replyEv.defaultPrevented).toBe(true);
+      const replyWin = appView.container.querySelector<HTMLElement>(
+        '[data-kxc-quick-peek="true"]'
+      )!;
+      expect(replyWin.getAttribute('data-pip-split')).toBe('true');
+      expect(replyWin.textContent).toContain('Slide 2');
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      await flushUi();
+
+      // Quoted post photo inside focal tweet (997001 -> quote 997099) opens quoted tweet in Photo Split-Theatre!
+      const focalQuoteEv = new MouseEvent('contextmenu', {
+        button: 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        document.getElementById('qimg-1')!.dispatchEvent(focalQuoteEv);
+      });
+      await flushUi();
+      expect(focalQuoteEv.defaultPrevented).toBe(true);
+      const focalQuoteWin = appView.container.querySelector<HTMLElement>(
+        '[data-kxc-quick-peek="true"]'
+      )!;
+      expect(focalQuoteWin.getAttribute('data-pip-split')).toBe('true');
+      expect(focalQuoteWin.textContent).toContain('Original quoted photo post');
+    } finally {
+      window.history.replaceState({}, '', '/home');
+    }
+  });
+
+  it('CR regressions: cleans up divider listeners on unmount, preserves OS PiP & handles failure, isolates reply-like race, updates reactive maxDuration, restores Undo reply block, excludes Link Card from /status quote detection, and protects Photo Theatre ALT scrolling/selection & pan clamping', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 960,
+      configurable: true,
+    });
+    const { snapshot } = await setupHarness();
+
+    const opAuthor = makeAuthor('89001', 'cr_op', { name: 'CR OP' });
+    const replyAuthor = makeAuthor('89002', 'cr_replier', {
+      name: 'CR Replier',
+    });
+
+    const videoPost = makeTweet(
+      '998001',
+      opAuthor,
+      'Check intro at 00:15 and fake late mark 12:30!',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/998001.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/998001/pu/vid/1280x720/short.mp4',
+            width: 1280,
+            height: 720,
+          },
+        ],
+        quotedTweetId: '998099',
+        // Deliberately omit quotedText to verify cold-start DOM text fallback on /status/:id
+      }
+    );
+
+    const photoPost = makeTweet('998002', opAuthor, 'Photo with long ALT', {
+      hasMedia: true,
+      mediaItems: [
+        {
+          type: 'photo',
+          url: 'https://pbs.twimg.com/media/CrAltPhoto?format=jpg&name=large',
+          origUrl: 'https://pbs.twimg.com/media/CrAltPhoto?format=jpg&name=orig',
+          width: 1600,
+          height: 1000,
+          alt: 'A very long accessible description that overflows the caption box so users need to scroll and copy it.',
+        },
+      ],
+    });
+
+    const reply1 = makeTweet('998101', replyAuthor, 'Reply to test like & undo block', {
+      isReply: true,
+      favoriteCount: 9,
+    });
+
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-998001">
+          <a href="/cr_op/status/998001"><time>5m</time></a>
+          <div data-testid="tweetText">Check intro at 00:15 and fake late mark 12:30!</div>
+          <div data-testid="videoPlayer"><video id="vid-998001" src="blob:https://x.com/cr-hls-998001"></video></div>
+          <div data-testid="card.wrapper">
+            <div role="link" id="outer-link-card">External article card preview</div>
+          </div>
+          <div role="link" data-href="/cold_quote/status/998099" id="cold-quote-box">
+            <div data-testid="tweetText">Cold-start quoted body from DOM</div>
+          </div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-998002">
+          <a href="/cr_op/status/998002"><time>4m</time></a>
+          <div data-testid="tweetText">Photo with long ALT</div>
+          <div data-testid="tweetPhoto"><img id="img-998002" src="https://pbs.twimg.com/media/CrAltPhoto?format=jpg&name=small" /></div>
+        </article>
+      </div>
+      <video id="unrelated-os-pip-video" src="https://video.twimg.com/ext_tw_video/other.mp4"></video>
+    `;
+
+    const vidEl = document.getElementById('vid-998001') as HTMLVideoElement;
+    // Start with duration = NaN and ready live MediaStream bridge to test both P2-1 & P1-3 (isSourceBridge OS PiP cleanup)
+    Object.defineProperty(vidEl, 'duration', {
+      value: Number.NaN,
+      writable: true,
+      configurable: true,
+    });
+    Object.defineProperty(vidEl, 'readyState', {
+      value: 4,
+      configurable: true,
+    });
+    Object.defineProperty(vidEl, 'videoWidth', {
+      value: 1280,
+      configurable: true,
+    });
+    Object.defineProperty(vidEl, 'videoHeight', {
+      value: 720,
+      configurable: true,
+    });
+    const mockTrack = {
+      readyState: 'live',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    (
+      vidEl as HTMLVideoElement & {
+        captureStream?: () => MediaStream;
+      }
+    ).captureStream = () =>
+      ({
+        getVideoTracks: () => [mockTrack],
+        getTracks: () => [mockTrack],
+      }) as unknown as MediaStream;
+    const reqPipMock = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
+    const removeEvSpy = vi.spyOn(vidEl, 'removeEventListener');
+    (
+      vidEl as HTMLVideoElement & {
+        requestPictureInPicture?: () => Promise<unknown>;
+      }
+    ).requestPictureInPicture = reqPipMock;
+
+    // Pretend an unrelated video is currently playing in OS PiP (P1-3)
+    const osPipVideo = document.getElementById(
+      'unrelated-os-pip-video'
+    ) as HTMLVideoElement;
+    Object.defineProperty(osPipVideo, 'paused', {
+      value: false,
+      configurable: true,
+    });
+    const osPipPauseSpy = vi.spyOn(osPipVideo, 'pause').mockImplementation(() => {});
+    Object.defineProperty(document, 'pictureInPictureEnabled', {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(document, 'pictureInPictureElement', {
+      value: osPipVideo,
+      configurable: true,
+    });
+
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    controller.setViewer('999000');
+
+    type NativeActionResult =
+      | { ok: true; channel: 'api' | 'dom' }
+      | { ok: false; error: string };
+    let resolveDeferredLike: ((val: NativeActionResult) => void) | null = null;
+    const nativeActionMock = vi.fn(
+      (tweetId: string, action: string) =>
+        new Promise<NativeActionResult>((resolve) => {
+          if (tweetId === '998101' && action === 'favorite') {
+            resolveDeferredLike = resolve;
+          } else {
+            resolve({ ok: true, channel: 'api' });
+          }
+        })
+    );
+    const queryTweetDetailMock = vi.fn(
+      async (tweetId: string): Promise<QuickPeekThreadResult> => ({
+        focalTweetId: tweetId,
+        focalTweet: tweetId === '998001' ? videoPost : photoPost,
+        selfThread: [],
+        cleanReplies: tweetId === '998001' ? [reply1] : [],
+        hiddenReplies: [],
+        totalHiddenCount: 0,
+        fetchedAt: Date.now(),
+      })
+    );
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        {
+          '998001': { tweet: videoPost },
+          '998002': { tweet: photoPost },
+        },
+        {
+          cr_op: { author: opAuthor },
+          cr_replier: { author: replyAuthor },
+        }
+      );
+    });
+
+    const appView = await renderMounted(
+      <ContentApp
+        controller={controller}
+        onQueryTweetDetail={queryTweetDetailMock}
+        onNativeTweetAction={nativeActionMock}
+      />
+    );
+    await flushUi();
+
+    try {
+      // 1. Open Video Split-Theatre -> unrelated OS PiP video must NOT be paused (P1-3)
+      await act(async () => {
+        vidEl.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            button: 2,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+      await flushUi();
+      expect(osPipPauseSpy).not.toHaveBeenCalled();
+
+      const win = appView.container.querySelector<HTMLElement>(
+        '[data-kxc-quick-peek="true"]'
+      )!;
+      expect(win.getAttribute('data-pip-split')).toBe('true');
+
+      // 2. P2-1: Reactive maxVideoDurationSec updates when durationchange/loadedmetadata fires (30s video hides 12:30 chip, keeps 00:15 chip)
+      Object.defineProperty(vidEl, 'duration', {
+        value: 30,
+        writable: true,
+        configurable: true,
+      });
+      await act(async () => {
+        vidEl.dispatchEvent(new Event('durationchange'));
+      });
+      await flushUi();
+      expect(
+        win.querySelector('[data-kxc-qp-timestamp-sec="15"]')
+      ).not.toBeNull();
+      expect(win.querySelector('[data-kxc-qp-timestamp-sec="750"]')).toBeNull();
+
+      // 3. P1-3: OS PiP rejection cleans up leavepictureinpicture listener cleanly
+      const osPipBtn = win.querySelector('[data-kxc-qp-pip-action="os-pip"]')!;
+      await clickEl(osPipBtn);
+      await flushUi();
+      expect(reqPipMock).toHaveBeenCalledTimes(1);
+      expect(removeEvSpy).toHaveBeenCalledWith(
+        'leavepictureinpicture',
+        expect.any(Function)
+      );
+
+      // 4. P2-2: Reply inline Block hides reply, and Undo (removing UID from store config.localBlocklistUids) immediately restores it!
+      await clickEl(win.querySelector('[data-kxc-qp-action="load-thread"]'));
+      await flushUi();
+      expect(win.querySelector('[data-kxc-qp-reply-id="998101"]')).not.toBeNull();
+
+      await clickEl(
+        win.querySelector(
+          '[data-kxc-qp-reply-id="998101"] [data-kxc-qp-reply-action="block"]'
+        )
+      );
+      await flushUi();
+      expect(win.querySelector('[data-kxc-qp-reply-id="998101"]')).toBeNull();
+
+      // Simulate store committing block.start -> localBlocklistUids includes '89002'
+      const cfgWithBlock: FilterConfig = {
+        ...getState().data!.config,
+        localBlocklistUids: {
+          '89002': {
+            uid: '89002',
+            screenName: 'cr_replier',
+            addedAt: Date.now(),
+          },
+        },
+      };
+      await writeConfig(cfgWithBlock);
+      await act(async () => {
+        await reload();
+      });
+      await flushUi();
+      expect(win.querySelector('[data-kxc-qp-reply-id="998101"]')).toBeNull();
+
+      // Simulate Undo (`block.undo`) removing '89002' from localBlocklistUids -> reply immediately reappears!
+      await writeConfig({
+        ...cfgWithBlock,
+        localBlocklistUids: {},
+      });
+      await act(async () => {
+        await reload();
+      });
+      await flushUi();
+      expect(win.querySelector('[data-kxc-qp-reply-id="998101"]')).not.toBeNull();
+
+      // 5. P1-4: Click Like on reply 998101 (in-flight), step to Post 2 via J, then fail the old Like request -> Post 2 must NOT show stale rollback error toast!
+      const replyLikeBtn = win.querySelector(
+        '[data-kxc-qp-reply-id="998101"] [data-kxc-qp-reply-action="like"]'
+      )!;
+      await clickEl(replyLikeBtn);
+      await flushUi();
+      expect(resolveDeferredLike).not.toBeNull();
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'j', bubbles: true })
+        );
+      });
+      await flushUi();
+      expect(win.textContent).toContain('Photo with long ALT');
+
+      await act(async () => {
+        resolveDeferredLike!({ ok: false, error: 'stale post 1 failure' });
+        await Promise.resolve();
+      });
+      await flushUi();
+      expect(appView.container.textContent).not.toContain(
+        'stale post 1 failure'
+      );
+
+      // 6. P2-4: Photo Theatre allows wheel scroll inside scrollable ALT caption, keeps window open on right-click with selected ALT text, and clamps extreme pan drag!
+      const altEl = win.querySelector<HTMLElement>('.kxc-qp-theatre-alt-caption')!;
+      expect(altEl).not.toBeNull();
+      Object.defineProperty(altEl, 'scrollHeight', {
+        value: 140,
+        configurable: true,
+      });
+      Object.defineProperty(altEl, 'clientHeight', {
+        value: 54,
+        configurable: true,
+      });
+      const altWheel = new WheelEvent('wheel', {
+        deltaY: 48,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        altEl.dispatchEvent(altWheel);
+      });
+      await flushUi();
+      expect(altWheel.defaultPrevented).toBe(false);
+      expect(
+        win.querySelector('[data-kxc-qp-photo-action="zoom-reset"]')?.textContent
+      ).toContain('100%');
+
+      const getSelSpy = vi
+        .spyOn(window, 'getSelection')
+        .mockReturnValue({
+          isCollapsed: false,
+          toString: () => 'accessible description',
+        } as unknown as Selection);
+      await act(async () => {
+        altEl.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            button: 2,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+      await flushUi();
+      getSelSpy.mockRestore();
+      expect(
+        appView.container.querySelector('[data-kxc-quick-peek="true"]')
+      ).not.toBeNull();
+
+      // Zoom in to 200% and try dragging far off-screen (+9999px) -> pan is clamped!
+      await clickEl(win.querySelector('[data-kxc-qp-photo-action="zoom-in"]'));
+      await clickEl(win.querySelector('[data-kxc-qp-photo-action="zoom-in"]'));
+      await flushUi();
+      const screenEl = win.querySelector<HTMLElement>(
+        '.kxc-qp-photo-theatre-screen'
+      )!;
+      vi.spyOn(screenEl, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 600,
+        bottom: 500,
+        width: 600,
+        height: 500,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      await act(async () => {
+        screenEl.dispatchEvent(
+          new MouseEvent('pointerdown', {
+            button: 0,
+            clientX: 100,
+            clientY: 100,
+            bubbles: true,
+          })
+        );
+        screenEl.dispatchEvent(
+          new MouseEvent('pointermove', {
+            clientX: 10_000,
+            clientY: 10_000,
+            bubbles: true,
+          })
+        );
+        screenEl.dispatchEvent(
+          new MouseEvent('pointerup', {
+            clientX: 10_000,
+            clientY: 10_000,
+            bubbles: true,
+          })
+        );
+      });
+      await flushUi();
+      const imgTransform =
+        win.querySelector<HTMLImageElement>('.kxc-qp-photo-theatre-img')?.style
+          .transform ?? '';
+      const panMatch = imgTransform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
+      expect(panMatch).not.toBeNull();
+      expect(Math.abs(Number(panMatch![1]))).toBeLessThanOrEqual(400);
+      expect(Math.abs(Number(panMatch![2]))).toBeLessThanOrEqual(400);
+
+      // 7. P1-2: Unmounting Quick Peek mid-divider drag removes global window listeners cleanly
+      const divider = appView.container.querySelector<HTMLElement>(
+        '[data-kxc-qp-split-resizer="true"]'
+      )!;
+      await act(async () => {
+        divider.dispatchEvent(
+          new MouseEvent('pointerdown', {
+            button: 0,
+            clientX: 700,
+            bubbles: true,
+          })
+        );
+      });
+      // Close Quick Peek via Escape WITHOUT releasing pointer
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      await flushUi();
+      window.localStorage.removeItem('kxc_qp_split_right_frac_v1');
+      await act(async () => {
+        window.dispatchEvent(
+          new MouseEvent('pointermove', { clientX: 610, bubbles: true })
+        );
+        window.dispatchEvent(
+          new MouseEvent('pointerup', { clientX: 610, bubbles: true })
+        );
+      });
+      expect(
+        window.localStorage.getItem('kxc_qp_split_right_frac_v1')
+      ).toBeNull();
+
+      // 8. P2-3: On /status/998001, outer focal Link Card (`card.wrapper`) is NOT intercepted as a quote,
+      // while cold-start quoted tweet without cached quotedText extracts fallback text from DOM!
+      window.history.replaceState({}, '', '/cr_op/status/998001');
+      const cardEv = new MouseEvent('contextmenu', {
+        button: 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        document.getElementById('outer-link-card')!.dispatchEvent(cardEv);
+      });
+      await flushUi();
+      expect(cardEv.defaultPrevented).toBe(false);
+      expect(
+        appView.container.querySelector('[data-kxc-quick-peek="true"]')
+      ).toBeNull();
+
+      const coldQuoteEv = new MouseEvent('contextmenu', {
+        button: 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        document.getElementById('cold-quote-box')!.dispatchEvent(coldQuoteEv);
+      });
+      await flushUi();
+      expect(coldQuoteEv.defaultPrevented).toBe(true);
+      const coldWin = appView.container.querySelector<HTMLElement>(
+        '[data-kxc-quick-peek="true"]'
+      )!;
+      expect(coldWin.textContent).toContain('Cold-start quoted body from DOM');
+    } finally {
+      window.history.replaceState({}, '', '/home');
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        value: null,
+        configurable: true,
+      });
+      Object.defineProperty(document, 'pictureInPictureEnabled', {
+        value: false,
+        configurable: true,
+      });
+    }
+  });
+
+  it('keeps Video Split-Theatre latched across delayed TweetDetail hydration (videoUrl/type/photo+video reorder/RT unwrap) and suppresses background non-focus bridged video focus-steal', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 960,
+      configurable: true,
+    });
+    const { snapshot } = await setupHarness();
+
+    const rtAuthor = makeAuthor('89101', 'rt_sharer', { name: 'RT Sharer' });
+    const origAuthor = makeAuthor('89102', 'orig_creator', {
+      name: 'Orig Creator',
+    });
+    const quoteAuthor = makeAuthor('89103', 'quote_creator', {
+      name: 'Quote Creator',
+    });
+
+    // Post A: Cold-start DOM-fallback video (no videoUrl yet, video at idx=0 before photo)
+    const coldPost = makeTweet('999101', rtAuthor, 'Cold-start MSE video', {
+      hasMedia: true,
+      mediaItems: [
+        {
+          type: 'video',
+          url: 'https://pbs.twimg.com/ext_tw_video_thumb/999101.jpg',
+        },
+        {
+          type: 'photo',
+          url: 'https://pbs.twimg.com/media/ColdPhoto1?format=jpg&name=large',
+        },
+      ],
+    });
+
+    // Post B: Dual-video post (Main Video + Quoted Video both live-capturable on X timeline)
+    const dualPost = makeTweet('999102', origAuthor, 'Check out this quoted clip', {
+      hasMedia: true,
+      mediaItems: [
+        {
+          type: 'video',
+          url: 'https://pbs.twimg.com/ext_tw_video_thumb/999102_main.jpg',
+          videoUrl:
+            'https://video.twimg.com/ext_tw_video/999102/pu/vid/1280x720/main.mp4',
+        },
+      ],
+      quotedTweetId: '999199',
+      quotedAuthor: quoteAuthor,
+      quotedText: 'Quoted video clip',
+      quotedMediaItems: [
+        {
+          type: 'video',
+          url: 'https://pbs.twimg.com/ext_tw_video_thumb/999199_quote.jpg',
+          videoUrl:
+            'https://video.twimg.com/ext_tw_video/999199/pu/vid/1280x720/quote.mp4',
+        },
+      ],
+    });
+
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999101">
+          <a href="/rt_sharer/status/999101"><time>2m</time></a>
+          <div data-testid="tweetText">Cold-start MSE video</div>
+          <div data-testid="videoPlayer"><video id="vid-999101" src="blob:https://x.com/cold-hls-999101" poster="https://pbs.twimg.com/ext_tw_video_thumb/999101.jpg"></video></div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999102">
+          <a href="/orig_creator/status/999102"><time>1m</time></a>
+          <div data-testid="tweetText">Check out this quoted clip</div>
+          <div data-testid="videoPlayer"><video id="vid-999102-main" src="blob:https://x.com/main-hls-999102"></video></div>
+          <div role="link" data-href="/quote_creator/status/999199">
+            <article>
+              <a href="/quote_creator/status/999199">5m</a>
+              <div data-testid="videoPlayer"><video id="vid-999102-quote" src="blob:https://x.com/quote-hls-999199"></video></div>
+            </article>
+          </div>
+        </article>
+      </div>
+    `;
+
+    const attachLiveBridgeMocks = (
+      el: HTMLVideoElement,
+      initialPaused = false
+    ) => {
+      let pausedState = initialPaused;
+      Object.defineProperty(el, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(el, 'videoWidth', {
+        value: 1280,
+        configurable: true,
+      });
+      Object.defineProperty(el, 'videoHeight', {
+        value: 720,
+        configurable: true,
+      });
+      Object.defineProperty(el, 'paused', {
+        get: () => pausedState,
+        configurable: true,
+      });
+      const pauseSpy = vi.spyOn(el, 'pause').mockImplementation(() => {
+        pausedState = true;
+      });
+      vi.spyOn(el, 'play').mockImplementation(() => {
+        pausedState = false;
+        return Promise.resolve();
+      });
+      const track = {
+        readyState: 'live',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      (
+        el as HTMLVideoElement & { captureStream?: () => MediaStream }
+      ).captureStream = () =>
+        ({
+          getVideoTracks: () => [track],
+          getTracks: () => [track],
+        }) as unknown as MediaStream;
+      return {
+        pauseSpy,
+        forceBackgroundPlay: () => {
+          pausedState = false;
+          el.dispatchEvent(new Event('play'));
+          el.dispatchEvent(new Event('timeupdate'));
+        },
+      };
+    };
+
+    const coldVidEl = document.getElementById('vid-999101') as HTMLVideoElement;
+    attachLiveBridgeMocks(coldVidEl, false);
+
+    const mainVidEl = document.getElementById(
+      'vid-999102-main'
+    ) as HTMLVideoElement;
+    const mainCtl = attachLiveBridgeMocks(mainVidEl, false);
+
+    const quoteVidEl = document.getElementById(
+      'vid-999102-quote'
+    ) as HTMLVideoElement;
+    attachLiveBridgeMocks(quoteVidEl, false);
+
+    let resolveHydration: ((res: QuickPeekThreadResult) => void) | null = null;
+    const queryDetailMock = vi.fn(
+      (tweetId: string) =>
+        new Promise<QuickPeekThreadResult>((resolve) => {
+          if (tweetId === '999101') {
+            resolveHydration = resolve;
+          } else {
+            resolve({
+              focalTweetId: tweetId,
+              selfThread: [],
+              cleanReplies: [],
+              hiddenReplies: [],
+              totalHiddenCount: 0,
+              fetchedAt: Date.now(),
+            });
+          }
+        })
+    );
+
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    controller.setViewer('999000');
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        {
+          '999101': { tweet: coldPost },
+          '999102': { tweet: dualPost },
+        },
+        {
+          rt_sharer: { author: rtAuthor },
+          orig_creator: { author: origAuthor },
+          quote_creator: { author: quoteAuthor },
+        }
+      );
+    });
+
+    const appView = await renderMounted(
+      <ContentApp controller={controller} onQueryTweetDetail={queryDetailMock} />
+    );
+    await flushUi();
+
+    // 1. Right-click cold-start video -> enters Expanded Split-Theatre immediately and auto-triggers TweetDetail hydration
+    await act(async () => {
+      coldVidEl.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const win = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(win.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    expect(resolveHydration).not.toBeNull();
+
+    // Delayed TweetDetail arrives: adds videoUrl, flips type video->animated_gif, reorders [photo, video] (idx 0 -> 1), AND unwraps retweetedTweetId!
+    await act(async () => {
+      resolveHydration!({
+        focalTweetId: '999101',
+        focalTweet: makeTweet('999101', rtAuthor, 'Cold-start MSE video', {
+          retweetedTweetId: '999888',
+          retweetedAuthor: origAuthor,
+          retweetedText: 'Unwrapped original video post',
+          hasMedia: true,
+          mediaItems: [
+            {
+              type: 'photo',
+              url: 'https://pbs.twimg.com/media/ColdPhoto1?format=jpg&name=large',
+            },
+            {
+              type: 'animated_gif',
+              url: 'https://pbs.twimg.com/ext_tw_video_thumb/999101.jpg',
+              videoUrl:
+                'https://video.twimg.com/tweet_video/999101_hydrated.mp4',
+            },
+          ],
+        }),
+        selfThread: [],
+        cleanReplies: [],
+        hiddenReplies: [],
+        totalHiddenCount: 0,
+        fetchedAt: Date.now(),
+      });
+    });
+    await flushUi();
+
+    // Video Split-Theatre MUST remain latched — never snapped back to inline mode!
+    expect(win.getAttribute('data-pip-split')).toBe('true');
+    expect(win.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    expect(win.textContent).toContain('Unwrapped original video post');
+
+    // Close Quick Peek
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 2. Dual-video post: right-click Quoted Video -> Main Video is paused and background timeline play/timeupdate NEVER steals Split-Theatre focus!
+    await act(async () => {
+      quoteVidEl.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const dualWin = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(dualWin.getAttribute('data-pip-split')).toBe('true');
+    expect(mainCtl.pauseSpy).toHaveBeenCalled();
+
+    // Simulate X's background timeline trying to auto-resume Main Video 2s later
+    await act(async () => {
+      mainCtl.forceBackgroundPlay();
+    });
+    await flushUi();
+
+    // Quoted Video MUST stay in Split-Theatre and Main Video gets re-paused silently!
+    expect(dualWin.getAttribute('data-pip-split')).toBe('true');
+    expect(dualWin.querySelector('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    expect(mainVidEl.paused).toBe(true);
+  });
+
+  it('CR2 regressions: multi-video Split-Theatre works with theatreAutoUnmute=false, mixed photo+video does not auto-play video behind Photo Theatre, reply short video does not clobber focal maxVideoDurationSec, cold-start DOM quoted media opens Split-Theatre, and ArrowRight resets Photo Theatre dragRef', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 960,
+      configurable: true,
+    });
+    const { snapshot } = await setupHarness({
+      quickPeek: {
+        enabled: true,
+        replyLoadMode: 'on_demand',
+        theatreAutoUnmute: false,
+      },
+    });
+
+    const author = makeAuthor('89201', 'cr2_author', { name: 'CR2 Author' });
+    const replier = makeAuthor('89202', 'cr2_replier', { name: 'CR2 Replier' });
+
+    // Post 1: Multi-video post (V0 + V1) + text timestamp 01:23 (83s)
+    const multiVidPost = makeTweet(
+      '999201',
+      author,
+      'Compare clip 1 and clip 2, highlight at 01:23!',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/999201_v0.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/999201/pu/vid/1280x720/v0.mp4',
+          },
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/999201_v1.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/999201/pu/vid/1280x720/v1.mp4',
+          },
+        ],
+      }
+    );
+
+    // Post 2: Mixed [photo1, photo2, video] post (for P1-2 & P2-2)
+    const mixedPost = makeTweet(
+      '999202',
+      author,
+      'Two slides plus a walkthrough video',
+      {
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/Cr2Slide1?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/Cr2Slide1?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+          },
+          {
+            type: 'photo',
+            url: 'https://pbs.twimg.com/media/Cr2Slide2?format=jpg&name=large',
+            origUrl:
+              'https://pbs.twimg.com/media/Cr2Slide2?format=jpg&name=orig',
+            width: 1600,
+            height: 900,
+          },
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/999202_v0.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/999202/pu/vid/1280x720/walk.mp4',
+          },
+        ],
+      }
+    );
+
+    // Reply containing a short 5s video (P1-3)
+    const shortReply = makeTweet(
+      '999250',
+      replier,
+      'Here is a 5s reaction clip (also check 01:23 above)',
+      {
+        isReply: true,
+        hasMedia: true,
+        mediaItems: [
+          {
+            type: 'video',
+            url: 'https://pbs.twimg.com/ext_tw_video_thumb/999250_short.jpg',
+            videoUrl:
+              'https://video.twimg.com/ext_tw_video/999250/pu/vid/720x720/short5s.mp4',
+          },
+        ],
+      }
+    );
+
+    // Post 3 is deliberately NOT ingested into controller -> pure cold-start DOM fallback with quoted photo (P2-1)!
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999201">
+          <a href="/cr2_author/status/999201"><time>5m</time></a>
+          <div data-testid="tweetText">Compare clip 1 and clip 2, highlight at 01:23!</div>
+          <div data-testid="videoPlayer"><video id="mv-v0" src="https://video.twimg.com/ext_tw_video/999201/pu/vid/1280x720/v0.mp4"></video></div>
+          <div data-testid="videoPlayer"><video id="mv-v1" src="https://video.twimg.com/ext_tw_video/999201/pu/vid/1280x720/v1.mp4"></video></div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999202">
+          <a href="/cr2_author/status/999202"><time>4m</time></a>
+          <div data-testid="tweetText">Two slides plus a walkthrough video</div>
+          <div data-testid="tweetPhoto"><img id="mix-img-1" src="https://pbs.twimg.com/media/Cr2Slide1?format=jpg&name=small" /></div>
+          <div data-testid="tweetPhoto"><img id="mix-img-2" src="https://pbs.twimg.com/media/Cr2Slide2?format=jpg&name=small" /></div>
+          <div data-testid="videoPlayer"><video id="mix-vid" src="https://video.twimg.com/ext_tw_video/999202/pu/vid/1280x720/walk.mp4"></video></div>
+        </article>
+      </div>
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999203">
+          <div data-testid="User-Name"><span>@cold_outer</span></div>
+          <a href="/cold_outer/status/999203"><time>2m</time></a>
+          <div data-testid="tweetText">Cold-start outer post quoting a photo</div>
+          <div role="link" data-href="/cold_quoted/status/999299">
+            <div data-testid="tweetText">Cold-start quoted photo post</div>
+            <div data-testid="tweetPhoto"><img id="cold-q-img" src="https://pbs.twimg.com/media/ColdQuotePic?format=jpg&name=small" alt="Cold quote pic" /></div>
+          </div>
+        </article>
+      </div>
+    `;
+
+    const queryDetailMock = vi.fn(
+      async (tweetId: string): Promise<QuickPeekThreadResult> => ({
+        focalTweetId: tweetId,
+        selfThread: [],
+        cleanReplies: tweetId === '999201' ? [shortReply] : [],
+        hiddenReplies: [],
+        totalHiddenCount: 0,
+        fetchedAt: Date.now(),
+      })
+    );
+
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    controller.setViewer('999000');
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        {
+          '999201': { tweet: multiVidPost },
+          '999202': { tweet: mixedPost },
+        },
+        { cr2_author: { author }, cr2_replier: { author: replier } }
+      );
+    });
+
+    const appView = await renderMounted(
+      <ContentApp controller={controller} onQueryTweetDetail={queryDetailMock} />
+    );
+    await flushUi();
+
+    // 1. P1-1: Right-click V1 (2nd video) with theatreAutoUnmute=false -> V1 opens & stays latched in Split-Theatre, V0 does NOT autoplay or steal focus!
+    const v1El = document.getElementById('mv-v1') as HTMLVideoElement;
+    await act(async () => {
+      v1El.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const win1 = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win1.getAttribute('data-pip-split')).toBe('true');
+    const modalVideos = Array.from(
+      win1.querySelectorAll<HTMLVideoElement>('video.kxc-qp-video')
+    );
+    expect(modalVideos).toHaveLength(2);
+    // V0 must NOT have autoPlay; V1 MUST have autoPlay AND be the sticky PiP video!
+    expect(modalVideos[0]!.autoplay).toBe(false);
+    expect(modalVideos[1]!.autoplay).toBe(true);
+    expect(modalVideos[1]!.closest('[data-kxc-qp-pip="true"]')).not.toBeNull();
+    expect(modalVideos[0]!.closest('[data-kxc-qp-pip="true"]')).toBeNull();
+
+    // 2. P1-3: Focal V1 has duration=600s; loading replies adds a 5s reply video -> focal 01:23 (83s) timestamp chip MUST stay clickable!
+    Object.defineProperty(modalVideos[1]!, 'duration', {
+      value: 600,
+      configurable: true,
+    });
+    await act(async () => {
+      modalVideos[1]!.dispatchEvent(new Event('loadedmetadata'));
+    });
+    await flushUi();
+    expect(win1.querySelector('[data-kxc-qp-timestamp-sec="83"]')).not.toBeNull();
+
+    await clickEl(win1.querySelector('[data-kxc-qp-action="load-thread"]'));
+    await flushUi();
+    const replyVideo = win1.querySelector<HTMLVideoElement>(
+      '[data-kxc-qp-reply-id="999250"] video.kxc-qp-video'
+    )!;
+    expect(replyVideo).not.toBeNull();
+    Object.defineProperty(replyVideo, 'duration', {
+      value: 5,
+      configurable: true,
+    });
+    await act(async () => {
+      replyVideo.dispatchEvent(new Event('loadedmetadata'));
+    });
+    await flushUi();
+    // 5s reply video MUST NOT overwrite 600s active focal video duration!
+    expect(win1.querySelector('[data-kxc-qp-timestamp-sec="83"]')).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 3. P1-2 + P2-2: Right-click photo on mixed [photo1, photo2, video] post -> Photo Split-Theatre opens, inline video does NOT autoplay,
+    // and pressing ArrowRight mid-drag clears dragRef so slide 2 stays centered (0px, 0px)!
+    const mixImg1 = document.getElementById('mix-img-1')!;
+    await act(async () => {
+      mixImg1.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const win2 = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win2.getAttribute('data-pip-split')).toBe('true');
+    expect(
+      win2.querySelector('[data-kxc-qp-photo-theatre-stage="true"]')
+    ).not.toBeNull();
+    const inlineMixVideo = win2.querySelector<HTMLVideoElement>(
+      'video.kxc-qp-video'
+    )!;
+    expect(inlineMixVideo.autoplay).toBe(false);
+
+    // Zoom in, start dragging slide 1 WITHOUT releasing pointer, press ArrowRight -> move mouse -> slide 2 must remain un-panned!
+    await clickEl(win2.querySelector('[data-kxc-qp-photo-action="zoom-in"]'));
+    await flushUi();
+    const screenEl = win2.querySelector<HTMLElement>(
+      '.kxc-qp-photo-theatre-screen'
+    )!;
+    await act(async () => {
+      screenEl.dispatchEvent(
+        new MouseEvent('pointerdown', {
+          button: 0,
+          clientX: 100,
+          clientY: 100,
+          bubbles: true,
+        })
+      );
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+      );
+    });
+    await flushUi();
+    await act(async () => {
+      screenEl.dispatchEvent(
+        new MouseEvent('pointermove', {
+          clientX: 350,
+          clientY: 280,
+          bubbles: true,
+        })
+      );
+    });
+    await flushUi();
+    const slide2Img = win2.querySelector<HTMLImageElement>(
+      '.kxc-qp-photo-theatre-img'
+    )!;
+    expect(slide2Img.style.transform).toMatch(
+      /translate3d\(0px,\s*0px,\s*0(?:px)?\)/
+    );
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+
+    // 4. P2-1: Cold-start un-ingested DOM post with quoted photo -> right-clicking quoted photo opens Photo Split-Theatre directly!
+    const coldQImg = document.getElementById('cold-q-img')!;
+    await act(async () => {
+      coldQImg.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await flushUi();
+    const win3 = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win3.getAttribute('data-pip-split')).toBe('true');
+    expect(
+      win3.querySelector('[data-kxc-qp-photo-theatre-stage="true"]')
+    ).not.toBeNull();
+    expect(win3.textContent).toContain('Cold quote pic');
   });
 });

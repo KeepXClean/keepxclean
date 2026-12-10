@@ -4,6 +4,7 @@ import {
   hasNonEmptyTextSelection,
   isSafeHttpsAvatarUrl,
   lookupTcoInMap,
+  parseVideoTimestampToSeconds,
   splitBalancedTrailingPunctuation,
   toCrispAvatarUrl,
 } from './utils';
@@ -101,7 +102,7 @@ export function UserAvatar({
 }
 
 const RICH_ENTITY_TOKEN_RE =
-  /(https?:\/\/t\.co\/[A-Za-z0-9]+|https?:\/\/[^\s<>"'，。！？；：、（）【】《》「」『』“”‘’]+|@[a-zA-Z0-9_]{1,15}\b|#[\p{L}\p{N}_]+|\$[A-Za-z]{2,10}\b)/gu;
+  /(https?:\/\/t\.co\/[A-Za-z0-9]+|https?:\/\/[^\s<>"'，。！？；：、（）【】《》「」『』“”‘’]+|@[a-zA-Z0-9_]{1,15}\b|#[\p{L}\p{N}_]+|\$[A-Za-z]{2,10}\b|\b(?:\d{1,2}:)?[0-5]?\d:[0-5]\d\b)/gu;
 
 export function RichTweetText({
   text,
@@ -109,12 +110,16 @@ export function RichTweetText({
   hiddenTcoUrls,
   fallbackUrls,
   onOpenUrl,
+  onSeekVideoTimestamp,
+  maxVideoDurationSec,
 }: {
   text: string;
   urlMap?: Record<string, string>;
   hiddenTcoUrls?: string[];
   fallbackUrls?: string[];
   onOpenUrl: (url: string, event?: ReactMouseEvent<HTMLAnchorElement>) => void;
+  onSeekVideoTimestamp?: (seconds: number) => void;
+  maxVideoDurationSec?: number;
 }) {
   if (!text) return null;
   const nonTcoFallbacks = (fallbackUrls ?? []).filter(
@@ -232,7 +237,7 @@ export function RichTweetText({
           {rawToken}
         </a>
       );
-    } else {
+    } else if (rawToken.startsWith('$')) {
       const searchUrl = `https://x.com/search?q=${encodeURIComponent(rawToken)}`;
       nodes.push(
         <a
@@ -247,6 +252,34 @@ export function RichTweetText({
           {rawToken}
         </a>
       );
+    } else {
+      // Video timestamp candidate (e.g. 01:23 or 1:05:30)
+      const nextChar = text[startIdx + rawToken.length] ?? '';
+      const sec =
+        onSeekVideoTimestamp &&
+        !(prevChar && /[\d.:/-]/.test(prevChar)) &&
+        !(nextChar && /[\d.:/]/.test(nextChar))
+          ? parseVideoTimestampToSeconds(rawToken, maxVideoDurationSec)
+          : null;
+      if (sec !== null && onSeekVideoTimestamp) {
+        nodes.push(
+          <button
+            key={`ts-${keySeq++}`}
+            type="button"
+            className="kxc-qp-timestamp-chip"
+            data-kxc-qp-timestamp-sec={String(sec)}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSeekVideoTimestamp(sec);
+            }}
+          >
+            ▶ {rawToken}
+          </button>
+        );
+      } else {
+        nodes.push(rawToken);
+      }
     }
 
     lastIndex = startIdx + rawToken.length;

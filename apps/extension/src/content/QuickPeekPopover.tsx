@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
@@ -53,9 +54,14 @@ import {
   type QuickTagRequest,
 } from './QuickTagPopover';
 import {
+  extractTwimgMediaId,
+  type QuickPeekPhotoCacheEntry,
+} from './dom-controller';
+import {
   armPointerReleaseShield,
   disarmPointerReleaseShield,
   QuickPeekMediaLightbox,
+  type LightboxPhotoSlide,
   type QuickPeekLightboxState,
 } from './QuickPeekLightbox';
 import { QuickPeekActionsBar } from './quick-peek/QuickPeekActionsBar';
@@ -66,13 +72,17 @@ import {
   QuickPeekPollCard,
 } from './quick-peek/QuickPeekCardSection';
 import { MediaGallery } from './quick-peek/QuickPeekMedia';
+import { QuickPeekPhotoTheatre } from './quick-peek/QuickPeekPhotoTheatre';
 import { RichTweetText, UserAvatar } from './quick-peek/QuickPeekPrimitives';
 import { QuickPeekShortcutHelp } from './quick-peek/QuickPeekShortcutHelp';
 import { QuickPeekThreadSection } from './quick-peek/QuickPeekThreadSection';
 import { QuickPeekToolbar } from './quick-peek/QuickPeekToolbar';
 import type {
+  QuickPeekPhotoTheatreState,
+  QuickPeekReplyFilter,
   QuickPeekRequest,
   QuickPeekVideoCoordinator,
+  QuickPeekVideoHandle,
 } from './quick-peek/types';
 import {
   buildCleanTweetUrl,
@@ -84,16 +94,181 @@ import {
   hasNonEmptyTextSelection,
   isSafeHttpUrl,
   mergeStableMediaItems,
+  readStoredSplitRightFraction,
   stripTrailingTcoNoise,
   triggerMediaDownload,
   triggerTextFileDownload,
+  writeStoredSplitRightFraction,
 } from './quick-peek/utils';
+
+function buildPhotoTheatreSlidesForScope(
+  items: ExtractedTweet['mediaItems'],
+  photoCache: QuickPeekPhotoCacheEntry[] | undefined,
+  scopeKey: string,
+  downloadPrefix: string | undefined,
+  initialIndex = 0
+): QuickPeekPhotoTheatreState | null {
+  if (!items || items.length === 0) return null;
+  const slides: LightboxPhotoSlide[] = [];
+  let ord = 0;
+  for (const it of items) {
+    if (it.type !== 'photo') continue;
+    const curOrd = ord++;
+    const targetId = extractTwimgMediaId(it.url);
+    const matchedCache =
+      (targetId
+        ? photoCache?.find((c) => c.mediaId && c.mediaId === targetId)
+        : undefined) ??
+      (photoCache?.[curOrd] &&
+      (!targetId ||
+        !photoCache[curOrd]!.mediaId ||
+        photoCache[curOrd]!.mediaId === targetId)
+        ? photoCache[curOrd]
+        : undefined);
+    slides.push({
+      item: it,
+      seedSrc: matchedCache?.cachedUrl || it.url,
+      width: it.width || matchedCache?.naturalWidth,
+      height: it.height || matchedCache?.naturalHeight,
+    });
+  }
+  if (slides.length === 0) return null;
+  const safeIdx = Math.min(Math.max(0, initialIndex), slides.length - 1);
+  return {
+    scopeKey,
+    slides,
+    index: safeIdx,
+    ...(downloadPrefix ? { downloadPrefix } : {}),
+  };
+}
+
+function resolveInitialMediaTheatre(
+  req: QuickPeekRequest,
+  mediaDirectTheatre: boolean
+): {
+  stickyVideoId: string | null;
+  pipLarge: boolean;
+  photoTheatre: QuickPeekPhotoTheatreState | null;
+  preferredVideoScope: 'focal' | 'quote' | null;
+  preferredVideoOrd: number | undefined;
+  autoUnmuteScope: 'focal' | 'quote' | null;
+  autoUnmuteOrd: number | undefined;
+  initialAspect: number | undefined;
+} {
+  const empty = {
+    stickyVideoId: null,
+    pipLarge: false,
+    photoTheatre: null,
+    preferredVideoScope: null,
+    preferredVideoOrd: undefined,
+    autoUnmuteScope: null,
+    autoUnmuteOrd: undefined,
+    initialAspect: undefined,
+  };
+  if (!mediaDirectTheatre || !req.mediaTrigger) return empty;
+  const trigger = req.mediaTrigger;
+  const isPureRt = req.tweet.retweetedText !== undefined;
+  const effTweetId =
+    isPureRt && req.tweet.retweetedTweetId
+      ? req.tweet.retweetedTweetId
+      : req.tweet.tweetId;
+  const effAuthor =
+    isPureRt && req.tweet.retweetedAuthor
+      ? req.tweet.retweetedAuthor
+      : req.tweet.author?.screenName
+        ? req.tweet.author
+        : req.author;
+  const isQuote = trigger.scope === 'quote';
+  const scopeItems = isQuote
+    ? (req.tweet.quotedMediaItems ?? [])
+    : (req.tweet.mediaItems ?? []);
+  const scopeKey = isQuote
+    ? `quote-${req.tweet.tweetId}`
+    : `focal-${req.tweet.tweetId}`;
+
+  if (trigger.kind === 'video') {
+    const videoEntries: Array<{ idx: number; ord: number; item: NonNullable<ExtractedTweet['mediaItems']>[number] }> = [];
+    let ord = 0;
+    for (let i = 0; i < scopeItems.length; i++) {
+      const it = scopeItems[i]!;
+      if (it.type === 'video' || it.type === 'animated_gif') {
+        videoEntries.push({ idx: i, ord: ord++, item: it });
+      }
+    }
+    if (videoEntries.length === 0) return empty;
+    const chosen =
+      videoEntries[
+        Math.min(Math.max(0, trigger.index), videoEntries.length - 1)
+      ]!;
+    const handoffs = isQuote
+      ? (req.quotedVideoHandoffs ??
+        (req.quotedVideoHandoff ? [req.quotedVideoHandoff] : []))
+      : (req.videoHandoffs ?? (req.videoHandoff ? [req.videoHandoff] : []));
+    const matchedHandoff = handoffs[chosen.ord] ?? handoffs[0];
+    let aspect: number | undefined;
+    if (chosen.item.width && chosen.item.height && chosen.item.height > 0) {
+      aspect = chosen.item.width / chosen.item.height;
+    } else if (
+      matchedHandoff?.element &&
+      matchedHandoff.element.videoWidth > 0 &&
+      matchedHandoff.element.videoHeight > 0
+    ) {
+      aspect =
+        matchedHandoff.element.videoWidth / matchedHandoff.element.videoHeight;
+    }
+    return {
+      stickyVideoId: `${scopeKey}:video:${chosen.ord}`,
+      pipLarge: true,
+      photoTheatre: null,
+      preferredVideoScope: trigger.scope,
+      preferredVideoOrd: chosen.ord,
+      autoUnmuteScope:
+        trigger.autoUnmute && chosen.item.type === 'video'
+          ? trigger.scope
+          : null,
+      autoUnmuteOrd:
+        trigger.autoUnmute && chosen.item.type === 'video'
+          ? chosen.ord
+          : undefined,
+      initialAspect: aspect,
+    };
+  }
+
+  const photoCache = isQuote ? req.quotedPhotoCache : req.photoCache;
+  const downloadPrefix = isQuote
+    ? `${req.tweet.quotedAuthor?.screenName || 'quote'}-${req.tweet.quotedTweetId || effTweetId}`
+    : `${effAuthor.screenName || 'x'}-${effTweetId}`;
+  const pt = buildPhotoTheatreSlidesForScope(
+    scopeItems,
+    photoCache,
+    scopeKey,
+    downloadPrefix,
+    trigger.index
+  );
+  if (!pt) return empty;
+  const activeSlide = pt.slides[pt.index];
+  const aspect =
+    activeSlide?.width && activeSlide?.height && activeSlide.height > 0
+      ? activeSlide.width / activeSlide.height
+      : undefined;
+  return {
+    stickyVideoId: null,
+    pipLarge: false,
+    photoTheatre: pt,
+    preferredVideoScope: null,
+    preferredVideoOrd: undefined,
+    autoUnmuteScope: null,
+    autoUnmuteOrd: undefined,
+    initialAspect: aspect,
+  };
+}
 
 export type { QuickPeekRequest };
 export { buildCleanTweetUrl, hasNonEmptyTextSelection };
 
 export function QuickPeekPopover({
   request,
+  viewerUid,
   canGoBack = false,
   canStepPrev = false,
   canStepNext = false,
@@ -115,18 +290,23 @@ export function QuickPeekPopover({
   onToast,
 }: {
   request: QuickPeekRequest;
+  viewerUid?: string;
   canGoBack?: boolean;
   canStepPrev?: boolean;
   canStepNext?: boolean;
   hasSubPopover?: boolean;
   onDismissSubPopover?: () => void;
   onGoBack?: () => void;
-  onStepTimeline?: (direction: 'prev' | 'next') => boolean;
+  onStepTimeline?: (
+    direction: 'prev' | 'next',
+    preserveTheatre?: boolean
+  ) => boolean;
   onNavigateTweet?: (nextTweet: ExtractedTweet, savedScrollTop?: number) => void;
   onQueryTweetDetail?: (
     focalTweetId: string,
     loadMode: 'auto' | 'manual',
-    screenName?: string
+    screenName?: string,
+    cursor?: string
   ) => Promise<QuickPeekThreadResult>;
   onNativeTweetAction?: (
     tweetId: string,
@@ -171,16 +351,75 @@ export function QuickPeekPopover({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  const mediaDirectTheatre =
+    data?.config.quickPeek?.mediaDirectTheatre !== false;
+  const mediaDirectTheatreRef = useRef(mediaDirectTheatre);
+  mediaDirectTheatreRef.current = mediaDirectTheatre;
+  const theatreAutoUnmute =
+    data?.config.quickPeek?.theatreAutoUnmute !== false;
+
+  const initialTheatreSeed = useMemo(
+    () => resolveInitialMediaTheatre(request, mediaDirectTheatre),
+    // Seeded only on initial mount; subsequent switches handled synchronously on openSeq / tweetId transition
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   const [pinned, setPinned] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [lightbox, setLightbox] = useState<QuickPeekLightboxState | null>(null);
   const [cinemaActive, setCinemaActive] = useState(false);
   const cinemaExitRef = useRef<(() => void) | null>(null);
-  const [stickyVideoId, setStickyVideoId] = useState<string | null>(null);
+  const [stickyVideoId, setStickyVideoId] = useState<string | null>(
+    () => initialTheatreSeed.stickyVideoId
+  );
   const [stickySlotHeight, setStickySlotHeight] = useState<number>(240);
-  const [pipLarge, setPipLarge] = useState(false);
+  const [stickyCompactPlaceholder, setStickyCompactPlaceholder] = useState(
+    () => Boolean(initialTheatreSeed.stickyVideoId && initialTheatreSeed.pipLarge)
+  );
+  const [pipLarge, setPipLarge] = useState(() => initialTheatreSeed.pipLarge);
+  const [photoTheatre, setPhotoTheatre] =
+    useState<QuickPeekPhotoTheatreState | null>(
+      () => initialTheatreSeed.photoTheatre
+    );
+  const [preferredVideoTarget, setPreferredVideoTarget] = useState<{
+    scope: 'focal' | 'quote' | null;
+    ord: number | undefined;
+  }>(() => ({
+    scope: initialTheatreSeed.preferredVideoScope,
+    ord: initialTheatreSeed.preferredVideoOrd,
+  }));
+  const [autoUnmuteTarget, setAutoUnmuteTarget] = useState<{
+    scope: 'focal' | 'quote' | null;
+    ord: number | undefined;
+  }>(() => ({
+    scope: initialTheatreSeed.autoUnmuteScope,
+    ord: initialTheatreSeed.autoUnmuteOrd,
+  }));
+  const [theatreAspect, setTheatreAspect] = useState<number | undefined>(
+    () => initialTheatreSeed.initialAspect
+  );
+  const [activeVideoDurationSec, setActiveVideoDurationSec] = useState<
+    number | undefined
+  >(undefined);
+  const [customSplitRightFrac, setCustomSplitRightFrac] = useState<
+    number | null
+  >(() => readStoredSplitRightFraction());
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const splitDragCleanupRef = useRef<(() => void) | null>(null);
+  const [viewportDims, setViewportDims] = useState<{ vw: number; vh: number }>(
+    () =>
+      typeof window === 'undefined'
+        ? { vw: 1440, vh: 900 }
+        : {
+            vw: window.innerWidth || 1440,
+            vh: window.innerHeight || 900,
+          }
+  );
   const [pipResizing, setPipResizing] = useState(false);
-  const [popSettled, setPopSettled] = useState(false);
+  const [popSettled, setPopSettled] = useState(() =>
+    Boolean(initialTheatreSeed.stickyVideoId || initialTheatreSeed.photoTheatre)
+  );
   const pipResizeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
   );
@@ -191,31 +430,51 @@ export function QuickPeekPopover({
       if (pipResizeTimerRef.current !== undefined) {
         clearTimeout(pipResizeTimerRef.current);
       }
+      splitDragCleanupRef.current?.();
+      splitDragCleanupRef.current = null;
     };
   }, []);
-  const stickyVideoIdRef = useRef<string | null>(null);
-  const activePlayingVideoIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncVp = () => {
+      setViewportDims({
+        vw: window.innerWidth || 1440,
+        vh: window.innerHeight || 900,
+      });
+    };
+    syncVp();
+    window.addEventListener('resize', syncVp);
+    return () => window.removeEventListener('resize', syncVp);
+  }, []);
+  const stickyVideoIdRef = useRef<string | null>(
+    initialTheatreSeed.stickyVideoId
+  );
+  const activePlayingVideoIdRef = useRef<string | null>(
+    initialTheatreSeed.stickyVideoId
+  );
   const dismissedStickyVideoIdRef = useRef<string | null>(null);
   const seenVideosInViewRef = useRef<Set<string>>(new Set());
   const lastVideoRelTopRef = useRef<Map<string, number>>(new Map());
   const programmaticScrollRef = useRef(0);
-  const videoRegistryRef = useRef(
-    new Map<
-      string,
-      {
-        pause: () => void;
-        getStageEl: () => HTMLElement | null;
-        isPaused: () => boolean;
-        toggleMute?: () => void;
-        toggleFullscreen?: () => void;
-        seekBy?: (deltaSec: number) => void;
-      }
-    >()
-  );
+  const osPipSourceElsRef = useRef<Set<HTMLVideoElement>>(new Set());
+  const videoRegistryRef = useRef(new Map<string, QuickPeekVideoHandle>());
+  const videoDurationMapRef = useRef(new Map<string, number>());
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [threadResult, setThreadResult] =
     useState<QuickPeekThreadResult | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [loadingMoreReplies, setLoadingMoreReplies] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState('');
+  const [replyFilter, setReplyFilter] = useState<QuickPeekReplyFilter>('all');
+  const [replyLikedMap, setReplyLikedMap] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [replyLikeBusyMap, setReplyLikeBusyMap] = useState<
+    Record<string, boolean>
+  >({});
+  const [blockedReplyUids, setBlockedReplyUids] = useState<Set<string>>(
+    () => new Set()
+  );
   const [rateLimitedAuto, setRateLimitedAuto] = useState(false);
   const [threadError, setThreadError] = useState('');
   const [showHiddenSpam, setShowHiddenSpam] = useState(false);
@@ -292,43 +551,75 @@ export function QuickPeekPopover({
     }, 240);
   };
 
-  // Reset per-tweet thread state and invalidate in-flight requests when switching to a different tweet
+  // Reset per-tweet thread & media theatre state when switching tweets or re-opening on media
   const baseTweetId = request.tweet.tweetId;
   const prevTweetIdRef = useRef(baseTweetId);
+  const prevOpenSeqRef = useRef(request.openSeq);
   const threadReqSeqRef = useRef(0);
-  if (prevTweetIdRef.current !== baseTweetId) {
+  if (
+    prevTweetIdRef.current !== baseTweetId ||
+    prevOpenSeqRef.current !== request.openSeq
+  ) {
+    const tweetChanged = prevTweetIdRef.current !== baseTweetId;
     prevTweetIdRef.current = baseTweetId;
-    threadReqSeqRef.current += 1;
-    setThreadResult(null);
-    setLoadingThread(false);
-    setRateLimitedAuto(false);
-    setThreadError('');
-    setShowHiddenSpam(false);
+    prevOpenSeqRef.current = request.openSeq;
+    const nextSeed = resolveInitialMediaTheatre(request, mediaDirectTheatre);
+    if (tweetChanged) {
+      threadReqSeqRef.current += 1;
+      setThreadResult(null);
+      setLoadingThread(false);
+      setLoadingMoreReplies(false);
+      setLoadMoreError('');
+      setReplyFilter('all');
+      setReplyLikedMap({});
+      setReplyLikeBusyMap({});
+      setBlockedReplyUids(new Set());
+      videoDurationMapRef.current.clear();
+      setActiveVideoDurationSec(undefined);
+      setRateLimitedAuto(false);
+      setThreadError('');
+      setShowHiddenSpam(false);
+      setBusyNativeActions({});
+      setNativeOverlay(null);
+      setFollowOverlay(null);
+    }
     setMoreOpen(false);
     setShortcutHelpOpen(false);
     setLightbox(null);
     setCinemaActive(false);
     cinemaExitRef.current = null;
-    stickyVideoIdRef.current = null;
-    activePlayingVideoIdRef.current = null;
+    stickyVideoIdRef.current = nextSeed.stickyVideoId;
+    activePlayingVideoIdRef.current = nextSeed.stickyVideoId;
     dismissedStickyVideoIdRef.current = null;
     seenVideosInViewRef.current.clear();
     lastVideoRelTopRef.current.clear();
     programmaticScrollRef.current = 0;
-    pipLargeRef.current = false;
-    setStickyVideoId(null);
-    setPipLarge(false);
+    pipLargeRef.current = nextSeed.pipLarge;
+    setStickyVideoId(nextSeed.stickyVideoId);
+    setStickyCompactPlaceholder(
+      Boolean(nextSeed.stickyVideoId && nextSeed.pipLarge)
+    );
+    setPipLarge(nextSeed.pipLarge);
+    setPhotoTheatre(nextSeed.photoTheatre);
+    setPreferredVideoTarget({
+      scope: nextSeed.preferredVideoScope,
+      ord: nextSeed.preferredVideoOrd,
+    });
+    setAutoUnmuteTarget({
+      scope: nextSeed.autoUnmuteScope,
+      ord: nextSeed.autoUnmuteOrd,
+    });
+    setTheatreAspect(nextSeed.initialAspect);
     setPipResizing(false);
     setArticleWide(false);
-    setBusyNativeActions({});
-    setNativeOverlay(null);
-    setFollowOverlay(null);
   }
 
   const cinemaActiveRef = useRef(cinemaActive);
   cinemaActiveRef.current = cinemaActive;
   const lightboxOpenRef = useRef(Boolean(lightbox));
   lightboxOpenRef.current = Boolean(lightbox);
+  const photoTheatreRef = useRef(photoTheatre);
+  photoTheatreRef.current = photoTheatre;
 
   const setStickyVideoIfChanged = (
     nextId: string | null,
@@ -340,6 +631,7 @@ export function QuickPeekPopover({
     if (stickyVideoIdRef.current !== nextId) {
       stickyVideoIdRef.current = nextId;
       setStickyVideoId(nextId);
+      setStickyCompactPlaceholder(false);
     }
   };
 
@@ -351,7 +643,12 @@ export function QuickPeekPopover({
       return;
     }
     const bodyEl = bodyRef.current;
-    if (!bodyEl || cinemaActiveRef.current || lightboxOpenRef.current) {
+    if (
+      !bodyEl ||
+      cinemaActiveRef.current ||
+      lightboxOpenRef.current ||
+      photoTheatreRef.current
+    ) {
       setStickyVideoIfChanged(null);
       return;
     }
@@ -371,7 +668,7 @@ export function QuickPeekPopover({
     if (!activeId) return;
     const handle = videoRegistryRef.current.get(activeId);
     const stageEl = handle?.getStageEl();
-    if (!handle || !stageEl) return;
+    if (!handle || !stageEl || handle.isGif) return;
 
     const bodyRect = bodyEl.getBoundingClientRect();
     const stageRect = stageEl.getBoundingClientRect();
@@ -445,17 +742,78 @@ export function QuickPeekPopover({
     };
   }, [baseTweetId, cinemaActive, lightbox]);
 
+  const splitLayout: 'side' | 'stacked' =
+    viewportDims.vw < 1024 ? 'stacked' : 'side';
+
+  const syncActiveVideoDuration = () => {
+    const map = videoDurationMapRef.current;
+    const preferredId =
+      activePlayingVideoIdRef.current ?? stickyVideoIdRef.current;
+    let resolved: number | undefined;
+    if (preferredId && map.has(preferredId)) {
+      resolved = map.get(preferredId);
+    } else {
+      for (const [id, dur] of map.entries()) {
+        if (id.startsWith('focal-') || id.startsWith('quote-')) {
+          resolved = dur;
+          break;
+        }
+      }
+      if (resolved === undefined && map.size > 0) {
+        resolved = map.values().next().value;
+      }
+    }
+    setActiveVideoDurationSec((prev) => (prev === resolved ? prev : resolved));
+  };
+
   const videoCoordinator: QuickPeekVideoCoordinator = useMemo(
     () => ({
       stickyVideoId,
       stickySlotHeight,
+      stickyCompactPlaceholder,
       pipLarge,
       pipResizing,
+      splitLayout,
       togglePipLarge: () => {
         const nextLarge = !pipLargeRef.current;
         pipLargeRef.current = nextLarge;
         startPipLayoutTransition();
         setPipLarge(nextLarge);
+      },
+      enterVideoTheatre: (videoId) => {
+        setPhotoTheatre(null);
+        dismissedStickyVideoIdRef.current = null;
+        activePlayingVideoIdRef.current = videoId;
+        const handle = videoRegistryRef.current.get(videoId);
+        const aspect = handle?.getAspectRatio?.();
+        if (aspect !== undefined) {
+          setTheatreAspect(aspect);
+        }
+        startPipLayoutTransition();
+        stickyVideoIdRef.current = videoId;
+        pipLargeRef.current = true;
+        setStickyVideoId(videoId);
+        setStickyCompactPlaceholder(true);
+        setPipLarge(true);
+        syncActiveVideoDuration();
+      },
+      reportMediaAspect: (aspect) => {
+        if (aspect && Number.isFinite(aspect) && aspect > 0.1 && aspect < 10) {
+          setTheatreAspect((prev) =>
+            prev !== undefined && Math.abs(prev - aspect) < 0.01 ? prev : aspect
+          );
+        }
+      },
+      reportMediaDuration: (videoId, durationSec) => {
+        if (videoId && Number.isFinite(durationSec) && durationSec > 0) {
+          const rounded = Math.ceil(durationSec);
+          videoDurationMapRef.current.set(videoId, rounded);
+          syncActiveVideoDuration();
+        }
+      },
+      onOsPipSourceChange: (el, active) => {
+        if (active) osPipSourceElsRef.current.add(el);
+        else osPipSourceElsRef.current.delete(el);
       },
       forwardWheelToBody: (deltaY) => {
         if (bodyRef.current) {
@@ -466,12 +824,16 @@ export function QuickPeekPopover({
         videoRegistryRef.current.set(videoId, handle);
         return () => {
           videoRegistryRef.current.delete(videoId);
+          videoDurationMapRef.current.delete(videoId);
           if (activePlayingVideoIdRef.current === videoId) {
             activePlayingVideoIdRef.current = null;
           }
           if (stickyVideoIdRef.current === videoId) {
             stickyVideoIdRef.current = null;
             setStickyVideoId(null);
+          }
+          if (mountedRef.current) {
+            syncActiveVideoDuration();
           }
         };
       },
@@ -495,6 +857,7 @@ export function QuickPeekPopover({
         } else if (dismissedStickyVideoIdRef.current === videoId) {
           dismissedStickyVideoIdRef.current = null;
         }
+        syncActiveVideoDuration();
         evaluateStickyVideoRef.current(false);
       },
       dismissStickyVideo: (videoId) => {
@@ -507,6 +870,7 @@ export function QuickPeekPopover({
         if (stickyVideoIdRef.current === videoId) {
           stickyVideoIdRef.current = null;
           setStickyVideoId(null);
+          setStickyCompactPlaceholder(false);
         }
       },
       scrollToVideoSlot: (videoId) => {
@@ -520,11 +884,19 @@ export function QuickPeekPopover({
         if (stickyVideoIdRef.current === videoId) {
           stickyVideoIdRef.current = null;
           setStickyVideoId(null);
+          setStickyCompactPlaceholder(false);
         }
         stageEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       },
     }),
-    [stickyVideoId, stickySlotHeight, pipLarge, pipResizing]
+    [
+      stickyVideoId,
+      stickySlotHeight,
+      stickyCompactPlaceholder,
+      pipLarge,
+      pipResizing,
+      splitLayout,
+    ]
   );
 
   const baseEffectiveTweetId =
@@ -770,7 +1142,7 @@ export function QuickPeekPopover({
   const triggerStepDirection = (direction: 'prev' | 'next') => {
     const fn = onStepTimelineRef.current;
     if (!fn) return;
-    const moved = fn(direction);
+    const moved = fn(direction, mediaDirectTheatreRef.current);
     if (!moved) {
       onToastRef.current(
         'success',
@@ -911,6 +1283,25 @@ export function QuickPeekPopover({
           return;
         }
         if (shortcutHelpOpen) {
+          return;
+        }
+        if (
+          !e.shiftKey &&
+          photoTheatreRef.current &&
+          photoTheatreRef.current.slides.length > 1 &&
+          (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = e.key === 'ArrowRight' ? 1 : -1;
+          setPhotoTheatre((prev) => {
+            if (!prev || prev.slides.length <= 1) return prev;
+            return {
+              ...prev,
+              index:
+                (prev.index + delta + prev.slides.length) % prev.slides.length,
+            };
+          });
           return;
         }
         if (
@@ -1092,26 +1483,41 @@ export function QuickPeekPopover({
 
   useEffect(() => {
     const capturedHandoffs = allHandoffs;
+    const osPipSet = osPipSourceElsRef.current;
     for (const h of capturedHandoffs) {
       disarmVideoMuteGuard(h.element);
     }
     return () => {
       for (const h of capturedHandoffs) {
-        if (h.initialMuted && h.element?.isConnected) {
+        if (
+          h.initialMuted &&
+          h.element?.isConnected &&
+          !osPipSet.has(h.element)
+        ) {
           guardVideoMuteAfterClose(h.element, h.initialVolume === 0);
         }
       }
     };
   }, [request.openSeq, allHandoffs]);
 
-  // Pause all other playing external X page videos while Quick Peek is open (leaving our live-bridged sources active), and resume them on close
+  // Pause all other playing external X page videos while Quick Peek is open (leaving our live-bridged sources & active OS PiP videos untouched), and resume them on close
   useEffect(() => {
     const syncedMap = syncedExternalTimeRef.current;
     syncedMap.clear();
+    const osPipSet = osPipSourceElsRef.current;
+    const isActiveOsPipVideo = (v: HTMLVideoElement): boolean => {
+      if (osPipSet.has(v)) return true;
+      if (typeof document === 'undefined') return false;
+      const docPip = (
+        document as Document & { pictureInPictureElement?: Element | null }
+      ).pictureInPictureElement;
+      return docPip === v;
+    };
     const pausedByUs = new Set<HTMLVideoElement>();
     for (const v of Array.from(document.querySelectorAll('video'))) {
       if (rootRef.current?.contains(v)) continue;
       if (bridgedSourceEls.has(v)) continue;
+      if (isActiveOsPipVideo(v)) continue;
       if (!v.paused && !v.ended) {
         try {
           v.pause();
@@ -1127,6 +1533,7 @@ export function QuickPeekPopover({
       const target = e.target;
       if (!(target instanceof HTMLVideoElement)) return;
       if (bridgedSourceEls.has(target)) return;
+      if (isActiveOsPipVideo(target)) return;
       const path =
         typeof e.composedPath === 'function' ? e.composedPath() : [];
       if (
@@ -1263,6 +1670,217 @@ export function QuickPeekPopover({
     }
   };
 
+  const loadMoreReplies = async () => {
+    const cursor = threadResult?.bottomCursor;
+    if (!onQueryTweetDetail || !cursor || loadingMoreReplies || loadingThread) {
+      return;
+    }
+    const reqSeq = threadReqSeqRef.current;
+    const targetId = effectiveTweetId;
+    setLoadingMoreReplies(true);
+    setLoadMoreError('');
+    try {
+      const nextPage = await onQueryTweetDetail(
+        targetId,
+        'manual',
+        effectiveAuthor.screenName || undefined,
+        cursor
+      );
+      if (reqSeq !== threadReqSeqRef.current) return;
+      setThreadResult((prev) => {
+        if (!prev) return nextPage;
+        const existingCleanIds = new Set(prev.cleanReplies.map((r) => r.tweetId));
+        const addedClean = nextPage.cleanReplies.filter(
+          (r) => !existingCleanIds.has(r.tweetId)
+        );
+        const existingHiddenIds = new Set(
+          prev.hiddenReplies.map((h) => h.tweet.tweetId)
+        );
+        const addedHidden = nextPage.hiddenReplies.filter(
+          (h) => !existingHiddenIds.has(h.tweet.tweetId)
+        );
+        const mergedClean = [...prev.cleanReplies, ...addedClean].slice(0, 200);
+        const mergedHidden = [...prev.hiddenReplies, ...addedHidden].slice(0, 120);
+        const nextCursor =
+          nextPage.bottomCursor &&
+          nextPage.bottomCursor !== cursor &&
+          (addedClean.length > 0 || addedHidden.length > 0)
+            ? nextPage.bottomCursor
+            : undefined;
+        return {
+          ...prev,
+          cleanReplies: mergedClean,
+          hiddenReplies: mergedHidden,
+          totalHiddenCount: prev.totalHiddenCount + nextPage.totalHiddenCount,
+          ...(nextCursor ? { bottomCursor: nextCursor } : { bottomCursor: undefined }),
+        };
+      });
+    } catch (err) {
+      if (reqSeq !== threadReqSeqRef.current) return;
+      const code = (err as Error & { code?: string })?.code;
+      if (code === 'RATE_LIMITED') {
+        setLoadMoreError(qp.actionRateLimitedToast);
+      } else {
+        setLoadMoreError((err as Error).message || 'Failed');
+      }
+    } finally {
+      if (reqSeq === threadReqSeqRef.current) {
+        setLoadingMoreReplies(false);
+      }
+    }
+  };
+
+  async function handleLikeReply(reply: ExtractedTweet) {
+    if (!onNativeTweetAction || !/^\d{1,30}$/.test(reply.tweetId)) return;
+    if (replyLikeBusyMap[reply.tweetId]) return;
+    const parentTweetId = effectiveTweetId;
+    const curLiked = Object.prototype.hasOwnProperty.call(
+      replyLikedMap,
+      reply.tweetId
+    )
+      ? Boolean(replyLikedMap[reply.tweetId])
+      : Boolean(reply.viewerFavorited);
+    const nextLiked = !curLiked;
+    const action: NativeTweetActionKind = nextLiked ? 'favorite' : 'unfavorite';
+    const targetReplyId = reply.tweetId;
+    setReplyLikeBusyMap((cur) => ({ ...cur, [targetReplyId]: true }));
+    setReplyLikedMap((cur) => ({ ...cur, [targetReplyId]: nextLiked }));
+    try {
+      const res = await onNativeTweetAction(targetReplyId, action);
+      if (!res.ok) {
+        if (
+          mountedRef.current &&
+          effectiveTweetIdRef.current === parentTweetId
+        ) {
+          setReplyLikedMap((cur) => ({ ...cur, [targetReplyId]: curLiked }));
+          onToast(
+            'error',
+            res.code === 'ACTION_BLOCKED'
+              ? qp.actionBlockedToast
+              : res.code === 'RATE_LIMITED'
+                ? qp.actionRateLimitedToast
+                : qp.actionFailedToast(res.error)
+          );
+        }
+        return;
+      }
+      if (mountedRef.current && effectiveTweetIdRef.current === parentTweetId) {
+        onToast(
+          'success',
+          nextLiked ? qp.actionLikedToast : qp.actionUnlikedToast
+        );
+      }
+    } catch (err) {
+      if (mountedRef.current && effectiveTweetIdRef.current === parentTweetId) {
+        setReplyLikedMap((cur) => ({ ...cur, [targetReplyId]: curLiked }));
+        onToast('error', qp.actionFailedToast((err as Error).message));
+      }
+    } finally {
+      if (mountedRef.current && effectiveTweetIdRef.current === parentTweetId) {
+        setReplyLikeBusyMap((cur) => {
+          if (!cur[targetReplyId]) return cur;
+          const next = { ...cur };
+          delete next[targetReplyId];
+          return next;
+        });
+      }
+    }
+  }
+
+  const storeBlockedUids = useMemo(() => {
+    const out = new Set<string>();
+    const map = data?.config.localBlocklistUids;
+    if (!map) return out;
+    const now = Date.now();
+    for (const [uid, entry] of Object.entries(map)) {
+      if (entry && (entry.expiresAt === undefined || entry.expiresAt > now)) {
+        out.add(uid);
+      }
+    }
+    return out;
+  }, [data?.config.localBlocklistUids]);
+
+  // Once a blocked UID is committed into store.localBlocklistUids, clear it from the optimistic set so Toast "Undo" restores the reply immediately!
+  useEffect(() => {
+    if (blockedReplyUids.size === 0) return;
+    let changed = false;
+    const next = new Set(blockedReplyUids);
+    for (const uid of blockedReplyUids) {
+      if (storeBlockedUids.has(uid)) {
+        next.delete(uid);
+        changed = true;
+      }
+    }
+    if (changed) {
+      setBlockedReplyUids(next);
+    }
+  }, [storeBlockedUids, blockedReplyUids]);
+
+  const effectiveBlockedReplyUids = useMemo(() => {
+    if (blockedReplyUids.size === 0) return storeBlockedUids;
+    const merged = new Set(storeBlockedUids);
+    for (const uid of blockedReplyUids) merged.add(uid);
+    return merged;
+  }, [storeBlockedUids, blockedReplyUids]);
+
+  function handleTagReplyAuthor(reply: ExtractedTweet, anchorEl: HTMLElement) {
+    if (!UID.test(reply.author.restId)) return;
+    const rect = anchorEl.getBoundingClientRect();
+    onOpenQuickTag({
+      author: reply.author,
+      tweet: reply,
+      anchorRect: {
+        top: rect.top,
+        left: rect.left,
+        bottom: rect.bottom,
+        right: rect.right,
+      },
+    });
+  }
+
+  function handleBlockReplyAuthor(reply: ExtractedTweet) {
+    const uid = reply.author.restId;
+    if (!UID.test(uid)) return;
+    setBlockedReplyUids((prev) => {
+      const next = new Set(prev);
+      next.add(uid);
+      return next;
+    });
+    perform({
+      type: 'block.start',
+      entry: {
+        uid,
+        screenName: reply.author.screenName,
+        name: reply.author.name,
+        avatarUrl: reply.author.avatarUrl,
+        tag: 'other',
+        addedAt: Date.now(),
+      },
+      followers: reply.author.followersCount,
+    });
+  }
+
+  const handleSeekVideoTimestamp = (targetSec: number) => {
+    const targetId =
+      activePlayingVideoIdRef.current ??
+      stickyVideoIdRef.current ??
+      Array.from(videoRegistryRef.current.keys()).find(
+        (k) => k.startsWith('focal-') || k.startsWith('quote-')
+      ) ??
+      videoRegistryRef.current.keys().next().value;
+    if (!targetId) return;
+    const handle = videoRegistryRef.current.get(targetId);
+    if (!handle?.seekTo) return;
+    handle.seekTo(targetSec);
+    if (
+      !stickyVideoIdRef.current &&
+      !photoTheatreRef.current &&
+      !cinemaActiveRef.current
+    ) {
+      videoCoordinator.enterVideoTheatre(targetId);
+    }
+  };
+
   const hasQueryTweetDetail = Boolean(onQueryTweetDetail);
   const needsVideoHydration = mediaItems.some(
     (it) => (it.type === 'video' || it.type === 'animated_gif') && !it.videoUrl
@@ -1375,26 +1993,148 @@ export function QuickPeekPopover({
     }
   }, [ancestors.length, effectiveTweetId, request.savedScrollTop]);
 
-  const isPipSplit = Boolean(stickyVideoId && pipLarge && !cinemaActive);
+  const isVideoSplit = Boolean(stickyVideoId && pipLarge && !cinemaActive);
+  const isPhotoSplit = Boolean(photoTheatre && !lightbox && !cinemaActive);
+  const isPipSplit = isVideoSplit || isPhotoSplit;
+  const isNarrowSplit = isPipSplit && splitLayout === 'stacked';
 
-  // Fixed viewport-centered Quick Look layout (fixed 756px width, or 920px in Wide Article mode, shifting right cleanly in Split-Theatre mode)
-  const popoverStyle = (() => {
+  // Responsive Quick Look layout: centered 756px/920px, or adaptive/draggable side Split-Theatre (>=1024px) & stacked Split-Theatre (<1024px)
+  const popoverStyle: CSSProperties = (() => {
     const width = articleWide && !isPipSplit ? 920 : 756;
-    if (typeof window === 'undefined') {
-      return {
-        width: isPipSplit ? 'var(--kxc-qp-split-w)' : `${width}px`,
-        height: '860px',
-      } as const;
-    }
-    const vw = window.innerWidth || 1440;
-    const vh = window.innerHeight || 900;
-    const actualW = Math.min(width, vw - 40);
+    const vw = viewportDims.vw || 1440;
+    const vh = viewportDims.vh || 900;
+    const actualW = Math.min(width, Math.max(320, vw - 40));
     const fixedH = Math.min(Math.round(vh * 0.85), 920);
+
+    // Compute smart right-panel width for desktop side Split-Theatre
+    const availableW = Math.max(640, vw - 40);
+    const gap = 16;
+    const minRightW = 340;
+    const maxRightW = Math.min(760, Math.max(360, availableW - 360 - gap));
+    let rightSplitPx: number;
+    if (customSplitRightFrac !== null) {
+      rightSplitPx = Math.min(
+        maxRightW,
+        Math.max(minRightW, Math.round(availableW * customSplitRightFrac))
+      );
+    } else if (theatreAspect !== undefined && theatreAspect < 0.92) {
+      // Portrait 9:16 media: cap left stage to media aspect ratio & give freed width to comments
+      const idealLeftW = Math.max(
+        360,
+        Math.min(
+          Math.round(availableW * 0.48),
+          Math.round((fixedH - 58) * theatreAspect + 48)
+        )
+      );
+      rightSplitPx = Math.min(
+        Math.min(740, maxRightW),
+        Math.max(420, availableW - idealLeftW - gap)
+      );
+    } else {
+      rightSplitPx = Math.min(
+        Math.min(580, maxRightW),
+        Math.max(400, Math.round(availableW * 0.35))
+      );
+    }
+
+    // Compute stacked Split-Theatre geometry for narrow viewports (<1024px)
+    const stackW = Math.min(756, Math.max(300, vw - 24));
+    const stackTotalH = Math.min(Math.round(vh * 0.9), 920);
+    const stackTop = Math.max(16, Math.round((vh - stackTotalH) / 2));
+    const stackMediaH = Math.min(
+      380,
+      Math.max(220, Math.round(stackTotalH * 0.44))
+    );
+    const stackPanelH = Math.max(220, stackTotalH - stackMediaH);
+
+    const vars = {
+      '--kxc-qp-split-w': `${rightSplitPx}px`,
+      '--kxc-qp-stack-w': `${stackW}px`,
+      '--kxc-qp-stack-top': `${stackTop}px`,
+      '--kxc-qp-stack-media-h': `${stackMediaH}px`,
+      '--kxc-qp-stack-total-h': `${stackTotalH}px`,
+    } as CSSProperties;
+
+    if (isNarrowSplit) {
+      return {
+        ...vars,
+        width: 'var(--kxc-qp-stack-w)',
+        height: `${stackPanelH}px`,
+      };
+    }
     return {
+      ...vars,
       width: isPipSplit ? 'var(--kxc-qp-split-w)' : `${actualW}px`,
       height: `${fixedH}px`,
-    } as const;
+    };
   })();
+
+  const handleSplitDividerPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (e.button !== 0 || splitLayout !== 'side') return;
+    e.preventDefault();
+    e.stopPropagation();
+    splitDragCleanupRef.current?.();
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors in non-pointer envs
+    }
+    setIsDraggingSplit(true);
+    let latestFrac: number | null = customSplitRightFrac;
+
+    const cleanupDrag = (commit: boolean) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      if (splitDragCleanupRef.current === forceCleanup) {
+        splitDragCleanupRef.current = null;
+      }
+      if (mountedRef.current) {
+        setIsDraggingSplit(false);
+      }
+      if (commit && latestFrac !== null) {
+        writeStoredSplitRightFraction(latestFrac);
+      }
+    };
+    const onMove = (ev: PointerEvent) => {
+      const vw = window.innerWidth || 1440;
+      const availableW = Math.max(640, vw - 40);
+      const rightEdge = vw - 20;
+      const desiredRight = rightEdge - ev.clientX - 8;
+      const clampedFrac = Math.min(
+        0.58,
+        Math.max(0.24, desiredRight / availableW)
+      );
+      latestFrac = clampedFrac;
+      setCustomSplitRightFrac(clampedFrac);
+    };
+    const onUp = () => cleanupDrag(true);
+    const onCancel = () => cleanupDrag(false);
+    const forceCleanup = () => cleanupDrag(false);
+    splitDragCleanupRef.current = forceCleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  const handleOpenPhotoTheatre = (pt: QuickPeekPhotoTheatreState) => {
+    for (const handle of videoRegistryRef.current.values()) {
+      handle.pause();
+    }
+    if (stickyVideoIdRef.current) {
+      videoCoordinator.dismissStickyVideo(stickyVideoIdRef.current);
+    }
+    startPipLayoutTransition();
+    setPhotoTheatre(pt);
+  };
+
+  const handleExitPhotoTheatre = () => {
+    startPipLayoutTransition();
+    setPhotoTheatre(null);
+  };
 
   const hasValidUid = UID.test(effectiveAuthor.restId);
   const topSignalEntry = data?.topSignals?.find(
@@ -1990,6 +2730,12 @@ export function QuickPeekPopover({
           ...(cur?.playbackRate !== undefined
             ? { playbackRate: cur.playbackRate }
             : {}),
+          ...(cur?.mediaDirectTheatre !== undefined
+            ? { mediaDirectTheatre: cur.mediaDirectTheatre }
+            : {}),
+          ...(cur?.theatreAutoUnmute !== undefined
+            ? { theatreAutoUnmute: cur.theatreAutoUnmute }
+            : {}),
           ...(cur?.closeOnRightClick !== undefined
             ? { closeOnRightClick: cur.closeOnRightClick }
             : {}),
@@ -2025,13 +2771,7 @@ export function QuickPeekPopover({
   }
 
   const getActiveVideoHandleRef = useRef<
-    () =>
-      | {
-          toggleMute?: () => void;
-          toggleFullscreen?: () => void;
-          seekBy?: (deltaSec: number) => void;
-        }
-      | undefined
+    () => QuickPeekVideoHandle | undefined
   >(() => undefined);
   getActiveVideoHandleRef.current = () => {
     const activeId = activePlayingVideoIdRef.current ?? stickyVideoIdRef.current;
@@ -2070,11 +2810,51 @@ export function QuickPeekPopover({
     copyFormatted: () => void handleCopyFullText(),
     pinSignal: () => void handlePinTopSignal(),
     toggleWide: () => {
-      if (stickyVideoIdRef.current) {
-        videoCoordinator.togglePipLarge();
-      } else {
-        setArticleWide((v) => !v);
+      if (photoTheatreRef.current) {
+        startPipLayoutTransition();
+        setPhotoTheatre(null);
+        return;
       }
+      if (stickyVideoIdRef.current) {
+        if (pipLargeRef.current) {
+          videoCoordinator.dismissStickyVideo(stickyVideoIdRef.current);
+        } else {
+          videoCoordinator.togglePipLarge();
+        }
+        return;
+      }
+      const firstVideoId =
+        activePlayingVideoIdRef.current ??
+        videoRegistryRef.current.keys().next().value;
+      if (firstVideoId) {
+        videoCoordinator.enterVideoTheatre(firstVideoId);
+        return;
+      }
+      const focalPhotos = buildPhotoTheatreSlidesForScope(
+        mediaItems,
+        request.photoCache,
+        `focal-${baseTweetId}`,
+        `${effectiveAuthor.screenName || 'x'}-${effectiveTweetId}`,
+        0
+      );
+      if (focalPhotos) {
+        startPipLayoutTransition();
+        setPhotoTheatre(focalPhotos);
+        return;
+      }
+      const quotePhotos = buildPhotoTheatreSlidesForScope(
+        liveTweet.quotedMediaItems,
+        request.quotedPhotoCache,
+        `quote-${baseTweetId}`,
+        `${liveTweet.quotedAuthor?.screenName || 'quote'}-${liveTweet.quotedTweetId || effectiveTweetId}`,
+        0
+      );
+      if (quotePhotos) {
+        startPipLayoutTransition();
+        setPhotoTheatre(quotePhotos);
+        return;
+      }
+      setArticleWide((v) => !v);
     },
   };
 
@@ -2134,10 +2914,14 @@ export function QuickPeekPopover({
           data-kxc-quick-peek="true"
           data-pinned={String(pinned)}
           data-cinema={String(cinemaActive)}
-          data-pip={String(Boolean(stickyVideoId))}
+          data-pip={String(Boolean(stickyVideoId || photoTheatre))}
           data-pip-split={String(isPipSplit)}
+          data-split-layout={isPipSplit ? splitLayout : undefined}
+          data-split-dragging={isDraggingSplit ? 'true' : undefined}
           data-article-wide={String(articleWide && !isPipSplit)}
-          data-pip-resizing={pipResizing ? 'true' : undefined}
+          data-pip-resizing={
+            pipResizing && !isDraggingSplit ? 'true' : undefined
+          }
           data-pop-settled={String(popSettled)}
           role="dialog"
           aria-label={qp.windowTitle}
@@ -2247,7 +3031,7 @@ export function QuickPeekPopover({
               t &&
               typeof t.closest === 'function' &&
               t.closest(
-                'button, [data-kxc-qp-pip-dock="true"], [role="button"], [role="menuitem"], [role="menuitemcheckbox"]'
+                'button, [data-kxc-qp-pip-dock="true"], [data-kxc-qp-split-resizer="true"], [role="button"], [role="menuitem"], [role="menuitemcheckbox"]'
               )
             ) {
               e.preventDefault();
@@ -2259,6 +3043,51 @@ export function QuickPeekPopover({
             onClose();
           }}
         >
+        {isPipSplit && splitLayout === 'side' && (
+          <div
+            className="kxc-qp-split-resizer"
+            data-kxc-qp-split-resizer="true"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={qp.splitResizerHint}
+            title={qp.splitResizerHint}
+            onPointerDown={handleSplitDividerPointerDown}
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              startPipLayoutTransition();
+              setCustomSplitRightFrac(null);
+              writeStoredSplitRightFraction(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="kxc-qp-split-resizer-grip" aria-hidden="true" />
+          </div>
+        )}
+
+        {photoTheatre && !lightbox && !cinemaActive && (
+          <QuickPeekPhotoTheatre
+            state={photoTheatre}
+            qp={qp}
+            splitLayout={splitLayout}
+            pipResizing={pipResizing && !isDraggingSplit}
+            closeOnRightClick={closeOnRightClick}
+            onSelectIndex={(nextIdx) =>
+              setPhotoTheatre((prev) =>
+                prev ? { ...prev, index: nextIdx } : null
+              )
+            }
+            onReportAspect={videoCoordinator.reportMediaAspect}
+            onOpenFullscreenLightbox={(lb) => setLightbox(lb)}
+            onShrink={() => {
+              startPipLayoutTransition();
+              setPhotoTheatre(null);
+            }}
+            onCloseWindow={onClose}
+            onToast={onToast}
+          />
+        )}
+
         {/* 1. Clean Author Identity Header & Minimal Window Controls */}
         <div className="kxc-qp-header">
           <div className="kxc-qp-author-row">
@@ -2443,6 +3272,8 @@ export function QuickPeekPopover({
           cleanTweetUrl={cleanTweetUrl}
           copyFormat={copyFormat}
           enableShortcuts={enableShortcuts}
+          mediaDirectTheatre={mediaDirectTheatre}
+          theatreAutoUnmute={theatreAutoUnmute}
           replyLoadMode={replyLoadMode}
           closeOnRightClick={closeOnRightClick}
           closeOnSpace={closeOnSpace}
@@ -2766,6 +3597,15 @@ export function QuickPeekPopover({
                     : liveTweet.urls
                 }
                 onOpenUrl={(url, e) => handleLinkClick(url, e)}
+                onSeekVideoTimestamp={
+                  mainHasAnyVideo ||
+                  Boolean(
+                    liveTweet.quotedMediaItems?.some((it) => it.type === 'video')
+                  )
+                    ? handleSeekVideoTimestamp
+                    : undefined
+                }
+                maxVideoDurationSec={activeVideoDurationSec}
               />
             </div>
           )}
@@ -2773,11 +3613,27 @@ export function QuickPeekPopover({
           {/* Fully Expanded Media Stack (0ms DOM Photo Reuse + Live Video Bridge) */}
           {mediaItems.length > 0 && (
             <MediaGallery
-              key={effectiveTweetId}
-              scopeKey={`focal-${effectiveTweetId}`}
+              key={`focal-${baseTweetId}`}
+              scopeKey={`focal-${baseTweetId}`}
               items={mediaItems}
               qp={qp}
-              autoPlayMedia
+              autoPlayMedia={
+                request.mediaTrigger?.kind !== 'photo' &&
+                request.mediaTrigger?.scope !== 'quote'
+              }
+              preferredVideoOrd={
+                preferredVideoTarget.scope === 'focal'
+                  ? preferredVideoTarget.ord
+                  : undefined
+              }
+              autoUnmuteVideoOrd={
+                autoUnmuteTarget.scope === 'focal'
+                  ? autoUnmuteTarget.ord
+                  : undefined
+              }
+              photoTheatreActive={
+                photoTheatre?.scopeKey === `focal-${baseTweetId}`
+              }
               photoCache={request.photoCache}
               handoff={request.videoHandoff}
               videoHandoffs={request.videoHandoffs}
@@ -2789,7 +3645,10 @@ export function QuickPeekPopover({
               closeOnRightClick={closeOnRightClick}
               videoCoordinator={videoCoordinator}
               onDownloadToast={() => onToast('success', qp.downloadingToast)}
+              onToast={onToast}
               onOpenLightbox={setLightbox}
+              onOpenPhotoTheatre={handleOpenPhotoTheatre}
+              onExitPhotoTheatre={handleExitPhotoTheatre}
               onCinemaChange={handleCinemaChange}
               onSyncExternalTime={recordExternalVideoTime}
             />
@@ -2937,11 +3796,28 @@ export function QuickPeekPopover({
               {liveTweet.quotedMediaItems &&
                 liveTweet.quotedMediaItems.length > 0 && (
                   <MediaGallery
-                    key={`quote-${liveTweet.quotedTweetId || effectiveTweetId}`}
-                    scopeKey={`quote-${liveTweet.quotedTweetId || effectiveTweetId}`}
+                    key={`quote-${baseTweetId}`}
+                    scopeKey={`quote-${baseTweetId}`}
                     items={liveTweet.quotedMediaItems}
                     qp={qp}
-                    autoPlayMedia={!mainHasAnyVideo}
+                    autoPlayMedia={
+                      request.mediaTrigger?.kind !== 'photo' &&
+                      (!mainHasAnyVideo ||
+                        request.mediaTrigger?.scope === 'quote')
+                    }
+                    preferredVideoOrd={
+                      preferredVideoTarget.scope === 'quote'
+                        ? preferredVideoTarget.ord
+                        : undefined
+                    }
+                    autoUnmuteVideoOrd={
+                      autoUnmuteTarget.scope === 'quote'
+                        ? autoUnmuteTarget.ord
+                        : undefined
+                    }
+                    photoTheatreActive={
+                      photoTheatre?.scopeKey === `quote-${baseTweetId}`
+                    }
                     photoCache={request.quotedPhotoCache}
                     handoff={request.quotedVideoHandoff}
                     videoHandoffs={request.quotedVideoHandoffs}
@@ -2955,7 +3831,10 @@ export function QuickPeekPopover({
                     onDownloadToast={() =>
                       onToast('success', qp.downloadingToast)
                     }
+                    onToast={onToast}
                     onOpenLightbox={setLightbox}
+                    onOpenPhotoTheatre={handleOpenPhotoTheatre}
+                    onExitPhotoTheatre={handleExitPhotoTheatre}
                     onCinemaChange={handleCinemaChange}
                     onSyncExternalTime={recordExternalVideoTime}
                   />
@@ -3038,12 +3917,18 @@ export function QuickPeekPopover({
               qp={qp}
               effectiveReplies={effectiveReplies}
               cleanTweetUrl={cleanTweetUrl}
+              focalAuthorUid={effectiveAuthor.restId}
+              viewerUid={viewerUid}
               threadResult={threadResult}
               loadingThread={loadingThread}
+              loadingMoreReplies={loadingMoreReplies}
+              loadMoreError={loadMoreError}
               rateLimitedAuto={rateLimitedAuto}
               threadError={threadError}
               showHiddenSpam={showHiddenSpam}
               replyLoadMode={replyLoadMode}
+              replyFilter={replyFilter}
+              onChangeReplyFilter={setReplyFilter}
               playbackRate={playbackRate}
               onChangePlaybackRate={(nextRate) =>
                 patchQuickPeek({ playbackRate: nextRate })
@@ -3051,7 +3936,30 @@ export function QuickPeekPopover({
               closeOnRightClick={closeOnRightClick}
               videoCoordinator={videoCoordinator}
               canNavigateTweet={Boolean(onNavigateTweet)}
+              replyLikedMap={replyLikedMap}
+              replyLikeBusyMap={replyLikeBusyMap}
+              blockedAuthorUids={effectiveBlockedReplyUids}
               onLoadThread={(mode) => void loadThread(mode)}
+              onLoadMoreReplies={() => void loadMoreReplies()}
+              onLikeReply={
+                onNativeTweetAction
+                  ? (rep) => void handleLikeReply(rep)
+                  : undefined
+              }
+              onTagReplyAuthor={handleTagReplyAuthor}
+              onBlockReplyAuthor={handleBlockReplyAuthor}
+              onSeekVideoTimestamp={
+                mainHasAnyVideo ||
+                Boolean(
+                  liveTweet.quotedMediaItems?.some((it) => it.type === 'video')
+                )
+                  ? handleSeekVideoTimestamp
+                  : undefined
+              }
+              maxVideoDurationSec={activeVideoDurationSec}
+              activePhotoTheatreScopeKey={photoTheatre?.scopeKey}
+              onOpenPhotoTheatre={handleOpenPhotoTheatre}
+              onExitPhotoTheatre={handleExitPhotoTheatre}
               onCopyAuthorThread={() => void handleCopyAuthorThread()}
               onCopyAuthorThreadMarkdown={() =>
                 void handleCopyFormatted('markdown')
@@ -3063,6 +3971,7 @@ export function QuickPeekPopover({
               onOpenLightbox={setLightbox}
               onCinemaChange={handleCinemaChange}
               onDownloadToast={() => onToast('success', qp.downloadingToast)}
+              onToast={onToast}
             />
           )}
         </div>

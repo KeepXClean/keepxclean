@@ -9,6 +9,7 @@ import {
   createDefaultCrowdSnapshot,
   deriveAccountAgeDaysFromRestId,
   extractAboutAccountFromGraphql,
+  extractQuickPeekFocalContextFromGraphql,
   extractQuickPeekThreadFromGraphql,
   getBridgeMessages,
   MAX_PROTECTED_ANCHORS,
@@ -1873,7 +1874,8 @@ export default defineContentScript({
     }
 
     function buildRelayTweetDetailVariables(
-      focalTweetId: string
+      focalTweetId: string,
+      pageCursor?: string
     ): Record<string, unknown> {
       const pv: Record<string, boolean> = {
         ...DEFAULT_RELAY_PROVIDED_VARS,
@@ -1887,11 +1889,11 @@ export default defineContentScript({
         }
       }
       return {
-        cursor: null,
+        cursor: pageCursor ?? null,
         focalTweetId,
         rankingMode: 'Relevance',
         referrer: 'home',
-        withFocalTweet: true,
+        withFocalTweet: !pageCursor,
         ...pv,
       };
     }
@@ -2191,28 +2193,43 @@ export default defineContentScript({
             reply({ ok: false, error: bm.requestFailed, code: 'INVALID_ID' });
             return;
           }
+          const hasControlChars = (s: string): boolean => {
+            for (let i = 0; i < s.length; i++) {
+              if (s.charCodeAt(i) < 32) return true;
+            }
+            return false;
+          };
+          const pageCursor =
+            typeof cursor === 'string' &&
+            cursor.trim().length > 0 &&
+            cursor.trim().length <= 512 &&
+            !hasControlChars(cursor.trim())
+              ? cursor.trim()
+              : undefined;
           const evalOpts = {
             ...(viewerUid ? { viewerUid } : {}),
             protectedAnchors: Object.values(currentProtectedAnchors),
             copypastaTracker,
           };
           const now = Date.now();
-          const cached = tweetDetailCache.get(focalTweetId);
-          if (cached && now - cached.fetchedAt <= TWEET_DETAIL_CACHE_TTL_MS) {
-            const quickPeekThread = extractQuickPeekThreadFromGraphql(
-              cached.rawBody,
-              focalTweetId,
-              currentConfig,
-              currentSnapshot,
-              { ...evalOpts, nowMs: now }
-            );
-            reply({ ok: true, viewerUid, quickPeekThread });
-            return;
+          if (!pageCursor) {
+            const cached = tweetDetailCache.get(focalTweetId);
+            if (cached && now - cached.fetchedAt <= TWEET_DETAIL_CACHE_TTL_MS) {
+              const quickPeekThread = extractQuickPeekThreadFromGraphql(
+                cached.rawBody,
+                focalTweetId,
+                currentConfig,
+                currentSnapshot,
+                { ...evalOpts, nowMs: now }
+              );
+              reply({ ok: true, viewerUid, quickPeekThread });
+              return;
+            }
           }
 
           pruneTimestamps(autoDetailTimestamps, now);
           pruneTimestamps(totalDetailTimestamps, now);
-          const isAuto = loadMode === 'auto';
+          const isAuto = loadMode === 'auto' && !pageCursor;
           if (
             (isAuto && autoDetailTimestamps.length >= MAX_AUTO_DETAIL_PER_MIN) ||
             totalDetailTimestamps.length >= MAX_TOTAL_DETAIL_PER_MIN
@@ -2228,38 +2245,40 @@ export default defineContentScript({
           if (isAuto) autoDetailTimestamps.push(now);
           totalDetailTimestamps.push(now);
 
-          // Tier 2: Trigger X's native router preload (signs x-client-transaction-id & loads lazy chunk automatically)
-          const resolvedHandle =
-            typeof screenName === 'string' &&
-            /^[a-zA-Z0-9_]{1,15}$/.test(screenName)
-              ? screenName
-              : undefined;
-          const preloadRes = await tryPreloadViaXRouter(
-            focalTweetId,
-            resolvedHandle
-          );
-          const preloadedBody =
-            preloadRes.body ??
-            tweetDetailCache.get(focalTweetId)?.rawBody ??
-            null;
-          if (preloadedBody) {
-            const quickPeekThread = extractQuickPeekThreadFromGraphql(
-              preloadedBody,
+          // Tier 2: Trigger X's native router preload (page 1 only — signs x-client-transaction-id & loads lazy chunk automatically)
+          if (!pageCursor) {
+            const resolvedHandle =
+              typeof screenName === 'string' &&
+              /^[a-zA-Z0-9_]{1,15}$/.test(screenName)
+                ? screenName
+                : undefined;
+            const preloadRes = await tryPreloadViaXRouter(
               focalTweetId,
-              currentConfig,
-              currentSnapshot,
-              { ...evalOpts, nowMs: Date.now() }
+              resolvedHandle
             );
-            reply({ ok: true, viewerUid, quickPeekThread });
-            return;
-          }
-          if (preloadRes.httpStatus === 429) {
-            reply({
-              ok: false,
-              error: 'RATE_LIMITED',
-              code: 'RATE_LIMITED',
-            });
-            return;
+            const preloadedBody =
+              preloadRes.body ??
+              tweetDetailCache.get(focalTweetId)?.rawBody ??
+              null;
+            if (preloadedBody) {
+              const quickPeekThread = extractQuickPeekThreadFromGraphql(
+                preloadedBody,
+                focalTweetId,
+                currentConfig,
+                currentSnapshot,
+                { ...evalOpts, nowMs: Date.now() }
+              );
+              reply({ ok: true, viewerUid, quickPeekThread });
+              return;
+            }
+            if (preloadRes.httpStatus === 429) {
+              reply({
+                ok: false,
+                error: 'RATE_LIMITED',
+                code: 'RATE_LIMITED',
+              });
+              return;
+            }
           }
 
           // Tier 3 & 4: Resolve TweetDetail queryId across x-web / responsive-web & fetch directly
@@ -2282,6 +2301,7 @@ export default defineContentScript({
 
           const rwebVars = JSON.stringify({
             focalTweetId,
+            ...(pageCursor ? { cursor: pageCursor } : {}),
             with_rux_injections: false,
             rankingMode: 'Relevance',
             includePromotedContent: false,
@@ -2346,7 +2366,7 @@ export default defineContentScript({
             baseEndpoint: string
           ): Promise<Response> => {
             const relayVars = JSON.stringify(
-              buildRelayTweetDetailVariables(focalTweetId)
+              buildRelayTweetDetailVariables(focalTweetId, pageCursor)
             );
             return origFetch.call(
               window,
@@ -2398,13 +2418,25 @@ export default defineContentScript({
             throw new Error(`${bm.httpStatus(resp.status)}${detailMsg}`);
           }
           const body = await resp.json();
-          cacheTweetDetailPayload(focalTweetId, body);
+          if (!pageCursor) {
+            cacheTweetDetailPayload(focalTweetId, body);
+          }
+          const cachedPage1Body = pageCursor
+            ? tweetDetailCache.get(focalTweetId)?.rawBody
+            : undefined;
+          const fallbackFocal = cachedPage1Body
+            ? extractQuickPeekFocalContextFromGraphql(
+                cachedPage1Body,
+                focalTweetId
+              )
+            : undefined;
           const quickPeekThread = extractQuickPeekThreadFromGraphql(
             body,
             focalTweetId,
             currentConfig,
             currentSnapshot,
-            { ...evalOpts, nowMs: Date.now() }
+            { ...evalOpts, nowMs: Date.now() },
+            fallbackFocal
           );
           reply({ ok: true, viewerUid, quickPeekThread });
           return;

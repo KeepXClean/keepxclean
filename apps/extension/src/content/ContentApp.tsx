@@ -71,7 +71,11 @@ import { OnboardingCard } from '../features/quick-controls/OnboardingCard';
 import { ParseHealthBanner } from '../features/quick-controls/ParseHealthBanner';
 import { ImportWizard } from '../features/accounts/ImportWizard';
 import { OperationToasts } from '../features/history/Operations';
-import type { DomController, InlineItem } from './dom-controller';
+import type {
+  DomController,
+  InlineItem,
+  QuickPeekMediaTrigger,
+} from './dom-controller';
 import { UID } from '../services/validation';
 import { PROTO_POLLUTION_KEYS } from '../services/schema';
 
@@ -1624,7 +1628,8 @@ export function ContentApp({
   onQueryTweetDetail?: (
     focalTweetId: string,
     loadMode: 'auto' | 'manual',
-    screenName?: string
+    screenName?: string,
+    cursor?: string
   ) => Promise<QuickPeekThreadResult>;
   onNativeTweetAction?: (
     tweetId: string,
@@ -1675,7 +1680,10 @@ export function ContentApp({
     ? controller.getQuickPeekNeighborsInfo(quickPeekRootTweetId)
     : { hasPrev: false, hasNext: false };
 
-  function handleStepQuickPeek(direction: 'prev' | 'next'): boolean {
+  function handleStepQuickPeek(
+    direction: 'prev' | 'next',
+    preserveTheatre = false
+  ): boolean {
     if (!quickPeekRootTweetId) return false;
     const stepped = controller.resolveAdjacentQuickPeekTarget(
       quickPeekRootTweetId,
@@ -1683,6 +1691,47 @@ export function ContentApp({
     );
     if (!stepped || !stepped.target.postXRay) return false;
     const t = stepped.target;
+    let steppedMediaTrigger: QuickPeekMediaTrigger | undefined;
+    if (
+      preserveTheatre &&
+      state.data?.config.quickPeek?.mediaDirectTheatre !== false
+    ) {
+      const autoUnmute =
+        state.data?.config.quickPeek?.theatreAutoUnmute !== false;
+      const focalMedia = t.tweet.mediaItems ?? [];
+      const quoteMedia = t.tweet.quotedMediaItems ?? [];
+      const focalVid = focalMedia.find(
+        (m) => m.type === 'video' || m.type === 'animated_gif'
+      );
+      const focalPhoto = focalMedia.find((m) => m.type === 'photo');
+      const quoteVid = quoteMedia.find(
+        (m) => m.type === 'video' || m.type === 'animated_gif'
+      );
+      const quotePhoto = quoteMedia.find((m) => m.type === 'photo');
+      if (focalVid) {
+        steppedMediaTrigger = {
+          kind: 'video',
+          scope: 'focal',
+          index: 0,
+          ...(autoUnmute && focalVid.type === 'video'
+            ? { autoUnmute: true }
+            : {}),
+        };
+      } else if (focalPhoto) {
+        steppedMediaTrigger = { kind: 'photo', scope: 'focal', index: 0 };
+      } else if (quoteVid) {
+        steppedMediaTrigger = {
+          kind: 'video',
+          scope: 'quote',
+          index: 0,
+          ...(autoUnmute && quoteVid.type === 'video'
+            ? { autoUnmute: true }
+            : {}),
+        };
+      } else if (quotePhoto) {
+        steppedMediaTrigger = { kind: 'photo', scope: 'quote', index: 0 };
+      }
+    }
     setQuickTagReq(null);
     setQuickPeekNav((prevNav) => {
       const prev = prevNav.current;
@@ -1710,6 +1759,7 @@ export function ContentApp({
           ...(t.quotedVideoHandoffs
             ? { quotedVideoHandoffs: t.quotedVideoHandoffs }
             : {}),
+          ...(steppedMediaTrigger ? { mediaTrigger: steppedMediaTrigger } : {}),
         },
       };
     });
@@ -1825,6 +1875,7 @@ export function ContentApp({
             ...(target.quotedVideoHandoffs
               ? { quotedVideoHandoffs: target.quotedVideoHandoffs }
               : {}),
+            ...(target.mediaTrigger ? { mediaTrigger: target.mediaTrigger } : {}),
           },
         };
       });
@@ -1983,6 +2034,7 @@ export function ContentApp({
         {quickPeekReq && (
           <QuickPeekPopover
             request={quickPeekReq}
+            viewerUid={controller.getViewerUid()}
             canGoBack={quickPeekHistory.length > 0}
             canStepPrev={quickPeekNeighbors.hasPrev}
             canStepNext={quickPeekNeighbors.hasNext}
