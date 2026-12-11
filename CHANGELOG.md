@@ -4,6 +4,18 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-11
+
+### Fixed
+- **Prevent `x-web` Profile Author Info Bar Mounting Above Sticky Top Header (`@keepxclean/extension`)**: Replaced the naive `<main>` direct-child climb in `DomController` with visibility-aware Lowest Common Ancestor (`resolveXWebProfileMount`) anchored between the visible profile bio landmarks (`following`/`followers` stats, `@handle`, avatar link, or non-`sr-only` display name `<h1>`) and the visible profile `[role="tablist"]` (falling back to `.outline-focus` / `section` for protected profiles). Prevents outer route wrapper `<div>`s, React 19 `<Activity mode="hidden">` kept-alive `/home` tablists, and `/home → profile` or cross-profile SPA transitions from pushing the KeepXClean profile card to the top of `<main>` above the sticky back-arrow header, while preserving mounted state when Base UI modal dialogs set `aria-hidden` / `inert` on `<main>`.
+- **Fix Quick Peek Split-Theatre Divider Stuck Dragging & Split Ratio Persistence (`@keepxclean/extension`)**: Switched Split-Theatre vertical divider drag listeners (`pointermove`, `pointerup`, `pointercancel`, `mouseup`) to `window` capture phase so ShadowRoot `.kxc-quick-peek-window` `onPointerUp` / `onMouseUp` `stopPropagation()` no longer swallows pointer release when pointer capture is active — cleanly releasing drag state on mouse-up and persisting the chosen split ratio to `localStorage` across Quick Peek reopens. Added `lostpointercapture`, `window.blur`, unpressed-mouse (`buttons === 0`), layout-exit (`isPipSplit` / `splitLayout`) cleanup guards, `3px` micro-jitter deadzone, `closeOnMouseLeave` drag protection, steady `col-resize` drag cursor, and unified `[340px, 760px]` wide-screen (`1920px`–`4K`) clamp parity (`[0.08, 0.65]`).
+
+### Changed
+- **Refined Profile X-Ray Card Visual Polish (`@keepxclean/extension`)**: Redesigned the inline profile card into a unified rounded light/dark card with adaptive top spacing below `x-web`'s zero-margin `Message` / `Follow` action bar, a clean two-tier header (emerald-dot `Clean signals` pill + right-aligned `X-Ray Details ▾` toggle) and dedicated flush-aligned pill action row (`+ Tag / Rate`, `Allow`, right-separated `Block` with persistent toggle icons & `aria-pressed`), and seamless in-card hairline expansion for the X-Ray drawer.
+
+### Verification
+- Verified full monorepo lint, typecheck, unit tests (`@keepxclean/extension` `241/241` including `x-web` nested/hidden-activity profile mount, modal `inert`, and Split-Theatre bubbling `pointerup` / wide-screen / layout-exit regressions), 5-tier E2E suite, Chrome MV3 zip, Firefox MV3 build, real Chromium MV3 browser E2E, and web build. Zero new extension permissions (`['storage', 'alarms']` only).
+
 ## [0.10.0] - 2026-12-10
 
 ### Added
