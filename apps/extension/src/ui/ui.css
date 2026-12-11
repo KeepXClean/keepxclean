@@ -2550,6 +2550,7 @@
 }
 .kxc-root .kxc-quick-peek-window[data-split-dragging='true'] {
   user-select: none;
+  cursor: col-resize;
   transition: none !important;
 }
 @media (max-width: 960px) {

@@ -472,7 +472,7 @@ export function readStoredSplitRightFraction(): number | null {
     if (!raw) return null;
     const num = Number.parseFloat(raw);
     if (!Number.isFinite(num)) return null;
-    return Math.min(0.58, Math.max(0.24, num));
+    return Math.min(0.65, Math.max(0.08, num));
   } catch {
     return null;
   }
@@ -484,7 +484,7 @@ export function writeStoredSplitRightFraction(fraction: number | null): void {
     if (fraction === null) {
       window.localStorage?.removeItem(SPLIT_RIGHT_FRACTION_KEY);
     } else {
-      const clamped = Math.min(0.58, Math.max(0.24, fraction));
+      const clamped = Math.min(0.65, Math.max(0.08, fraction));
       window.localStorage?.setItem(
         SPLIT_RIGHT_FRACTION_KEY,
         clamped.toFixed(4)

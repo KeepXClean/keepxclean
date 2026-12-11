@@ -1998,6 +1998,12 @@ export function QuickPeekPopover({
   const isPipSplit = isVideoSplit || isPhotoSplit;
   const isNarrowSplit = isPipSplit && splitLayout === 'stacked';
 
+  useEffect(() => {
+    if (!isPipSplit || splitLayout !== 'side') {
+      splitDragCleanupRef.current?.();
+    }
+  }, [isPipSplit, splitLayout]);
+
   // Responsive Quick Look layout: centered 756px/920px, or adaptive/draggable side Split-Theatre (>=1024px) & stacked Split-Theatre (<1024px)
   const popoverStyle: CSSProperties = (() => {
     const width = articleWide && !isPipSplit ? 920 : 756;
@@ -2075,49 +2081,119 @@ export function QuickPeekPopover({
     if (e.button !== 0 || splitLayout !== 'side') return;
     e.preventDefault();
     e.stopPropagation();
+    clearMouseLeaveTimer();
     splitDragCleanupRef.current?.();
     const targetEl = e.currentTarget;
+    const activePointerId = e.pointerId;
+    const startX = e.clientX;
+    const attachMouseFallback =
+      e.pointerType !== 'touch' && e.pointerType !== 'pen';
     try {
-      targetEl.setPointerCapture(e.pointerId);
+      targetEl.setPointerCapture(activePointerId);
     } catch {
       // Ignore capture errors in non-pointer envs
     }
     setIsDraggingSplit(true);
+    let finished = false;
+    let hasMoved = false;
     let latestFrac: number | null = customSplitRightFrac;
 
+    const matchesPointer = (ev: PointerEvent): boolean =>
+      activePointerId === undefined ||
+      ev.pointerId === undefined ||
+      ev.pointerId === activePointerId;
+
     const cleanupDrag = (commit: boolean) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      if (attachMouseFallback) {
+        window.removeEventListener('mouseup', onMouseUp, true);
+      }
+      window.removeEventListener('blur', onBlur);
+      targetEl.removeEventListener('lostpointercapture', onLostCapture);
+      try {
+        if (
+          typeof targetEl.releasePointerCapture === 'function' &&
+          (typeof targetEl.hasPointerCapture !== 'function' ||
+            targetEl.hasPointerCapture(activePointerId))
+        ) {
+          targetEl.releasePointerCapture(activePointerId);
+        }
+      } catch {
+        // Ignore capture release errors in non-pointer envs
+      }
       if (splitDragCleanupRef.current === forceCleanup) {
         splitDragCleanupRef.current = null;
       }
       if (mountedRef.current) {
         setIsDraggingSplit(false);
       }
-      if (commit && latestFrac !== null) {
+      if (commit && hasMoved && latestFrac !== null) {
         writeStoredSplitRightFraction(latestFrac);
       }
     };
     const onMove = (ev: PointerEvent) => {
+      if (!matchesPointer(ev)) return;
+      if (
+        ev.pointerType === 'mouse' &&
+        typeof ev.buttons === 'number' &&
+        ev.buttons === 0
+      ) {
+        cleanupDrag(true);
+        return;
+      }
+      if (!hasMoved && Math.abs(ev.clientX - startX) < 3) {
+        return;
+      }
       const vw = window.innerWidth || 1440;
       const availableW = Math.max(640, vw - 40);
+      const gap = 16;
+      const minRightW = 340;
+      const maxRightW = Math.min(760, Math.max(360, availableW - 360 - gap));
       const rightEdge = vw - 20;
-      const desiredRight = rightEdge - ev.clientX - 8;
-      const clampedFrac = Math.min(
-        0.58,
-        Math.max(0.24, desiredRight / availableW)
+      const desiredRight = Math.min(
+        maxRightW,
+        Math.max(minRightW, rightEdge - ev.clientX - 8)
       );
+      const clampedFrac = Math.min(
+        0.65,
+        Math.max(0.08, desiredRight / availableW)
+      );
+      hasMoved = true;
       latestFrac = clampedFrac;
       setCustomSplitRightFrac(clampedFrac);
     };
-    const onUp = () => cleanupDrag(true);
-    const onCancel = () => cleanupDrag(false);
+    const onUp = (ev: PointerEvent) => {
+      if (!matchesPointer(ev)) return;
+      cleanupDrag(true);
+    };
+    const onMouseUp = (ev: MouseEvent) => {
+      if (ev.button === 0) cleanupDrag(true);
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (!matchesPointer(ev)) return;
+      cleanupDrag(false);
+    };
+    const onLostCapture = (ev: Event) => {
+      if (!matchesPointer(ev as PointerEvent)) return;
+      cleanupDrag(hasMoved);
+    };
+    const onBlur = () => cleanupDrag(hasMoved);
     const forceCleanup = () => cleanupDrag(false);
     splitDragCleanupRef.current = forceCleanup;
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onCancel);
+    // Use capture phase on window so ancestor onPointerUp/onMouseUp stopPropagation()
+    // inside the ShadowRoot dialog can never swallow release events when pointer capture is active.
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    if (attachMouseFallback) {
+      window.addEventListener('mouseup', onMouseUp, true);
+    }
+    window.addEventListener('blur', onBlur);
+    targetEl.addEventListener('lostpointercapture', onLostCapture);
   };
 
   const handleOpenPhotoTheatre = (pt: QuickPeekPhotoTheatreState) => {
@@ -2935,6 +3011,8 @@ export function QuickPeekPopover({
             if (
               !closeOnMouseLeave ||
               pinned ||
+              isDraggingSplit ||
+              Boolean(splitDragCleanupRef.current) ||
               moreOpen ||
               shortcutHelpOpen ||
               hasSubPopover ||

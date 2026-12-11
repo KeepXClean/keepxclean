@@ -5202,4 +5202,258 @@ describe('Right-Click Quick Peek UI, Pass-Through Boundaries & Sync Parity', () 
     ).not.toBeNull();
     expect(win3.textContent).toContain('Cold quote pic');
   });
+
+  it('ends Split-Theatre divider drag cleanly when pointerup bubbles through dialog stopPropagation, persists ratio across reopens, guards closeOnMouseLeave mid-drag, and ends on unpressed mouse move', async () => {
+    window.localStorage.removeItem('kxc_qp_split_right_frac_v1');
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1440,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 960,
+      configurable: true,
+    });
+    const { snapshot } = await setupHarness({
+      quickPeek: {
+        enabled: true,
+        replyLoadMode: 'on_demand',
+        closeOnMouseLeave: true,
+      },
+    });
+
+    const author = makeAuthor('89301', 'split_author', { name: 'Split Author' });
+    const photoPost = makeTweet('999301', author, 'Split divider drag test', {
+      hasMedia: true,
+      mediaItems: [
+        {
+          type: 'photo',
+          url: 'https://pbs.twimg.com/media/SplitDrag1?format=jpg&name=large',
+          origUrl: 'https://pbs.twimg.com/media/SplitDrag1?format=jpg&name=orig',
+          width: 1600,
+          height: 900,
+        },
+      ],
+    });
+
+    document.body.innerHTML = `
+      <div data-testid="cellInnerDiv">
+        <article data-testid="tweet" id="art-999301">
+          <a href="/split_author/status/999301"><time>1m</time></a>
+          <div data-testid="tweetText">Split divider drag test</div>
+          <div data-testid="tweetPhoto"><img id="split-drag-img" src="https://pbs.twimg.com/media/SplitDrag1?format=jpg&name=small" /></div>
+        </article>
+      </div>
+    `;
+
+    const controller = new DomController('', () => true);
+    activeControllers.push(controller);
+    controller.setViewer('999000');
+
+    await act(async () => {
+      controller.update(await readConfig(), snapshot);
+      controller.ingest(
+        { '999301': { tweet: photoPost } },
+        { split_author: { author } }
+      );
+    });
+
+    const appView = await renderMounted(<ContentApp controller={controller} />);
+    await flushUi();
+
+    const openSplitQuickPeek = async () => {
+      const img = document.getElementById('split-drag-img')!;
+      await act(async () => {
+        img.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            button: 2,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+      await flushUi();
+    };
+
+    await openSplitQuickPeek();
+    const win1 = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win1.getAttribute('data-pip-split')).toBe('true');
+
+    const resizer1 = win1.querySelector<HTMLElement>(
+      '[data-kxc-qp-split-resizer="true"]'
+    )!;
+    expect(resizer1).not.toBeNull();
+
+    // 1. Start dragging on resizer; mouseenter + mouseleave mid-drag MUST NOT close Quick Peek
+    await act(async () => {
+      win1.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+      resizer1.dispatchEvent(
+        new MouseEvent('pointerdown', {
+          button: 0,
+          clientX: 900,
+          bubbles: true,
+        })
+      );
+    });
+    await flushUi();
+    expect(win1.getAttribute('data-split-dragging')).toBe('true');
+
+    await act(async () => {
+      win1.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+      await new Promise((r) => setTimeout(r, 280));
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).not.toBeNull();
+
+    // 2. Drag to clientX=760 and release pointerup DIRECTLY ON resizer (bubbles through dialog onPointerUp stopPropagation!)
+    await act(async () => {
+      resizer1.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 760, bubbles: true })
+      );
+      resizer1.dispatchEvent(
+        new MouseEvent('pointerup', { button: 0, clientX: 760, bubbles: true })
+      );
+    });
+    await flushUi();
+
+    expect(win1.getAttribute('data-split-dragging')).toBeNull();
+    const committedWidth = win1.style.getPropertyValue('--kxc-qp-split-w');
+    expect(committedWidth).toBe('652px');
+    const savedRaw = window.localStorage.getItem('kxc_qp_split_right_frac_v1');
+    expect(savedRaw).not.toBeNull();
+    expect(Number(savedRaw)).toBeCloseTo(652 / 1400, 3);
+
+    // 3. Moving pointer after release MUST NOT keep dragging the divider
+    await act(async () => {
+      window.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 1020, bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win1.style.getPropertyValue('--kxc-qp-split-w')).toBe('652px');
+
+    // 4. Close and reopen Quick Peek -> saved split width MUST be restored!
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(
+      appView.container.querySelector('[data-kxc-quick-peek="true"]')
+    ).toBeNull();
+
+    await openSplitQuickPeek();
+    const win2 = appView.container.querySelector<HTMLElement>(
+      '[data-kxc-quick-peek="true"]'
+    )!;
+    expect(win2.style.getPropertyValue('--kxc-qp-split-w')).toBe('652px');
+
+    // 5. Safety net: if pointerup was missed, an unpressed mouse pointermove (pointerType='mouse', buttons=0) ends drag & commits!
+    const resizer2 = win2.querySelector<HTMLElement>(
+      '[data-kxc-qp-split-resizer="true"]'
+    )!;
+    await act(async () => {
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerdown', {
+          button: 0,
+          clientX: 760,
+          bubbles: true,
+        })
+      );
+      const moveDrag = new MouseEvent('pointermove', {
+        clientX: 840,
+        buttons: 1,
+        bubbles: true,
+      });
+      Object.defineProperty(moveDrag, 'pointerType', { value: 'mouse' });
+      resizer2.dispatchEvent(moveDrag);
+
+      const moveUnpressed = new MouseEvent('pointermove', {
+        clientX: 1000,
+        buttons: 0,
+        bubbles: true,
+      });
+      Object.defineProperty(moveUnpressed, 'pointerType', { value: 'mouse' });
+      window.dispatchEvent(moveUnpressed);
+    });
+    await flushUi();
+    expect(win2.getAttribute('data-split-dragging')).toBeNull();
+    // Width must stay at clientX=840 (572px), NOT jump to clientX=1000!
+    expect(win2.style.getPropertyValue('--kxc-qp-split-w')).toBe('572px');
+    expect(
+      Number(window.localStorage.getItem('kxc_qp_split_right_frac_v1'))
+    ).toBeCloseTo(572 / 1400, 3);
+
+    // 6. Micro-jitter click (<3px) after reset MUST NOT lock out auto-width or write localStorage
+    await act(async () => {
+      resizer2.dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+      );
+    });
+    await flushUi();
+    expect(window.localStorage.getItem('kxc_qp_split_right_frac_v1')).toBeNull();
+    await act(async () => {
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, clientX: 760, bubbles: true })
+      );
+      resizer2.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 761, bubbles: true })
+      );
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerup', { button: 0, clientX: 761, bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(window.localStorage.getItem('kxc_qp_split_right_frac_v1')).toBeNull();
+
+    // 7. Wide screen (2560px): allows dragging right panel below 605px (e.g. 482px) & matches rendered clamp
+    Object.defineProperty(window, 'innerWidth', {
+      value: 2560,
+      configurable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await flushUi();
+    await act(async () => {
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, clientX: 1900, bubbles: true })
+      );
+      resizer2.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 2050, bubbles: true })
+      );
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerup', { button: 0, clientX: 2050, bubbles: true })
+      );
+    });
+    await flushUi();
+    // rightEdge = 2540, desiredRight = 2540 - 2050 - 8 = 482px (0.1913 of 2520)
+    expect(win2.style.getPropertyValue('--kxc-qp-split-w')).toBe('482px');
+    expect(
+      Number(window.localStorage.getItem('kxc_qp_split_right_frac_v1'))
+    ).toBeCloseTo(482 / 2520, 3);
+
+    // 8. Resizing window below 1024px (side -> stacked) mid-drag cleans up dragging state & listeners
+    await act(async () => {
+      resizer2.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, clientX: 2050, bubbles: true })
+      );
+    });
+    await flushUi();
+    expect(win2.getAttribute('data-split-dragging')).toBe('true');
+
+    Object.defineProperty(window, 'innerWidth', {
+      value: 900,
+      configurable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await flushUi();
+    expect(win2.getAttribute('data-split-dragging')).toBeNull();
+  });
 });
