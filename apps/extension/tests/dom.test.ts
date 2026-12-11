@@ -4081,6 +4081,226 @@ describe('x-web dual-stack DOM compatibility (zero data-testid)', () => {
     controller.dispose();
   });
 
+  it('never mounts x-web Profile Banner above the sticky header when wrapped in outer route divs, when hidden <Activity> /home tablists precede it, or during /home -> profile SPA transition', () => {
+    const author: ExtractedAuthor = {
+      restId: '910099',
+      screenName: 'linheitu',
+      name: '林墨 | LINMO',
+      bio: 'builder',
+      bioUrls: [],
+      createdAt: '',
+      accountAgeDays: 95,
+      statusesCount: 1346,
+      dailyTweetRate: 15,
+      followersCount: 1816,
+      friendsCount: 2771,
+      followRatio: 0.65,
+      mediaCount: 10,
+      favouritesCount: 50,
+      isBlueVerified: true,
+      following: false,
+      defaultProfileImage: false,
+    };
+
+    // Case 1: SPA transition race — URL already switched to /linheitu while <main> still renders /home
+    window.history.replaceState({}, '', '/linheitu');
+    document.body.innerHTML = `
+      <main>
+        <header id="home-top-bar">
+          <h1 class="sr-only">Home</h1>
+          <div role="tablist" id="home-tablist">
+            <button role="tab" aria-selected="true">For you</button>
+            <button role="tab" aria-selected="false">Following</button>
+          </div>
+        </header>
+        <section>
+          <article>
+            <a href="/linheitu/status/12345">@linheitu</a>
+            <span>@linheitu</span>
+          </article>
+        </section>
+      </main>
+    `;
+
+    const controller = new DomController('');
+    controller.update(
+      createDefaultConfig('standard'),
+      createDefaultCrowdSnapshot()
+    );
+    controller.ingest({}, { linheitu: { author } });
+
+    expect(
+      document.querySelector('kxc-inline[data-kxc-kind="profile"]')
+    ).toBeNull();
+
+    // Case 2: Active x-web profile wrapped in outer route shell <div> + hidden <Activity mode="hidden"> /home route above it
+    document.body.innerHTML = `
+      <main>
+        <div id="hidden-home-activity" style="display: none !important">
+          <header>
+            <div role="tablist" id="hidden-home-tablist">
+              <button role="tab">For you</button>
+              <button role="tab">Following</button>
+            </div>
+          </header>
+        </div>
+        <div id="profile-route-outer">
+          <div id="profile-route-inner">
+            <div id="sticky-profile-header">
+              <button aria-label="Back"></button>
+              <div><span>林墨 | LINMO</span><span>1,346 posts</span></div>
+            </div>
+            <a id="profile-banner" href="/linheitu/header_photo"></a>
+            <div id="profile-bio-wrap">
+              <div class="bio-inner">
+                <div>
+                  <h1>林墨 | LINMO</h1>
+                  <span>@linheitu</span>
+                </div>
+                <div>
+                  <a href="/linheitu/following">2,771 Following</a>
+                  <a href="/linheitu/verified_followers">1,816 Followers</a>
+                </div>
+              </div>
+            </div>
+            <div id="profile-outline-focus" class="outline-focus">
+              <div class="sticky-tabs-shell">
+                <div class="tabs-border">
+                  <div role="tablist" id="profile-tablist">
+                    <button role="tab" aria-selected="true">Posts</button>
+                    <button role="tab" aria-selected="false">Replies</button>
+                    <button role="tab" aria-selected="false">Reposts</button>
+                    <button role="tab" aria-selected="false">Media</button>
+                  </div>
+                </div>
+              </div>
+              <section>Pinned tweet</section>
+            </div>
+          </div>
+        </div>
+      </main>
+    `;
+
+    controller.scan();
+
+    const profileHost = document.querySelector<HTMLElement>(
+      'kxc-inline[data-kxc-kind="profile"]'
+    );
+    expect(profileHost).not.toBeNull();
+    // Must mount inside #profile-route-inner right between #profile-bio-wrap and #profile-outline-focus
+    expect(profileHost?.parentElement?.id).toBe('profile-route-inner');
+    expect(profileHost?.previousElementSibling?.id).toBe('profile-bio-wrap');
+    expect(profileHost?.nextElementSibling?.id).toBe('profile-outline-focus');
+    // Zero-margin previous sibling receives 12px top gap; hidden spacer is ignored; 16px-margin bio skips duplicate gap
+    expect(profileHost?.style.marginTop).toBe('12px');
+    const hiddenSpacer = document.createElement('div');
+    hiddenSpacer.style.display = 'none';
+    hiddenSpacer.style.marginBottom = '24px';
+    profileHost!.parentElement!.insertBefore(hiddenSpacer, profileHost);
+    controller.scan();
+    expect(profileHost?.style.marginTop).toBe('12px');
+    hiddenSpacer.remove();
+    document.getElementById('profile-bio-wrap')!.style.marginBottom = '16px';
+    controller.scan();
+    expect(profileHost?.style.marginTop).toBe('');
+    // Must NOT sit directly under <main> or before the sticky profile header
+    expect(
+      document.querySelector('main > kxc-inline[data-kxc-kind="profile"]')
+    ).toBeNull();
+    const stickyHeader = document.getElementById('sticky-profile-header')!;
+    expect(
+      Boolean(
+        stickyHeader.compareDocumentPosition(profileHost!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
+
+    // Case 3: Protected x-web profile (no [role="tablist"]) falls back to .outline-focus below bio
+    document.body.innerHTML = `
+      <main>
+        <div id="protected-shell">
+          <div id="protected-sticky-header"><span>林墨 | LINMO</span></div>
+          <div id="protected-bio">
+            <h1>林墨 | LINMO</h1>
+            <span>@linheitu</span>
+          </div>
+          <div id="protected-outline" class="outline-focus"></div>
+          <div>These posts are protected</div>
+        </div>
+      </main>
+    `;
+
+    controller.scan();
+
+    const protectedHost = document.querySelector<HTMLElement>(
+      'kxc-inline[data-kxc-kind="profile"]'
+    );
+    expect(protectedHost).not.toBeNull();
+    expect(protectedHost?.parentElement?.id).toBe('protected-shell');
+    expect(protectedHost?.previousElementSibling?.id).toBe('protected-bio');
+    expect(protectedHost?.nextElementSibling?.id).toBe('protected-outline');
+
+    // Case 4: Opening a modal dialog (setting aria-hidden="true" and inert on app-frame / <main>) MUST keep profile banner mounted
+    document.body.innerHTML = `
+      <div id="app-frame" aria-hidden="true" inert="">
+        <main aria-hidden="true" inert="">
+          <div id="modal-bg-shell">
+            <div id="modal-bg-header"><span>林墨 | LINMO</span></div>
+            <div id="modal-bg-bio">
+              <a href="//x.com/linheitu/following">2,771 Following</a>
+            </div>
+            <div id="modal-bg-tabs">
+              <div role="tablist"><button role="tab">Posts</button></div>
+            </div>
+          </div>
+        </main>
+      </div>
+    `;
+    controller.scan();
+    const modalBgHost = document.querySelector<HTMLElement>(
+      'kxc-inline[data-kxc-kind="profile"]'
+    );
+    expect(modalBgHost).not.toBeNull();
+    expect(modalBgHost?.parentElement?.id).toBe('modal-bg-shell');
+    expect(modalBgHost?.nextElementSibling?.id).toBe('modal-bg-tabs');
+
+    // Case 5: Cross-profile SPA transition (/linheitu -> /other_dev while DOM still renders @linheitu) removes stale banner
+    const otherAuthor: ExtractedAuthor = {
+      ...author,
+      restId: '910100',
+      screenName: 'other_dev',
+      name: 'E',
+    };
+    controller.ingest({}, { other_dev: { author: otherAuthor } });
+    window.history.replaceState({}, '', '/other_dev');
+    controller.scan();
+    expect(
+      document.querySelector('kxc-inline[data-kxc-kind="profile"]')
+    ).toBeNull();
+
+    // Case 6: Short 1-char display name ("E") does NOT falsely match <h1>Explore</h1> or protocol-relative external links //evil.com/other_dev/following
+    document.body.innerHTML = `
+      <main>
+        <div>
+          <h1>Explore</h1>
+          <a href="//evil.com/other_dev/following">Fake Link</a>
+        </div>
+        <div id="explore-tabs">
+          <div role="tablist">
+            <button role="tab">For you</button>
+            <button role="tab">Trending</button>
+          </div>
+        </div>
+      </main>
+    `;
+    controller.scan();
+    expect(
+      document.querySelector('kxc-inline[data-kxc-kind="profile"]')
+    ).toBeNull();
+
+    controller.dispose();
+  });
+
   it('guards /i/grok route, prioritizes div[lang][dir="auto"] text, ignores dialog HoverCard & hidden repost menus, skips numeric nav badges, and cleans data-kxc-tweet on dispose', async () => {
     window.history.replaceState({}, '', '/i/grok');
     document.body.innerHTML = `

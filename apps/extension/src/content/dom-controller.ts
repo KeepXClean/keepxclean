@@ -540,6 +540,185 @@ function findPrimaryNavElement(): HTMLElement | null {
   return null;
 }
 
+function isElementVisibleWithin(
+  el: HTMLElement,
+  boundary: HTMLElement
+): boolean {
+  let cur: HTMLElement | null = el;
+  while (cur) {
+    if (
+      cur.hidden ||
+      cur.style.display === 'none' ||
+      cur.style.visibility === 'hidden'
+    ) {
+      return false;
+    }
+    if (typeof getComputedStyle === 'function') {
+      try {
+        const cs = getComputedStyle(cur);
+        if (
+          cs.display === 'none' ||
+          cs.visibility === 'hidden' ||
+          (cs as CSSStyleDeclaration & { contentVisibility?: string })
+            .contentVisibility === 'hidden'
+        ) {
+          return false;
+        }
+      } catch {
+        // Ignore detached or cross-realm computed style errors
+      }
+    }
+    if (cur === boundary) break;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+function normalizeXPathname(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.split(/[?#]/)[0]!.toLowerCase().replace(/\/+$/, '');
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://x.com');
+    const host = parsed.hostname.toLowerCase().replace(/^(?:www|mobile)\./, '');
+    if (host !== 'x.com' && host !== 'twitter.com') return '';
+    return parsed.pathname.toLowerCase().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function findXWebProfileAnchor(
+  mainEl: HTMLElement,
+  handle: string,
+  author: ExtractedAuthor
+): HTMLElement | undefined {
+  const lowerHandle = handle.toLowerCase();
+  const isCandidate = (el: HTMLElement): boolean =>
+    !el.closest('article') &&
+    !el.closest('[data-kxc-ui]') &&
+    !el.closest('[role="tablist"]') &&
+    isElementVisibleWithin(el, mainEl);
+
+  const statsPaths = new Set([
+    `/${lowerHandle}/following`,
+    `/${lowerHandle}/followers`,
+    `/${lowerHandle}/verified_followers`,
+  ]);
+  const photoPath = `/${lowerHandle}/photo`;
+  let avatarPhotoLink: HTMLElement | undefined;
+  for (const a of mainEl.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const path = normalizeXPathname(a.getAttribute('href') ?? '');
+    if (statsPaths.has(path)) {
+      if (isCandidate(a)) return a;
+    } else if (!avatarPhotoLink && path === photoPath) {
+      if (isCandidate(a)) avatarPhotoLink = a;
+    }
+  }
+
+  const expectedAt = `@${lowerHandle}`;
+  const maxAtLen = expectedAt.length + 16;
+  for (const el of mainEl.querySelectorAll<HTMLElement>('span, div, p, a')) {
+    if (el.children.length > 0) continue;
+    const rawText = el.textContent;
+    if (!rawText || rawText.length > maxAtLen) continue;
+    if (rawText.trim().toLowerCase() !== expectedAt) continue;
+    if (isCandidate(el)) return el;
+  }
+
+  if (avatarPhotoLink) return avatarPhotoLink;
+
+  const expectedName = author.name.trim().toLowerCase();
+  for (const h1 of mainEl.querySelectorAll<HTMLElement>('h1')) {
+    if (
+      h1.classList.contains('sr-only') ||
+      h1.closest('.sr-only, header, [data-page-header]')
+    ) {
+      continue;
+    }
+    const text = (h1.textContent ?? '').trim().toLowerCase();
+    const matchesName =
+      expectedName.length >= 3
+        ? text.includes(expectedName)
+        : expectedName.length > 0 && text === expectedName;
+    if (
+      text &&
+      (text === lowerHandle || text === expectedAt || matchesName) &&
+      isCandidate(h1)
+    ) {
+      return h1;
+    }
+  }
+
+  return undefined;
+}
+
+function resolveXWebProfileMount(
+  mainEl: HTMLElement,
+  handle: string,
+  author: ExtractedAuthor
+): { targetParent: HTMLElement; beforeNode: HTMLElement } | undefined {
+  const profileAnchor = findXWebProfileAnchor(mainEl, handle, author);
+  if (!profileAnchor) return undefined;
+
+  const isFollowingAnchor = (el: HTMLElement): boolean =>
+    Boolean(
+      profileAnchor.compareDocumentPosition(el) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ) &&
+    !el.contains(profileAnchor) &&
+    !profileAnchor.contains(el);
+
+  const profileTablist = Array.from(
+    mainEl.querySelectorAll<HTMLElement>('[role="tablist"]')
+  ).find(
+    (el) =>
+      !el.closest('article') &&
+      !el.closest('[data-kxc-ui]') &&
+      isFollowingAnchor(el) &&
+      isElementVisibleWithin(el, mainEl)
+  );
+
+  const mountTarget =
+    profileTablist ??
+    Array.from(
+      mainEl.querySelectorAll<HTMLElement>('.outline-focus, section')
+    ).find(
+      (el) =>
+        !el.closest('article') &&
+        !el.closest('[data-kxc-ui]') &&
+        isFollowingAnchor(el) &&
+        isElementVisibleWithin(el, mainEl)
+    );
+
+  if (!mountTarget) return undefined;
+
+  // Walk up from the profile tablist/timeline container and stop at the lowest
+  // common ancestor shared with profileAnchor so we never overshoot an outer
+  // route wrapper <div> and mount above the sticky profile top header.
+  let tabWrapper: HTMLElement = mountTarget;
+  while (
+    tabWrapper.parentElement &&
+    tabWrapper.parentElement !== mainEl &&
+    !tabWrapper.parentElement.contains(profileAnchor)
+  ) {
+    tabWrapper = tabWrapper.parentElement;
+  }
+
+  const targetParent = tabWrapper.parentElement;
+  if (
+    !targetParent ||
+    !mainEl.contains(targetParent) ||
+    tabWrapper.contains(profileAnchor)
+  ) {
+    return undefined;
+  }
+
+  return { targetParent, beforeNode: tabWrapper };
+}
+
 function isExternalTimelineAnchor(anchor: HTMLAnchorElement): boolean {
   if (
     anchor.closest(
@@ -2336,26 +2515,18 @@ export class DomController {
       author &&
       !document.querySelector('[data-testid="primaryColumn"]')
     ) {
-      // x-web profile layout: insert right before the profile Posts/Replies/Media tablist container inside <main>
-      const mainEl = document.querySelector<HTMLElement>('main');
-      const profileTablist = mainEl
-        ? Array.from(mainEl.querySelectorAll<HTMLElement>('[role="tablist"]')).find(
-            (el) => !el.closest('article')
-          )
+      // x-web profile layout: anchor below the visible profile header/bio and
+      // right before the visible Posts/Replies/Media tablist container.
+      const mainEl = Array.from(
+        document.querySelectorAll<HTMLElement>('main')
+      ).find((el) => isElementVisibleWithin(el, document.body ?? el));
+      const resolved = mainEl
+        ? resolveXWebProfileMount(mainEl, handle, author)
         : undefined;
-      if (mainEl && profileTablist) {
-        let tabWrapper: HTMLElement = profileTablist;
-        while (
-          tabWrapper.parentElement &&
-          tabWrapper.parentElement !== mainEl
-        ) {
-          tabWrapper = tabWrapper.parentElement;
-        }
-        if (tabWrapper.parentElement === mainEl) {
-          targetParent = mainEl;
-          beforeNode = tabWrapper;
-          isXWebProfileMount = true;
-        }
+      if (resolved) {
+        targetParent = resolved.targetParent;
+        beforeNode = resolved.beforeNode;
+        isXWebProfileMount = true;
       }
     }
 
@@ -2392,8 +2563,53 @@ export class DomController {
       }
       const profileHost = (this.profile.container.getRootNode() as ShadowRoot)
         .host as HTMLElement;
-      profileHost.style.padding = isXWebProfileMount ? '0 16px' : '';
-      profileHost.style.boxSizing = isXWebProfileMount ? 'border-box' : '';
+      let needsXWebInset = isXWebProfileMount;
+      let needsXWebTopGap = isXWebProfileMount;
+      if (isXWebProfileMount && typeof getComputedStyle === 'function') {
+        try {
+          const padLeft =
+            parseFloat(getComputedStyle(targetParent).paddingLeft) || 0;
+          if (padLeft >= 12) needsXWebInset = false;
+          let prev = profileHost.previousElementSibling;
+          while (
+            prev instanceof HTMLElement &&
+            !isElementVisibleWithin(prev, targetParent)
+          ) {
+            prev = prev.previousElementSibling;
+          }
+          if (prev instanceof HTMLElement) {
+            const prevCs = getComputedStyle(prev);
+            let prevBottomGap =
+              (parseFloat(prevCs.marginBottom) || 0) +
+              (parseFloat(prevCs.paddingBottom) || 0);
+            if (
+              prevBottomGap < 10 &&
+              prev.lastElementChild instanceof HTMLElement &&
+              isElementVisibleWithin(prev.lastElementChild, prev)
+            ) {
+              const childCs = getComputedStyle(prev.lastElementChild);
+              prevBottomGap +=
+                (parseFloat(childCs.marginBottom) || 0) +
+                (parseFloat(childCs.paddingBottom) || 0);
+            }
+            if (prevBottomGap >= 10) needsXWebTopGap = false;
+          }
+        } catch {
+          // Keep default 16px inset and 12px top gap
+        }
+      }
+      const nextPadding = needsXWebInset ? '0 16px' : '';
+      const nextMarginTop = needsXWebTopGap ? '12px' : '';
+      const nextBoxSizing = needsXWebInset ? 'border-box' : '';
+      if (profileHost.style.padding !== nextPadding) {
+        profileHost.style.padding = nextPadding;
+      }
+      if (profileHost.style.marginTop !== nextMarginTop) {
+        profileHost.style.marginTop = nextMarginTop;
+      }
+      if (profileHost.style.boxSizing !== nextBoxSizing) {
+        profileHost.style.boxSizing = nextBoxSizing;
+      }
       this.profile = {
         ...this.profile,
         author,

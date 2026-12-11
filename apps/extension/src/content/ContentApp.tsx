@@ -1324,155 +1324,188 @@ function Inline({
     const xm = getXRayMessages(locale);
 
     return (
-      <div className="stack-sm" style={{ gap: 6, marginBottom: 12 }}>
-        <div className="profile-badges" style={{ marginBottom: 0 }}>
-          <BrandIcon size={16} />
-          <span className="profile-stat" title={createdHint}>
-            {formatAccountAge(author.accountAgeDays, m.content)}
-          </span>
-          <span className="profile-dot">·</span>
-          <span
-            className="profile-stat"
-            title={m.content.totalPostsHint(
-              formatCount(author.statusesCount, locale)
+      <div className="kxc-profile-card">
+        <div className="profile-badges">
+          <div className="kxc-profile-summary">
+            <BrandIcon size={16} />
+            <span className="profile-stat" title={createdHint}>
+              {formatAccountAge(author.accountAgeDays, m.content)}
+            </span>
+            <span className="profile-dot" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className="profile-stat"
+              title={m.content.totalPostsHint(
+                formatCount(author.statusesCount, locale)
+              )}
+            >
+              {formatDailyRate(author.dailyTweetRate, m.content)}
+            </span>
+            {item.xray && item.xray.listedCount > 0 && (
+              <>
+                <span className="profile-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span className="profile-stat">
+                  {xr.listedStat(formatCount(item.xray.listedCount, locale))}
+                </span>
+              </>
             )}
-          >
-            {formatDailyRate(author.dailyTweetRate, m.content)}
-          </span>
-          {item.xray && item.xray.listedCount > 0 && (
-            <>
-              <span className="profile-dot">·</span>
-              <span className="profile-stat">
-                {xr.listedStat(formatCount(item.xray.listedCount, locale))}
-              </span>
-            </>
-          )}
-          {crowdCount > 0 && !hasCrowdBadge && (
-            <>
-              <span className="profile-dot">·</span>
-              <span className="profile-stat">
-                {m.content.communityCountStat(crowdCount)}
-              </span>
-            </>
-          )}
-          {effectiveNote && (
+            {crowdCount > 0 && !hasCrowdBadge && (
+              <>
+                <span className="profile-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span className="profile-stat">
+                  {m.content.communityCountStat(crowdCount)}
+                </span>
+              </>
+            )}
+            {effectiveNote && (
+              <button
+                type="button"
+                className="kxc-note-pill"
+                data-kxc-note-pill={effectiveNote.note.color}
+                onClick={(e) => openTagFor(e.currentTarget, author)}
+              >
+                {effectiveNote.note.label}
+              </button>
+            )}
+            {impTarget && (
+              <a
+                href={
+                  impTarget.screenName && !impTarget.screenName.startsWith('uid:')
+                    ? `https://x.com/${encodeURIComponent(impTarget.screenName)}`
+                    : `https://x.com/i/user/${encodeURIComponent(impTarget.uid)}`
+                }
+                target="_blank"
+                rel="noreferrer"
+                className="kxc-micro-pill danger"
+                data-kxc-xray-pill="impersonation"
+              >
+                ⚠️ {xm.impersonating(impTarget.screenName)} ↗
+              </a>
+            )}
+            {badges
+              .filter(
+                (badge) =>
+                  !impTarget ||
+                  !impTarget.screenName ||
+                  !badge
+                    .toLowerCase()
+                    .includes(impTarget.screenName.toLowerCase())
+              )
+              .map((badge) => (
+                <Pill kind="warning" key={badge}>
+                  {badge}
+                </Pill>
+              ))}
+            {whitelisted && <Pill>{m.content.inWhitelistPill}</Pill>}
+            {!whitelisted &&
+              !localBlocked &&
+              badges.length === 0 &&
+              !impTarget && (
+                <span className="kxc-profile-clean-pill">
+                  <span
+                    className="kxc-profile-clean-dot"
+                    aria-hidden="true"
+                  />
+                  {m.content.noAnomalyPill}
+                </span>
+              )}
+          </div>
+          <div className="kxc-profile-head-right">
+            {item.isSelf && (
+              <Pill kind="neutral">{m.content.currentAccountPill}</Pill>
+            )}
             <button
               type="button"
-              className="kxc-note-pill"
-              data-kxc-note-pill={effectiveNote.note.color}
-              onClick={(e) => openTagFor(e.currentTarget, author)}
+              className="collapse-btn kxc-profile-xray-btn"
+              data-kxc-profile-xray-toggle="true"
+              aria-expanded={profileXRayOpen}
+              onClick={() => setProfileXRayOpen((prev) => !prev)}
             >
-              {effectiveNote.note.label}
+              {xr.profileXRayToggle(profileXRayOpen)}
             </button>
-          )}
-          {impTarget && (
-            <a
-              href={
-                impTarget.screenName && !impTarget.screenName.startsWith('uid:')
-                  ? `https://x.com/${encodeURIComponent(impTarget.screenName)}`
-                  : `https://x.com/i/user/${encodeURIComponent(impTarget.uid)}`
-              }
-              target="_blank"
-              rel="noreferrer"
-              className="kxc-micro-pill danger"
-              data-kxc-xray-pill="impersonation"
-            >
-              ⚠️ {xm.impersonating(impTarget.screenName)} ↗
-            </a>
-          )}
-          {badges
-            .filter(
-              (badge) =>
-                !impTarget ||
-                !impTarget.screenName ||
-                !badge.toLowerCase().includes(impTarget.screenName.toLowerCase())
-            )
-            .map((badge) => (
-              <Pill kind="warning" key={badge}>
-                {badge}
-              </Pill>
-            ))}
-          {whitelisted && <Pill>{m.content.inWhitelistPill}</Pill>}
-          {!whitelisted &&
-            !localBlocked &&
-            badges.length === 0 &&
-            !impTarget && <Pill kind="neutral">{m.content.noAnomalyPill}</Pill>}
-          <button
-            type="button"
-            className="collapse-btn"
-            data-kxc-profile-xray-toggle="true"
-            aria-expanded={profileXRayOpen}
-            onClick={() => setProfileXRayOpen((prev) => !prev)}
-          >
-            {xr.profileXRayToggle(profileXRayOpen)}
-          </button>
-          <span className="grow" />
-          {item.isSelf ? (
-            <Pill kind="neutral">{m.content.currentAccountPill}</Pill>
-          ) : (
-            <div className="profile-actions">
-              {UID.test(author.restId) && (
-                <Button
-                  variant="ghost sm"
-                  data-kxc-action="profile-tag"
-                  onClick={(e) => openTagFor(e.currentTarget, author)}
-                >
-                  <Tag size={13} />
-                  {xr.openQuickTagBtn}
-                </Button>
-              )}
-              {whitelisted ? (
-                <Button
-                  variant="ghost sm"
-                  onClick={() =>
-                    perform({
-                      type: 'account.delete',
-                      list: 'white',
-                      uid: author.restId,
-                    })
-                  }
-                >
-                  {m.content.removeFromWhiteBtn}
-                </Button>
-              ) : (
-                <Button variant="ghost sm" onClick={() => whitelist(author)}>
-                  <UserRoundCheck size={13} />
-                  {m.content.whitelistBtn}
-                </Button>
-              )}
-              {localBlocked ? (
-                <Button
-                  variant="ghost sm"
-                  onClick={() =>
-                    perform({
-                      type: 'account.delete',
-                      list: 'black',
-                      uid: author.restId,
-                    })
-                  }
-                >
-                  {m.content.unblockBtn}
-                </Button>
-              ) : (
-                <Button
-                  variant="ghost sm"
-                  className="profile-block-btn"
-                  aria-label={m.content.cleanThisAccountAria}
-                  onClick={() =>
-                    block(
-                      author,
-                      impTarget ? 'impersonation' : profilePreFillTag,
-                      impTarget
-                    )
-                  }
-                >
-                  <Ban size={13} />
-                  {m.content.blockBtn}
-                </Button>
-              )}
-            </div>
-          )}
+          </div>
         </div>
+        {!item.isSelf && (
+          <div className="profile-actions kxc-profile-actions-row">
+            {UID.test(author.restId) && (
+              <Button
+                variant="ghost sm"
+                className="kxc-profile-action-btn"
+                data-kxc-action="profile-tag"
+                onClick={(e) => openTagFor(e.currentTarget, author)}
+              >
+                <Tag size={12.5} />
+                {xr.openQuickTagBtn}
+              </Button>
+            )}
+            {whitelisted ? (
+              <Button
+                variant="ghost sm"
+                className="kxc-profile-action-btn kxc-profile-allow-btn is-active"
+                aria-pressed={true}
+                onClick={() =>
+                  perform({
+                    type: 'account.delete',
+                    list: 'white',
+                    uid: author.restId,
+                  })
+                }
+              >
+                <UserRoundCheck size={12.5} />
+                {m.content.removeFromWhiteBtn}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost sm"
+                className="kxc-profile-action-btn kxc-profile-allow-btn"
+                aria-pressed={false}
+                onClick={() => whitelist(author)}
+              >
+                <UserRoundCheck size={12.5} />
+                {m.content.whitelistBtn}
+              </Button>
+            )}
+            {localBlocked ? (
+              <Button
+                variant="ghost sm"
+                className="kxc-profile-action-btn profile-block-btn is-blocked"
+                aria-pressed={true}
+                onClick={() =>
+                  perform({
+                    type: 'account.delete',
+                    list: 'black',
+                    uid: author.restId,
+                  })
+                }
+              >
+                <Ban size={12.5} />
+                {m.content.unblockBtn}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost sm"
+                className="kxc-profile-action-btn profile-block-btn"
+                aria-pressed={false}
+                aria-label={m.content.cleanThisAccountAria}
+                onClick={() =>
+                  block(
+                    author,
+                    impTarget ? 'impersonation' : profilePreFillTag,
+                    impTarget
+                  )
+                }
+              >
+                <Ban size={12.5} />
+                {m.content.blockBtn}
+              </Button>
+            )}
+          </div>
+        )}
         {profileXRayOpen && (
           <div className="kxc-profile-xray-drawer" data-kxc-profile-xray="true">
             <div className="row wrap" style={{ gap: 8 }}>
@@ -1516,7 +1549,7 @@ function Inline({
               ))}
             </div>
             {item.xray && item.xray.previousHandles.length > 0 && (
-              <p className="small muted" style={{ marginTop: 4 }}>
+              <p className="small muted" style={{ marginTop: 6 }}>
                 🔄{' '}
                 {xr.renamedHistory(
                   item.xray.previousHandles.map((h) => `@${h}`).join(', ')
@@ -1524,19 +1557,19 @@ function Inline({
               </p>
             )}
             {crowdBreakdown && (
-              <p className="small muted" style={{ marginTop: 4 }}>
+              <p className="small muted" style={{ marginTop: 6 }}>
                 {xr.crowdVerdictSummary(crowdCount, crowdBreakdown)}
               </p>
             )}
             {effectiveNote?.note.memo && (
-              <p className="small" style={{ marginTop: 4 }}>
+              <p className="small" style={{ marginTop: 6 }}>
                 📝 {effectiveNote.note.memo}
               </p>
             )}
             {item.diet && (
               <p
                 className="small muted"
-                style={{ marginTop: 4 }}
+                style={{ marginTop: 6 }}
                 data-kxc-profile-diet="true"
               >
                 📊{' '}
@@ -1557,7 +1590,7 @@ function Inline({
                 return (
                   <div
                     className="small muted"
-                    style={{ marginTop: 4 }}
+                    style={{ marginTop: 6 }}
                     data-kxc-profile-about="true"
                   >
                     {aboutRec.basedIn && (
@@ -1586,9 +1619,10 @@ function Inline({
               }
               if (onQueryAboutAccount && UID.test(author.restId)) {
                 return (
-                  <div style={{ marginTop: 6 }}>
+                  <div style={{ marginTop: 8 }}>
                     <Button
                       variant="ghost sm"
+                      className="kxc-profile-action-btn"
                       data-kxc-action="profile-deep-check"
                       loading={checkingAbout}
                       onClick={() => {
