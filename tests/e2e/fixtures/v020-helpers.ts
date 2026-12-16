@@ -3055,7 +3055,15 @@ export async function runTsxCli(
     const stderrChunks: Buffer[] = [];
     let stderrBytes = 0;
 
-    const child = spawn(tsxBin, [scriptAbs, ...args], {
+    // Windows refuses to spawn .cmd shims without a shell since Node's
+    // CVE-2024-27980 fix (EINVAL), so run tsx's CLI through node directly.
+    const [cmd, cmdArgs] = isPosix
+      ? [tsxBin, [scriptAbs, ...args]]
+      : [
+          process.execPath,
+          [path.resolve(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), scriptAbs, ...args],
+        ];
+    const child = spawn(cmd, cmdArgs, {
       cwd: opts.cwd ?? REPO_ROOT,
       env: { ...process.env, ...opts.env },
       stdio: ['ignore', 'pipe', 'pipe'],

@@ -23,7 +23,7 @@
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.7.2",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vitest": "^3.2.7",
     "wrangler": "^3.109.0"
   }

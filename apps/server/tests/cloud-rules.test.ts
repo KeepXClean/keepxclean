@@ -33,6 +33,22 @@ import {
 const REPO_ROOT = path.resolve(SERVER_DIR, '..', '..');
 const CLI_SCRIPT_PATH = path.join(SERVER_DIR, 'scripts', 'cloud-rules.ts');
 const TSX_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
+// Windows refuses to spawn the extensionless/.cmd shim without a shell
+// (Node CVE-2024-27980 fix), so run tsx's CLI through node directly there.
+function runTsx(args: string[]) {
+  const [cmd, cmdArgs] =
+    process.platform === 'win32'
+      ? [
+          process.execPath,
+          [path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), ...args],
+        ]
+      : [TSX_BIN, args];
+  return spawnSync(cmd, cmdArgs, {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    shell: false,
+  });
+}
 
 function makeValidRule(overrides: Record<string, unknown> = {}) {
   return {
@@ -563,27 +579,15 @@ describe('dry-run CLI execution & remote snapshot refresh', () => {
       expect(stdoutLines.join('\n')).toContain('[dry-run] Validated 1 rule(s)');
 
       // Real subprocess check via tsx for both space-separated and -- separator
-      const proc = spawnSync(
-        TSX_BIN,
-        [CLI_SCRIPT_PATH, 'push', '--', '--dry-run', '--file', validFile],
-        { cwd: REPO_ROOT, encoding: 'utf8', shell: false }
-      );
+      const proc = runTsx([CLI_SCRIPT_PATH, 'push', '--', '--dry-run', '--file', validFile]);
       expect(proc.status).toBe(0);
       expect(proc.stdout).toContain("'dryrun-ja-1'");
 
-      const procEquals = spawnSync(
-        TSX_BIN,
-        [CLI_SCRIPT_PATH, 'push', '--dry-run', `--file=${validFile}`],
-        { cwd: REPO_ROOT, encoding: 'utf8', shell: false }
-      );
+      const procEquals = runTsx([CLI_SCRIPT_PATH, 'push', '--dry-run', `--file=${validFile}`]);
       expect(procEquals.status).toBe(0);
       expect(procEquals.stdout).toContain("'dryrun-ja-1'");
 
-      const invalidProc = spawnSync(
-        TSX_BIN,
-        [CLI_SCRIPT_PATH, 'push', '--dry-run', '--file', invalidFile],
-        { cwd: REPO_ROOT, encoding: 'utf8', shell: false }
-      );
+      const invalidProc = runTsx([CLI_SCRIPT_PATH, 'push', '--dry-run', '--file', invalidFile]);
       expect(invalidProc.status).toBe(1);
       expect(invalidProc.stderr).toMatch(/invalid regular expression/i);
     } finally {
