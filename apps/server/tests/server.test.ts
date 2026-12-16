@@ -2318,3 +2318,60 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     }
   });
 });
+
+describe('atomic rate limiting', () => {
+  const reportOnce = (ip: string, i: number, limit: string) =>
+    requestWorker(
+      '/v1/blocks/report',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': ip,
+        },
+        body: JSON.stringify({
+          targetUid: '770900',
+          reporterUidHash: `atomic_rl_hash_${i}_aaaa`,
+          reporterAccountAgeDays: 100,
+        }),
+      },
+      { IP_REPORT_LIMIT_PER_HOUR: limit }
+    );
+
+  it('never lets concurrent requests overshoot the per-IP limit', async () => {
+    const ip = '198.51.100.240';
+    const statuses = (
+      await Promise.all(
+        Array.from({ length: 12 }, (_, i) => reportOnce(ip, i, '3'))
+      )
+    ).map((res) => res.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(3);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(9);
+    const row = await db
+      .prepare('SELECT request_count FROM rate_limits WHERE actor_key = ?')
+      .bind(`report_ip:${ip}`)
+      .first<{ request_count: number }>();
+    // Rejected requests stop growing the counter at limit + 1.
+    expect(row?.request_count).toBe(4);
+  });
+
+  it('starts a fresh window once the previous one has expired', async () => {
+    const ip = '198.51.100.241';
+    for (let i = 0; i < 2; i++) {
+      expect((await reportOnce(ip, i, '2')).status).toBe(200);
+    }
+    expect((await reportOnce(ip, 2, '2')).status).toBe(429);
+    await db
+      .prepare(
+        'UPDATE rate_limits SET window_start = window_start - 3600001 WHERE actor_key = ?'
+      )
+      .bind(`report_ip:${ip}`)
+      .run();
+    expect((await reportOnce(ip, 3, '2')).status).toBe(200);
+    const row = await db
+      .prepare('SELECT request_count FROM rate_limits WHERE actor_key = ?')
+      .bind(`report_ip:${ip}`)
+      .first<{ request_count: number }>();
+    expect(row?.request_count).toBe(1);
+  });
+});

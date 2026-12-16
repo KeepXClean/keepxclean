@@ -295,34 +295,28 @@ async function checkRateLimit(
   maxPerHour: number,
   now = Date.now()
 ): Promise<boolean> {
-  const existing = await db
+  // Single atomic upsert: read-then-write in separate statements let
+  // concurrent requests all observe the same count and overshoot the limit.
+  // SET expressions see the pre-update row, so both CASEs test the old window.
+  // The counter is capped at maxPerHour + 1 so rejected requests stop growing it.
+  const row = await db
     .prepare(
-      'SELECT window_start, request_count FROM rate_limits WHERE actor_key = ?'
+      `INSERT INTO rate_limits (actor_key, window_start, request_count)
+       VALUES (?1, ?2, 1)
+       ON CONFLICT(actor_key) DO UPDATE SET
+         window_start = CASE
+           WHEN ?2 - rate_limits.window_start > ?3 THEN ?2
+           ELSE rate_limits.window_start
+         END,
+         request_count = CASE
+           WHEN ?2 - rate_limits.window_start > ?3 THEN 1
+           ELSE MIN(rate_limits.request_count + 1, ?4)
+         END
+       RETURNING request_count`
     )
-    .bind(actorKey)
-    .first<{ window_start: number; request_count: number }>();
-
-  if (!existing || now - existing.window_start > RATE_LIMIT_WINDOW_MS) {
-    await db
-      .prepare(
-        'INSERT OR REPLACE INTO rate_limits (actor_key, window_start, request_count) VALUES (?, ?, 1)'
-      )
-      .bind(actorKey, now)
-      .run();
-    return true;
-  }
-
-  if (existing.request_count >= maxPerHour) {
-    return false;
-  }
-
-  await db
-    .prepare(
-      'UPDATE rate_limits SET request_count = request_count + 1 WHERE actor_key = ?'
-    )
-    .bind(actorKey)
-    .run();
-  return true;
+    .bind(actorKey, now, RATE_LIMIT_WINDOW_MS, maxPerHour + 1)
+    .first<{ request_count: number }>();
+  return (row?.request_count ?? Number.POSITIVE_INFINITY) <= maxPerHour;
 }
 
 /**

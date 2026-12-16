@@ -212,6 +212,21 @@ describe('cloud-rules manifest validation', () => {
         rules: [makeValidRule({ pattern: '[unclosed', isRegex: true })],
       })
     ).toThrow(/invalid regular expression/i);
+    for (const redos of ['(a+)+$', '(\\w+\\s?)*$', '(a|aa)+$']) {
+      expect(() =>
+        validateManifest({
+          version: 1,
+          rules: [makeValidRule({ pattern: redos, isRegex: true })],
+        })
+      ).toThrow(/unsafe regular expression/i);
+    }
+    // The same pattern as a literal keyword is escaped, so it stays allowed.
+    expect(() =>
+      validateManifest({
+        version: 1,
+        rules: [makeValidRule({ pattern: '(a+)+$', isRegex: false })],
+      })
+    ).not.toThrow();
     expect(() =>
       validateManifest({
         version: 1,
