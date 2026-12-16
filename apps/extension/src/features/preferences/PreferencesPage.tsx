@@ -4,6 +4,7 @@ import {
   createDefaultPostXRayConfig,
   createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
+  LEFT_NAV_ITEM_IDS,
   QUICK_PEEK_PLAYBACK_RATES,
   UI_LOCALE_OPTIONS,
   detectRuntimeLanguage,
@@ -225,6 +226,10 @@ function normalizeUiCleanForDiff(ui?: UICleanConfig): UICleanConfig {
     hideLeftNavBloat: Boolean(merged.hideLeftNavBloat),
     defaultFollowingTab: Boolean(merged.defaultFollowingTab),
     hideRepostsInFollowing: Boolean(merged.hideRepostsInFollowing),
+    hideSidebarPremium: Boolean(merged.hideSidebarPremium),
+    hiddenLeftNavItems: LEFT_NAV_ITEM_IDS.filter((id) =>
+      merged.hiddenLeftNavItems?.includes(id)
+    ),
   };
 }
 
@@ -239,8 +244,10 @@ function formatUiCleanDiffSummary(
     Boolean(ui.hideLeftNavBloat),
     Boolean(ui.defaultFollowingTab),
     Boolean(ui.hideRepostsInFollowing),
+    Boolean(ui.hideSidebarPremium),
+    Boolean(ui.hiddenLeftNavItems?.length),
   ].filter(Boolean).length;
-  return count === 0 ? offLabel : `${count} / 6`;
+  return count === 0 ? offLabel : `${count} / 8`;
 }
 
 function normalizePostXRayForDiff(px?: PostXRayConfig): PostXRayConfig {
@@ -1360,6 +1367,21 @@ export function PreferencesPage() {
           />
         </Setting>
         <Setting
+          title={pxr.hideSidebarPremiumTitle}
+          description={pxr.hideSidebarPremiumDesc}
+        >
+          <Switch
+            label={pxr.hideSidebarPremiumTitle}
+            checked={Boolean(uiClean.hideSidebarPremium)}
+            onChange={(hideSidebarPremium) =>
+              perform({
+                type: 'config.patch',
+                patch: { uiClean: { ...uiClean, hideSidebarPremium } },
+              })
+            }
+          />
+        </Setting>
+        <Setting
           title={pxr.hideFloatingGrokTitle}
           description={pxr.hideFloatingGrokDesc}
         >
@@ -1389,6 +1411,31 @@ export function PreferencesPage() {
             }
           />
         </Setting>
+        {LEFT_NAV_ITEM_IDS.map((id) => {
+          const hidden = Boolean(uiClean.hiddenLeftNavItems?.includes(id));
+          return (
+            <Setting
+              key={id}
+              title={pxr.leftNavItemTitles[id]}
+              description={pxr.leftNavItemDescs[id]}
+            >
+              <Switch
+                label={pxr.leftNavItemTitles[id]}
+                checked={hidden}
+                onChange={(hide) => {
+                  const current = uiClean.hiddenLeftNavItems ?? [];
+                  const hiddenLeftNavItems = LEFT_NAV_ITEM_IDS.filter((item) =>
+                    item === id ? hide : current.includes(item)
+                  );
+                  perform({
+                    type: 'config.patch',
+                    patch: { uiClean: { ...uiClean, hiddenLeftNavItems } },
+                  });
+                }}
+              />
+            </Setting>
+          );
+        })}
         <Setting
           title={pxr.defaultFollowingTabTitle}
           description={pxr.defaultFollowingTabDesc}

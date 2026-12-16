@@ -562,7 +562,16 @@ export function extractSyncedPayload(
     postXRay: structuredClone(
       config.postXRay ?? createDefaultPostXRayConfig()
     ),
-    uiClean: structuredClone(config.uiClean ?? createDefaultUICleanConfig()),
+    uiClean: (() => {
+      const uc = structuredClone(
+        config.uiClean ?? createDefaultUICleanConfig()
+      );
+      // Post-v0.10 optional fields stay out of the payload while off, so
+      // configs that never touched them keep their previous sync hash.
+      if (uc.hideSidebarPremium !== true) delete uc.hideSidebarPremium;
+      if (!uc.hiddenLeftNavItems?.length) delete uc.hiddenLeftNavItems;
+      return uc;
+    })(),
     ...(config.quickPeek && !isDefaultQuickPeekConfig(config.quickPeek)
       ? (() => {
           const { dismissedIntroTip: _localOnly, ...syncedQp } =

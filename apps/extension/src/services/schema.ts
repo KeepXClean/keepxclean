@@ -4,6 +4,8 @@ import {
   createDefaultPostXRayConfig,
   createDefaultQuickPeekConfig,
   createDefaultUICleanConfig,
+  LEFT_NAV_ITEM_IDS,
+  type LeftNavItemId,
   CURRENT_PRESET_VERSION,
   isCloudKeywordLangGroup,
   isUILocaleSetting,
@@ -1039,13 +1041,47 @@ export function validateConfigWithErrors(
     ] as const;
     for (const k of Object.keys(rawUc)) {
       assert(
-        (validUiCleanKeys as readonly string[]).includes(k),
+        (validUiCleanKeys as readonly string[]).includes(k) ||
+          k === 'hideSidebarPremium' ||
+          k === 'hiddenLeftNavItems',
         e.expectObject('uiClean')
       );
     }
     for (const bk of validUiCleanKeys) {
       if (rawUc[bk] !== undefined) {
         mergedUc[bk] = boolWithErrors(rawUc[bk], `uiClean.${bk}`, e);
+      }
+    }
+    // Optional fields: only persisted when enabled so existing configs keep
+    // byte-identical Cloud Sync payloads.
+    if (rawUc.hideSidebarPremium !== undefined) {
+      if (
+        boolWithErrors(rawUc.hideSidebarPremium, 'uiClean.hideSidebarPremium', e)
+      ) {
+        mergedUc.hideSidebarPremium = true;
+      }
+    }
+    if (rawUc.hiddenLeftNavItems !== undefined) {
+      const rawItems = assertDenseArrayWithErrors(
+        rawUc.hiddenLeftNavItems,
+        'uiClean.hiddenLeftNavItems',
+        e
+      );
+      const items: LeftNavItemId[] = [];
+      for (const item of rawItems) {
+        assert(
+          typeof item === 'string' &&
+            (LEFT_NAV_ITEM_IDS as readonly string[]).includes(item),
+          e.invalidString('uiClean.hiddenLeftNavItems')
+        );
+        if (!items.includes(item as LeftNavItemId)) {
+          items.push(item as LeftNavItemId);
+        }
+      }
+      if (items.length > 0) {
+        mergedUc.hiddenLeftNavItems = LEFT_NAV_ITEM_IDS.filter((id) =>
+          items.includes(id)
+        );
       }
     }
     out.uiClean = mergedUc;
