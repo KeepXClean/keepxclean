@@ -4,6 +4,27 @@ All notable changes to KeepXClean are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] - 2026-12-21
+
+### Added
+- **X UI Clean: Hide Right-Sidebar Premium Card & Individual Left-Nav Items (`@keepxclean/extension` & `@keepxclean/shared`, 10 locales, [#5](https://github.com/KeepXClean/keepxclean/pull/5) — thanks `@Atakan0zkan`)**:
+  - Added an opt-in **Hide right-sidebar "Subscribe to Premium" card** switch (`uiClean.hideSidebarPremium`) targeting only the innermost Premium/Verified upsell `<section>`/`<aside>` without affecting Search, Trends, Who to Follow, or the footer.
+  - Added opt-in individual hide toggles (`uiClean.hiddenLeftNavItems`) for 11 left-navigation items (**Home**, **Explore**, **Notifications**, **Chat**, **Calls**, **History**, **Creator Studio**, **Articles**, **Profile**, **More**, and the **Post** button) supporting both legacy `header nav` and current `nav[aria-label="Primary"]` (`x-web`) layouts while preserving timeline tabs and the inline composer.
+  - Organized the 11 per-item switches inside a default-collapsed accessible `<details>` disclosure panel under Preferences with a live hidden-count badge (`All shown` / `N / 11 hidden`) and a one-click **Show all** reset button. Both new fields are omitted from `chrome.storage.sync` payloads when off to preserve exact sync hashes.
+
+### Security
+- **User Keyword Exponential ReDoS Protection (`@keepxclean/shared` & `@keepxclean/extension`, 10 locales, [#7](https://github.com/KeepXClean/keepxclean/issues/7) — thanks `@Atakan0zkan`)**: Added `checkUserRegexSafety` reusing the Glushkov NFA + product-automaton EDA analyzer to block catastrophic exponential backtracking (nested variable quantifiers such as `(a+)+$` / `(\w+\s?)*$`, nullable loop bodies, cyclic EDA such as `(a|aa)+$` / `(ab|aba)+$`, backreferences inside repeating quantifiers, quantified lookarounds, and exponential finite DAG branching) on keyword save, cloud-rule customization, and JSON config import with localized errors across all 10 locales — while intentionally preserving common user idioms (`^.*giveaway.*$`, `.+@.+\..+`, non-repeating backreferences, large literal alternations) and keeping existing stored configs loadable without upgrade regressions.
+- **Zero-Login Crowd Block Anti-Sybil & Atomic Server Hardening (`@keepxclean/server`, [#4](https://github.com/KeepXClean/keepxclean/pull/4), [#6](https://github.com/KeepXClean/keepxclean/issues/6) — thanks `@Atakan0zkan`)**:
+  - Added privacy-preserving network-origin deduplication (canonical IPv4 `/32` including `::ffff:` mapping and IPv6 `/48` prefixes hashed with salted 128-bit SHA-256 — zero raw IPs stored in D1) enforcing at most 1 effective vote per network bucket per target (`network_already_voted`), preventing fake `reporterUidHash` rotation from inflating consensus or D1 rows.
+  - Added Cloudflare edge `request.cf.asn` enforcement (never trusting client headers) with per-ASN vote capping (`MAX_VOTES_PER_ASN = 2`, `asn_vote_cap_reached`) and multi-ASN snapshot diversity (`MIN_SNAPSHOT_DISTINCT_ASNS = 2`), deployed via D1 migration `0007_crowd_anti_sybil_network.sql` with full backward compatibility for existing clients and legacy rows.
+  - Replaced read-then-write rate limiting with a single atomic SQLite `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` upsert, tightened default `IP_REPORT_LIMIT_PER_HOUR` (`250 → 100`), and added `checkRegexSafety` validation to the `cloud-rules` push CLI.
+
+### Fixed
+- **Cross-Platform Test Suite & Vite Patch Bump (`@keepxclean/extension`, `@keepxclean/web`, `@keepxclean/server`, [#3](https://github.com/KeepXClean/keepxclean/pull/3) — thanks `@Atakan0zkan`)**: Restored jsdom Web Storage on Node 25+, fixed Windows `.cmd` shim spawning for `tsx` subprocess tests, and upgraded `vite` from `6.4.5` to `6.4.6`.
+
+### Verification
+- Verified full monorepo lint, typecheck, unit tests (`@keepxclean/shared` `169/169`, `@keepxclean/extension` `247/247`, `@keepxclean/server` `47/47`, `@keepxclean/web` `318/318`), 5-tier E2E suite (`900/900`), Chrome MV3 zip, Firefox MV3 build, real Chromium MV3 browser E2E, and web build. Zero new extension permissions (`['storage', 'alarms']` only).
+
 ## [0.10.1] - 2026-12-11
 
 ### Fixed
