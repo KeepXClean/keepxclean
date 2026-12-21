@@ -100,6 +100,10 @@ export interface PostXRayUiMessages {
   hideRepostsInFollowingDesc: string;
   hideSidebarPremiumTitle: string;
   hideSidebarPremiumDesc: string;
+  leftNavGroupTitle: string;
+  leftNavGroupDesc: string;
+  leftNavGroupBadge: (hidden: number, total: number) => string;
+  leftNavGroupResetBtn: string;
   leftNavItemTitles: Record<LeftNavItemId, string>;
   leftNavItemDescs: Record<LeftNavItemId, string>;
   exportDigestCopyBtn: string;
@@ -221,6 +225,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: 'Hide right-sidebar "Subscribe to Premium" card',
       hideSidebarPremiumDesc:
         'Hides the Premium / Verified subscription upsell card in the right column',
+      leftNavGroupTitle: 'Customize individual left-sidebar items',
+      leftNavGroupDesc:
+        'Expand to hide specific links in the left navigation rail (Home, Explore, Notifications, Chat, Profile, More, Post, etc.)',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} hidden` : 'All shown',
+      leftNavGroupResetBtn: 'Show all',
       leftNavItemTitles: {
         home: 'Hide left sidebar "Home"',
         explore: 'Hide left sidebar "Explore"',
@@ -361,6 +371,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: '隐藏右侧栏「订阅 Premium」卡片',
       hideSidebarPremiumDesc:
         '隐藏右侧栏中的 Premium / 认证订阅推广卡片',
+      leftNavGroupTitle: '逐项隐藏左侧导航栏条目',
+      leftNavGroupDesc:
+        '展开后可按需单独隐藏主页、探索、通知、聊天、个人资料、更多及发帖按钮',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `已隐藏 ${hidden} / ${total}` : '全部显示',
+      leftNavGroupResetBtn: '全部恢复显示',
       leftNavItemTitles: {
         home: '隐藏左侧栏「主页」',
         explore: '隐藏左侧栏「探索」',
@@ -498,6 +514,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: '隱藏右側欄「訂閱 Premium」卡片',
       hideSidebarPremiumDesc:
         '隱藏右側欄中的 Premium / 認證訂閱推廣卡片',
+      leftNavGroupTitle: '逐項隱藏左側導覽列項目',
+      leftNavGroupDesc:
+        '展開後可依需求單獨隱藏首頁、探索、通知、聊天、個人資料、更多及發文按鈕',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `已隱藏 ${hidden} / ${total}` : '全部顯示',
+      leftNavGroupResetBtn: '全部恢復顯示',
       leftNavItemTitles: {
         home: '隱藏左側欄「首頁」',
         explore: '隱藏左側欄「探索」',
@@ -636,6 +658,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: '右サイドバーの「Premium にサブスクライブ」カードを隠す',
       hideSidebarPremiumDesc:
         '右カラムの Premium / 認証サブスクリプション勧誘カードを非表示にします',
+      leftNavGroupTitle: '左メニューの個別項目を非表示にする',
+      leftNavGroupDesc:
+        '展開するとホーム・話題を検索・通知・チャット・プロフィール・もっと見る・ポストボタンなどを個別に隠せます',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} 件非表示` : 'すべて表示',
+      leftNavGroupResetBtn: 'すべて表示に戻す',
       leftNavItemTitles: {
         home: '左メニューの「ホーム」を隠す',
         explore: '左メニューの「話題を検索」を隠す',
@@ -773,6 +801,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: '우측 사이드바 "Premium 구독" 카드 숨기기',
       hideSidebarPremiumDesc:
         '오른쪽 열의 Premium / 인증 구독 홍보 카드를 숨깁니다',
+      leftNavGroupTitle: '왼쪽 메뉴 항목 개별 숨기기',
+      leftNavGroupDesc:
+        '펼쳐서 홈, 탐색하기, 알림, 채팅, 프로필, 더 보기, 게시하기 버튼 등을 개별적으로 숨길 수 있습니다',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} 숨김` : '모두 표시',
+      leftNavGroupResetBtn: '모두 표시',
       leftNavItemTitles: {
         home: '왼쪽 메뉴 "홈" 숨기기',
         explore: '왼쪽 메뉴 "탐색하기" 숨기기',
@@ -911,6 +945,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: 'Ocultar la tarjeta «Suscríbete a Premium» a la derecha',
       hideSidebarPremiumDesc:
         'Oculta la tarjeta de suscripción Premium / Verificado de la derecha',
+      leftNavGroupTitle: 'Ocultar elementos individuales de la barra izquierda',
+      leftNavGroupDesc:
+        'Despliega para ocultar por separado Inicio, Explorar, Notificaciones, Chat, Perfil, Más opciones o Postear',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} ocultos` : 'Todos visibles',
+      leftNavGroupResetBtn: 'Mostrar todos',
       leftNavItemTitles: {
         home: 'Ocultar «Inicio» en la barra izquierda',
         explore: 'Ocultar «Explorar» en la barra izquierda',
@@ -1049,6 +1089,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: 'Ocultar o cartão «Assine o Premium» da barra direita',
       hideSidebarPremiumDesc:
         'Oculta o cartão de assinatura Premium / Verificado à direita',
+      leftNavGroupTitle: 'Ocultar itens individuais da barra esquerda',
+      leftNavGroupDesc:
+        'Expanda para ocultar separadamente Página Inicial, Explorar, Notificações, Chat, Perfil, Mais ou Postar',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} ocultos` : 'Todos visíveis',
+      leftNavGroupResetBtn: 'Mostrar todos',
       leftNavItemTitles: {
         home: 'Ocultar «Página Inicial» na barra esquerda',
         explore: 'Ocultar «Explorar» na barra esquerda',
@@ -1187,6 +1233,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: 'Masquer la carte « S’abonner à Premium » à droite',
       hideSidebarPremiumDesc:
         'Masque la carte d’abonnement Premium / Certifié à droite',
+      leftNavGroupTitle: 'Masquer individuellement des éléments du menu gauche',
+      leftNavGroupDesc:
+        'Dépliez pour masquer séparément Accueil, Explorer, Notifications, Chat, Profil, Plus ou Poster',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} masqués` : 'Tout affiché',
+      leftNavGroupResetBtn: 'Tout afficher',
       leftNavItemTitles: {
         home: 'Masquer « Accueil » à gauche',
         explore: 'Masquer « Explorer » à gauche',
@@ -1325,6 +1377,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: '„Premium abonnieren“-Karte rechts ausblenden',
       hideSidebarPremiumDesc:
         'Blendet die Premium- / Verifiziert-Abo-Werbekarte in der rechten Spalte aus',
+      leftNavGroupTitle: 'Einzelne Einträge der linken Navigation ausblenden',
+      leftNavGroupDesc:
+        'Aufklappen, um Startseite, Entdecken, Mitteilungen, Chat, Profil, Mehr oder Posten gezielt auszublenden',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `${hidden} / ${total} ausgeblendet` : 'Alle sichtbar',
+      leftNavGroupResetBtn: 'Alle anzeigen',
       leftNavItemTitles: {
         home: '„Startseite“ links ausblenden',
         explore: '„Entdecken“ links ausblenden',
@@ -1463,6 +1521,12 @@ export const POST_XRAY_UI_LOCALES: Record<SupportedLocale, PostXRayUiMessages> =
       hideSidebarPremiumTitle: 'Скрыть карточку «Подписаться на Premium» справа',
       hideSidebarPremiumDesc:
         'Скрывает карточку подписки Premium / Verified справа',
+      leftNavGroupTitle: 'Скрыть отдельные пункты левого меню',
+      leftNavGroupDesc:
+        'Раскройте, чтобы по отдельности скрывать Главную, Обзор, Уведомления, Чат, Профиль, Ещё или кнопку «Опубликовать»',
+      leftNavGroupBadge: (hidden, total) =>
+        hidden > 0 ? `Скрыто ${hidden} / ${total}` : 'Показаны все',
+      leftNavGroupResetBtn: 'Показать все',
       leftNavItemTitles: {
         home: 'Скрыть «Главная» в левом меню',
         explore: 'Скрыть «Обзор» в левом меню',

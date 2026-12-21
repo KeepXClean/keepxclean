@@ -214,7 +214,9 @@
   gap: 24px;
   padding: 17px 0;
 }
-.kxc-root .setting + .setting {
+.kxc-root .setting + .setting,
+.kxc-root .setting + .setting-disclosure,
+.kxc-root .setting-disclosure + .setting {
   border-top: 1px solid var(--border);
 }
 .kxc-root .setting p {
@@ -222,6 +224,96 @@
   font-size: 12px;
   margin-top: 4px;
   max-width: 640px;
+}
+.kxc-root .setting-disclosure {
+  padding: 0;
+}
+.kxc-root .setting-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 17px 0;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 6px;
+}
+.kxc-root .setting-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.kxc-root .setting-disclosure > summary:hover .setting-disclosure-title {
+  color: var(--accent-text);
+}
+.kxc-root .setting-disclosure-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.kxc-root .setting-disclosure-chevron {
+  margin-top: 3px;
+  color: var(--muted);
+  transform: rotate(-90deg);
+}
+.kxc-root .setting-disclosure[open] > summary .setting-disclosure-chevron {
+  transform: rotate(0deg);
+  color: var(--accent-text);
+}
+.kxc-root .setting-disclosure-title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.kxc-root .setting-disclosure-desc {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+  max-width: 640px;
+}
+.kxc-root .setting-disclosure::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.kxc-root .setting-disclosure:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kxc-root .setting-disclosure-chevron {
+    transition:
+      transform 0.2s ease,
+      color 0.15s ease;
+  }
+  .kxc-root .setting-disclosure::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.25s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+.kxc-root .setting-disclosure-body {
+  margin: 0 0 16px;
+  padding: 4px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.kxc-root .setting-disclosure-body .setting {
+  padding: 12px 0;
+}
+.kxc-root .setting-disclosure-body .setting h3 {
+  font-size: 14px;
+}
+.kxc-root .setting-disclosure-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 .kxc-root .segmented {
   display: flex;

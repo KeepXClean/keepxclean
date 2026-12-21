@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Cloud, Download, RefreshCw, Upload } from 'lucide-react';
+import { ChevronDown, Cloud, Download, RefreshCw, Upload } from 'lucide-react';
 import {
   createDefaultPostXRayConfig,
   createDefaultQuickPeekConfig,
@@ -1411,31 +1411,80 @@ export function PreferencesPage() {
             }
           />
         </Setting>
-        {LEFT_NAV_ITEM_IDS.map((id) => {
-          const hidden = Boolean(uiClean.hiddenLeftNavItems?.includes(id));
-          return (
-            <Setting
-              key={id}
-              title={pxr.leftNavItemTitles[id]}
-              description={pxr.leftNavItemDescs[id]}
-            >
-              <Switch
-                label={pxr.leftNavItemTitles[id]}
-                checked={hidden}
-                onChange={(hide) => {
-                  const current = uiClean.hiddenLeftNavItems ?? [];
-                  const hiddenLeftNavItems = LEFT_NAV_ITEM_IDS.filter((item) =>
-                    item === id ? hide : current.includes(item)
-                  );
-                  perform({
-                    type: 'config.patch',
-                    patch: { uiClean: { ...uiClean, hiddenLeftNavItems } },
-                  });
-                }}
+        <details
+          className="setting-disclosure"
+          data-kxc-left-nav-disclosure="true"
+        >
+          <summary>
+            <span className="setting-disclosure-lead">
+              <ChevronDown
+                size={16}
+                className="setting-disclosure-chevron"
+                aria-hidden="true"
               />
-            </Setting>
-          );
-        })}
+              <span className="grow">
+                <span className="setting-disclosure-title">
+                  {pxr.leftNavGroupTitle}
+                </span>
+                <span className="setting-disclosure-desc">
+                  {pxr.leftNavGroupDesc}
+                </span>
+              </span>
+            </span>
+            <Pill
+              kind={(uiClean.hiddenLeftNavItems?.length ?? 0) > 0 ? '' : 'neutral'}
+              data-kxc-left-nav-badge="true"
+            >
+              {pxr.leftNavGroupBadge(
+                uiClean.hiddenLeftNavItems?.length ?? 0,
+                LEFT_NAV_ITEM_IDS.length
+              )}
+            </Pill>
+          </summary>
+          <div className="setting-disclosure-body">
+            {(uiClean.hiddenLeftNavItems?.length ?? 0) > 0 && (
+              <div className="setting-disclosure-toolbar">
+                <Button
+                  variant="ghost sm"
+                  data-kxc-left-nav-reset="true"
+                  onClick={() =>
+                    perform({
+                      type: 'config.patch',
+                      patch: { uiClean: { ...uiClean, hiddenLeftNavItems: [] } },
+                    })
+                  }
+                >
+                  {pxr.leftNavGroupResetBtn}
+                </Button>
+              </div>
+            )}
+            {LEFT_NAV_ITEM_IDS.map((id) => {
+              const hidden = Boolean(uiClean.hiddenLeftNavItems?.includes(id));
+              return (
+                <Setting
+                  key={id}
+                  title={pxr.leftNavItemTitles[id]}
+                  description={pxr.leftNavItemDescs[id]}
+                >
+                  <Switch
+                    label={pxr.leftNavItemTitles[id]}
+                    checked={hidden}
+                    onChange={(hide) => {
+                      const current = uiClean.hiddenLeftNavItems ?? [];
+                      const hiddenLeftNavItems = LEFT_NAV_ITEM_IDS.filter(
+                        (item) => (item === id ? hide : current.includes(item))
+                      );
+                      perform({
+                        type: 'config.patch',
+                        patch: { uiClean: { ...uiClean, hiddenLeftNavItems } },
+                      });
+                    }}
+                  />
+                </Setting>
+              );
+            })}
+          </div>
+        </details>
         <Setting
           title={pxr.defaultFollowingTabTitle}
           description={pxr.defaultFollowingTabDesc}

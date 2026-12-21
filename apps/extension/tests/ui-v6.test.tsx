@@ -1167,16 +1167,27 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     )!;
     expect(uiCleanPanel).toBeTruthy();
     const switches = uiCleanPanel.querySelectorAll('button[role="switch"]');
-    // 7 base toggles + 11 per-item left-nav switches
+    // 7 base toggles + 11 per-item left-nav switches inside collapsible disclosure
     expect(switches.length).toBe(18);
+    const navDisclosure = uiCleanPanel.querySelector<HTMLDetailsElement>(
+      'details[data-kxc-left-nav-disclosure="true"]'
+    )!;
+    expect(navDisclosure).toBeTruthy();
+    expect(navDisclosure.open).toBe(false);
+    const navBadge = () =>
+      navDisclosure.querySelector('[data-kxc-left-nav-badge="true"]')?.textContent;
+    expect(navBadge()).toBe('All shown');
     await clickEl(switches[0]);
     await flushUi();
     expect((await readConfig()).uiClean?.hideSidebarTrends).toBe(true);
     await clickEl(switches[2]);
     await flushUi();
     expect((await readConfig()).uiClean?.hideSidebarPremium).toBe(true);
+    await clickEl(navDisclosure.querySelector('summary')!);
+    await flushUi();
+    expect(navDisclosure.open).toBe(true);
     const navSwitch = (title: string) =>
-      uiCleanPanel.querySelector<HTMLElement>(
+      navDisclosure.querySelector<HTMLElement>(
         `button[role="switch"][aria-label='${title}']`
       )!;
     await clickEl(navSwitch('Hide left sidebar "Explore"'));
@@ -1187,6 +1198,7 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
       'home',
       'explore',
     ]);
+    expect(navBadge()).toBe('2 / 11 hidden');
     expect(
       navSwitch('Hide left sidebar "Home"').getAttribute('aria-checked')
     ).toBe('true');
@@ -1195,5 +1207,14 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     expect((await readConfig()).uiClean?.hiddenLeftNavItems).toEqual([
       'explore',
     ]);
+    expect(navBadge()).toBe('1 / 11 hidden');
+    const resetBtn = navDisclosure.querySelector<HTMLElement>(
+      '[data-kxc-left-nav-reset="true"]'
+    )!;
+    expect(resetBtn).toBeTruthy();
+    await clickEl(resetBtn);
+    await flushUi();
+    expect((await readConfig()).uiClean?.hiddenLeftNavItems).toBeUndefined();
+    expect(navBadge()).toBe('All shown');
   });
 });
