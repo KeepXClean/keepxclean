@@ -1149,22 +1149,29 @@ async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
   const sameNetRows = await c.env.DB.prepare(
     `SELECT reporter_hash, tag
      FROM block_reports
-     WHERE target_uid = ? AND reporter_net_hash = ?
-     LIMIT 3`
+     WHERE target_uid = ? AND (reporter_net_hash = ? OR reporter_hash = ?)
+     ORDER BY CASE
+       WHEN reporter_hash = ? THEN 0
+       WHEN tag != 'other' THEN 1
+       ELSE 2
+     END
+     LIMIT 5`
   )
-    .bind(targetUid, reporterNetHash)
+    .bind(targetUid, reporterNetHash, reporterHash, reporterHash)
     .all<{ reporter_hash: string; tag: string }>();
-  const existingBySelf = (sameNetRows.results ?? []).find(
+  const matchedNetRows = sameNetRows.results ?? [];
+  const existingBySelf = matchedNetRows.find(
     (row) => row.reporter_hash === reporterHash
   );
-  const existingByOther = (sameNetRows.results ?? []).find(
+  const hasOtherOnSameNet = matchedNetRows.some(
     (row) => row.reporter_hash !== reporterHash
   );
-  const otherAlreadyObjective =
-    existingByOther !== undefined && existingByOther.tag !== 'other';
+  const otherAlreadyObjective = matchedNetRows.some(
+    (row) => row.reporter_hash !== reporterHash && row.tag !== 'other'
+  );
   if (
     !existingBySelf &&
-    existingByOther &&
+    hasOtherOnSameNet &&
     (otherAlreadyObjective || tag === 'other')
   ) {
     const summary = await readReputationSummary(

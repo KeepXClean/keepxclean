@@ -2653,6 +2653,7 @@ describe('anti-Sybil network-origin & ASN diversity hardening (Issue #6)', () =>
 
   it('enforces network uniqueness even under concurrent same-IP bursts with distinct fake reporter hashes', async () => {
     const uid = '9906005';
+    const uidOtherFirst = '9906006';
     try {
       await Promise.all(
         Array.from({ length: 6 }, (_, i) =>
@@ -2669,10 +2670,45 @@ describe('anti-Sybil network-origin & ASN diversity hardening (Issue #6)', () =>
         .bind(uid)
         .first<{ block_count: number; scam_count: number }>();
       expect(row).toEqual({ block_count: 1, scam_count: 1 });
+
+      // CR regression: when 'other' arrives first on an IP, one objective vote from the same IP
+      // promotes the network slot, and a 3rd hash on the same IP is still rejected without row bloat.
+      const ip = '198.51.203.88';
+      await reportFrom(ip, {
+        targetUid: uidOtherFirst,
+        reporterUidHash: 'cr_other_first_01',
+        reporterAccountAgeDays: 365,
+        tag: 'other',
+      });
+      const promoted = await reportFrom(ip, {
+        targetUid: uidOtherFirst,
+        reporterUidHash: 'cr_obj_second_02',
+        reporterAccountAgeDays: 365,
+        tag: 'spam',
+      });
+      expect(promoted).toMatchObject({ countedPublicly: true, blockCount: 1, dominantTag: 'spam' });
+      const thirdBlocked = await reportFrom(ip, {
+        targetUid: uidOtherFirst,
+        reporterUidHash: 'cr_sybil_third_03',
+        reporterAccountAgeDays: 365,
+        tag: 'scam',
+      });
+      expect(thirdBlocked).toMatchObject({
+        countedPublicly: false,
+        isNewVote: false,
+        reason: 'network_already_voted',
+        blockCount: 1,
+        dominantTag: 'spam',
+      });
+      const rowCount = await db
+        .prepare('SELECT COUNT(*) AS cnt FROM block_reports WHERE target_uid = ?')
+        .bind(uidOtherFirst)
+        .first<{ cnt: number }>();
+      expect(Number(rowCount?.cnt ?? 0)).toBe(2);
     } finally {
       await db.batch([
-        db.prepare('DELETE FROM block_reports WHERE target_uid = ?').bind(uid),
-        db.prepare('DELETE FROM account_reputation WHERE target_uid = ?').bind(uid),
+        db.prepare('DELETE FROM block_reports WHERE target_uid IN (?, ?)').bind(uid, uidOtherFirst),
+        db.prepare('DELETE FROM account_reputation WHERE target_uid IN (?, ?)').bind(uid, uidOtherFirst),
       ]);
     }
   });
