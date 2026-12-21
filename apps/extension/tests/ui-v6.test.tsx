@@ -1167,9 +1167,33 @@ describe('KeepXClean v0.6.0 Sub-Header Velocity Strip, Top Signal Radar, Deep Ch
     )!;
     expect(uiCleanPanel).toBeTruthy();
     const switches = uiCleanPanel.querySelectorAll('button[role="switch"]');
-    expect(switches.length).toBe(6);
+    // 7 base toggles + 11 per-item left-nav switches
+    expect(switches.length).toBe(18);
     await clickEl(switches[0]);
     await flushUi();
     expect((await readConfig()).uiClean?.hideSidebarTrends).toBe(true);
+    await clickEl(switches[2]);
+    await flushUi();
+    expect((await readConfig()).uiClean?.hideSidebarPremium).toBe(true);
+    const navSwitch = (title: string) =>
+      uiCleanPanel.querySelector<HTMLElement>(
+        `button[role="switch"][aria-label='${title}']`
+      )!;
+    await clickEl(navSwitch('Hide left sidebar "Explore"'));
+    await flushUi();
+    await clickEl(navSwitch('Hide left sidebar "Home"'));
+    await flushUi();
+    expect((await readConfig()).uiClean?.hiddenLeftNavItems).toEqual([
+      'home',
+      'explore',
+    ]);
+    expect(
+      navSwitch('Hide left sidebar "Home"').getAttribute('aria-checked')
+    ).toBe('true');
+    await clickEl(navSwitch('Hide left sidebar "Home"'));
+    await flushUi();
+    expect((await readConfig()).uiClean?.hiddenLeftNavItems).toEqual([
+      'explore',
+    ]);
   });
 });

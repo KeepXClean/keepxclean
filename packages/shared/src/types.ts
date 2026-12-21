@@ -333,7 +333,27 @@ export interface UICleanConfig {
   hideLeftNavBloat?: boolean;
   defaultFollowingTab?: boolean;
   hideRepostsInFollowing?: boolean;
+  /** Hides the right-sidebar "Subscribe to Premium" / Verified upsell card. Omitted = off. */
+  hideSidebarPremium?: boolean;
+  /** Native left-rail entries to hide individually. Omitted or empty = show all. */
+  hiddenLeftNavItems?: LeftNavItemId[];
 }
+
+export const LEFT_NAV_ITEM_IDS = [
+  'home',
+  'explore',
+  'notifications',
+  'messages',
+  'calls',
+  'history',
+  'creatorStudio',
+  'articles',
+  'profile',
+  'more',
+  'postButton',
+] as const;
+
+export type LeftNavItemId = (typeof LEFT_NAV_ITEM_IDS)[number];
 
 export type QuickPeekReplyLoadMode = 'on_demand' | 'auto';
 

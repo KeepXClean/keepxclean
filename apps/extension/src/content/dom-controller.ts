@@ -35,6 +35,12 @@ import {
 } from '@keepxclean/shared';
 import { resolveEffectiveAccountNote } from './QuickTagPopover';
 import { detectXPageDark } from '../ui/theme';
+import {
+  buildLeftNavHideCss,
+  buildSidebarPremiumHideCss,
+  leftNavHideAttr,
+  tagLeftNavProfileLink,
+} from './ui-clean-css';
 
 export interface InlineItem {
   id: string;
@@ -1450,6 +1456,8 @@ export class DomController {
       'html[data-kxc-hide-wtf="true"] [data-testid="sidebarColumn"] aside:has([data-testid="UserCell"]),html[data-kxc-hide-wtf="true"] aside section:has([data-who-to-follow]),html[data-kxc-hide-wtf="true"] aside section:has(a[href^="/i/connect_people"]){display:none!important}',
       'html[data-kxc-hide-grok-fab="true"] [data-testid="GrokDrawer"],html[data-kxc-hide-grok-fab="true"] [data-testid="grokDrawer"],html[data-kxc-hide-grok-fab="true"] div[style*="position: fixed"]:has([aria-label*="Grok" i]),html[data-kxc-hide-grok-fab="true"] div[role="region"][aria-label*="Grok" i],html[data-kxc-hide-grok-fab="true"] div[aria-label*="Grok" i]:has(> button[aria-label*="Grok" i]),html[data-kxc-hide-grok-fab="true"] button[aria-label="Expand Grok"],html[data-kxc-hide-grok-fab="true"] div:has(> button[aria-label="Expand Grok"]){display:none!important}',
       'html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/i/grok"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/grok?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/i/premium"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium_sign_up"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/premium-business"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/i/verified-orgs-signup"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href="/jobs"],html[data-kxc-hide-left-nav-bloat="true"] nav a[href^="/jobs?"],html[data-kxc-hide-left-nav-bloat="true"] nav a[data-testid="premium-signup-tab"]{display:none!important}',
+      buildSidebarPremiumHideCss(),
+      buildLeftNavHideCss(),
     ].join('\n');
     document.documentElement.append(this.style);
     this.syncPageTheme(true);
@@ -1574,6 +1582,15 @@ export class DomController {
     else root.removeAttribute('data-kxc-hide-grok-fab');
     if (uc?.hideLeftNavBloat) root.dataset.kxcHideLeftNavBloat = 'true';
     else root.removeAttribute('data-kxc-hide-left-nav-bloat');
+    if (uc?.hideSidebarPremium) root.dataset.kxcHideSidebarPremium = 'true';
+    else root.removeAttribute('data-kxc-hide-sidebar-premium');
+    const hiddenNav = leftNavHideAttr(uc?.hiddenLeftNavItems);
+    if (hiddenNav) {
+      if (root.dataset.kxcHideNav !== hiddenNav) root.dataset.kxcHideNav = hiddenNav;
+      if (uc?.hiddenLeftNavItems?.includes('profile')) {
+        tagLeftNavProfileLink(findPrimaryNavElement());
+      }
+    } else root.removeAttribute('data-kxc-hide-nav');
     this.maybeSwitchToFollowingTab();
   }
   private maybeSwitchToFollowingTab() {
@@ -2220,7 +2237,8 @@ export class DomController {
     const navH = Math.round(nav.getBoundingClientRect().height || nav.offsetHeight);
     const hideBloat =
       document.documentElement.dataset.kxcHideLeftNavBloat === 'true' ? 1 : 0;
-    return `${sc.clientHeight}:${sc.scrollHeight}:${navH}:${visibleNativeCount}:${hideBloat}`;
+    const hiddenNav = document.documentElement.dataset.kxcHideNav ?? '';
+    return `${sc.clientHeight}:${sc.scrollHeight}:${navH}:${visibleNativeCount}:${hideBloat}:${hiddenNav}`;
   }
   private estimateNavScrollFreeSpace(sc: HTMLElement): number | undefined {
     const clientH = sc.clientHeight;
@@ -4344,6 +4362,8 @@ export class DomController {
     document.documentElement.removeAttribute('data-kxc-hide-wtf');
     document.documentElement.removeAttribute('data-kxc-hide-grok-fab');
     document.documentElement.removeAttribute('data-kxc-hide-left-nav-bloat');
+    document.documentElement.removeAttribute('data-kxc-hide-sidebar-premium');
+    document.documentElement.removeAttribute('data-kxc-hide-nav');
     this.earlyWindowTweets = [];
     this.duplicateTracker.clear();
     this.copypastaTracker.clear();
