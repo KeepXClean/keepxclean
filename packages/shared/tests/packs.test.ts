@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkRegexSafety,
+  checkUserRegexSafety,
   createDefaultConfig,
   DEFAULT_CLOUD_KEYWORDS,
   evaluateTweet,
@@ -4839,6 +4840,54 @@ describe('Offline Rule Packs — Static Regex ReDoS Hardening', () => {
         () => validateRulePack(candidate),
         `Expected pack id "${badId}" to be rejected`
       ).toThrow(/Rule pack id/i);
+    }
+  });
+
+  it('checkUserRegexSafety (Issue #7): blocks exponential ReDoS while permitting common user regex idioms', () => {
+    const exponentialPatterns = [
+      '(a+)+$',
+      '(\\w+\\s?)*$',
+      '([a-zA-Z]+)*$',
+      '(a|aa)+$',
+      '(ab|aba)+$',
+      '(a+b?)+c',
+      '((a|b)+)+',
+      '(a?)+$',
+      '(a?){30}a{30}',
+      '(a|a){20}',
+      '(a+)\\1+',
+      '(\\w+\\1)+',
+      '(?=a)+',
+      '(?=(a+)+$)',
+      '(a{100}){100}',
+    ];
+    for (const pattern of exponentialPatterns) {
+      const res = checkUserRegexSafety(pattern);
+      expect(res.safe, `Expected exponential pattern "${pattern}" to be rejected`).toBe(
+        false
+      );
+      expect(typeof res.reason).toBe('string');
+      expect(res.reason!.length).toBeGreaterThan(0);
+    }
+
+    const allowedUserPatterns = [
+      '^.*giveaway.*$',
+      '.+@.+\\..+',
+      '(["\']).*?\\1',
+      '(\\w+)\\s+\\1',
+      '([a-z])\\1',
+      '(https?://|www\\.)\\S+',
+      'foo.*bar.*baz',
+      '(?:alpha|beta|gamma){1,3}',
+      // Large pure literal alternation (up to 1500+ chars) stays fast and accepted
+      `(${Array.from({ length: 120 }, (_, i) => `spamword_${String(i).padStart(3, '0')}`).join('|')})`,
+      ...DEFAULT_CLOUD_KEYWORDS.map((kw) => kw.pattern),
+    ];
+    for (const pattern of allowedUserPatterns) {
+      const res = checkUserRegexSafety(pattern);
+      expect(res, `Expected common user pattern "${pattern}" to be allowed`).toEqual({
+        safe: true,
+      });
     }
   });
 });

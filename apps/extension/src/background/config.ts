@@ -337,7 +337,7 @@ export function applyConfigCommand(
         digest(current) === command.expected,
         e.configChangedReloadPreview
       );
-      next = validateConfig(command.config);
+      next = validateConfig(command.config, { checkKeywordRegexSafety: true });
       break;
     case 'config.reset': {
       assert(
@@ -361,7 +361,29 @@ export function applyConfigCommand(
       break;
     }
     case 'keyword.save': {
-      const item = validateKeyword(command.item),
+      const incomingId =
+        command.item &&
+        typeof command.item === 'object' &&
+        'id' in command.item &&
+        typeof command.item.id === 'string'
+          ? command.item.id
+          : undefined;
+      const existingItem = incomingId
+        ? next.rules.keywords.items.find((x) => x.id === incomingId)
+        : undefined;
+      const unchangedLegacyRegex = Boolean(
+        existingItem &&
+          existingItem.isRegex &&
+          command.item &&
+          typeof command.item === 'object' &&
+          'isRegex' in command.item &&
+          command.item.isRegex === true &&
+          'pattern' in command.item &&
+          command.item.pattern === existingItem.pattern
+      );
+      const item = validateKeyword(command.item, {
+          checkRegexSafety: !unchangedLegacyRegex,
+        }),
         index = next.rules.keywords.items.findIndex((x) => x.id === item.id);
       assert(
         command.expected === undefined

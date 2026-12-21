@@ -1638,4 +1638,112 @@ describe('configuration contracts', () => {
     });
     expect(afterDomDel.rules.domainFilter.items).toHaveLength(0);
   });
+
+  it('Issue #7: blocks exponential ReDoS regexes on keyword save, customize & config import while preserving legacy storage & common user regexes', () => {
+    const base = createDefaultConfig('standard');
+
+    // 1. Exponential ReDoS patterns are rejected on new keyword save & cloud customize
+    for (const bad of ['(a+)+$', '(\\w+\\s?)*$', '(a|aa)+$', '(a+)\\1+']) {
+      expect(() =>
+        applyConfigCommand(base, {
+          type: 'keyword.save',
+          item: {
+            id: 'kw-redos',
+            pattern: bad,
+            isRegex: true,
+            scopes: ['text'],
+            enabled: true,
+          },
+        })
+      ).toThrow(/backtracking|回溯|バックトラック/i);
+
+      expect(() =>
+        applyConfigCommand(base, {
+          type: 'cloudKeyword.customize',
+          sourceId: 'cloud-cliche-trivia-1',
+          item: {
+            id: 'kw-custom-redos',
+            pattern: bad,
+            isRegex: true,
+            scopes: ['text'],
+            enabled: true,
+          },
+        })
+      ).toThrow(/backtracking|回溯|バックトラック/i);
+    }
+
+    // 2. Plain text with identical characters stays allowed
+    const literalCfg = applyConfigCommand(base, {
+      type: 'keyword.save',
+      item: {
+        id: 'kw-literal-ok',
+        pattern: '(a+)+$',
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+      },
+    });
+    expect(literalCfg.rules.keywords.items).toHaveLength(1);
+
+    // 3. Common polynomial & non-repeating backreference user regexes stay allowed
+    let okCfg = base;
+    for (const [idx, pattern] of [
+      '^.*giveaway.*$',
+      '.+@.+\\..+',
+      '(["\']).*?\\1',
+    ].entries()) {
+      okCfg = applyConfigCommand(okCfg, {
+        type: 'keyword.save',
+        item: {
+          id: `kw-ok-${idx}`,
+          pattern,
+          isRegex: true,
+          scopes: ['text'],
+          enabled: true,
+        },
+      });
+    }
+    expect(okCfg.rules.keywords.items).toHaveLength(3);
+
+    // 4. Config import (config.replace + validateConfig with checkKeywordRegexSafety) rejects exponential ReDoS
+    const maliciousImport = structuredClone(base);
+    maliciousImport.rules.keywords.items.push({
+      id: 'kw-import-redos',
+      pattern: '(a+)+$',
+      isRegex: true,
+      scopes: ['text'],
+      enabled: true,
+    });
+    expect(() =>
+      validateConfig(maliciousImport, { checkKeywordRegexSafety: true })
+    ).toThrow(/backtracking|回溯|バックトラック/i);
+    expect(() =>
+      applyConfigCommand(base, {
+        type: 'config.replace',
+        config: maliciousImport,
+        expected: digest(base),
+      })
+    ).toThrow(/backtracking|回溯|バックトラック/i);
+
+    // 5. Loading pre-existing legacy config from storage still succeeds, and toggling/editing
+    // metadata of an unchanged legacy regex succeeds, while changing its pattern to another ReDoS fails
+    const legacyLoaded = validateConfig(maliciousImport);
+    expect(legacyLoaded.rules.keywords.items).toHaveLength(1);
+    const legacyItem = legacyLoaded.rules.keywords.items[0]!;
+
+    const disabledLegacy = applyConfigCommand(legacyLoaded, {
+      type: 'keyword.save',
+      item: { ...legacyItem, enabled: false, note: 'paused' },
+      expected: digest(legacyItem),
+    });
+    expect(disabledLegacy.rules.keywords.items[0]?.enabled).toBe(false);
+
+    expect(() =>
+      applyConfigCommand(legacyLoaded, {
+        type: 'keyword.save',
+        item: { ...legacyItem, pattern: '(\\w+\\s?)*$' },
+        expected: digest(legacyItem),
+      })
+    ).toThrow(/backtracking|回溯|バックトラック/i);
+  });
 });

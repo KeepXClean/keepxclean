@@ -67,6 +67,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: expected a boolean`,
     invalidRegex:
       'Invalid regular expression; check parentheses, escapes, and quantifiers.',
+    unsafeRegex:
+      'Regular expression has catastrophic backtracking risk (e.g. nested quantifiers) and could freeze X. Simplify the pattern or switch to plain text.',
     selectAtLeastOneScope: 'Match scopes: select at least one valid scope',
     uidNumericOnly: 'Account UID must be 1–25 digits (not an @handle)',
     invalidReasonTag: 'Invalid block reason tag',
@@ -203,6 +205,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `${path}：请输入${positive ? '正' : '非负'}${integer ? '整数' : '数值'}`,
     expectBoolean: (path) => `${path}：应为开关值`,
     invalidRegex: '正则表达式无效，请检查括号、转义和量词。',
+    unsafeRegex:
+      '该正则表达式存在灾难性回溯风险（如嵌套量词），可能导致 X 页面卡死，请简化表达式或改用普通关键词。',
     selectAtLeastOneScope: '匹配范围：至少选择一种有效范围',
     uidNumericOnly: '账号 UID 必须为 1–25 位数字，不能用 Handle 代替',
     invalidReasonTag: '无效的原因标签',
@@ -312,6 +316,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
       `${path}：請輸入${positive ? '正' : '非負'}${integer ? '整數' : '數值'}`,
     expectBoolean: (path) => `${path}：應為布林值`,
     invalidRegex: '正規表示式無效，請檢查括號、跳脫字元與量詞。',
+    unsafeRegex:
+      '此正規表示式存在災難性回溯風險（例如巢狀量詞），可能導致 X 頁面當機，請簡化表示式或改用一般關鍵字。',
     selectAtLeastOneScope: '比對範圍：至少選擇一種有效範圍',
     uidNumericOnly: '帳號 UID 必須為 1–25 位數字，不能用 Handle 代替',
     invalidReasonTag: '無效的原因標籤',
@@ -428,6 +434,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}：真偽値である必要があります`,
     invalidRegex:
       '正規表現の構文が無効です。括弧・エスケープ・量指定子を確認してください。',
+    unsafeRegex:
+      'この正規表現には指数的なバックトラック（ネストされた量指定子など）の危険があり、X がフリーズする恐れがあります。式を簡略化するか通常キーワードに切り替えてください。',
     selectAtLeastOneScope: '照合範囲を 1 つ以上選択してください',
     uidNumericOnly: 'アカウント UID は 1〜25 桁の数字である必要があります（@ID 不可）',
     invalidReasonTag: '無効なブロック理由カテゴリです',
@@ -571,6 +579,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: 불리언 값이어야 합니다`,
     invalidRegex:
       '정규 표현식이 올바르지 않습니다. 괄호, 이스케이프, 수량자를 확인하세요.',
+    unsafeRegex:
+      '이 정규 표현식은 심각한 역추적(중첩 수량자 등) 위험이 있어 X 페이지가 멈출 수 있습니다. 패턴을 단순화하거나 일반 키워드로 전환하세요.',
     selectAtLeastOneScope: '매칭 범위를 최소 1개 이상 선택하세요',
     uidNumericOnly: '계정 UID는 1~25자리 숫자여야 합니다 (@아이디 불가)',
     invalidReasonTag: '유효하지 않은 차단 사유 태그입니다',
@@ -714,6 +724,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: se esperaba un booleano`,
     invalidRegex:
       'Expresión regular no válida; revisa paréntesis, escapes y cuantificadores.',
+    unsafeRegex:
+      'Esta expresión regular tiene riesgo de retroceso catastrófico (p. ej., cuantificadores anidados) y puede congelar X. Simplifica el patrón o usa texto plano.',
     selectAtLeastOneScope: 'Ámbitos: selecciona al menos un ámbito válido',
     uidNumericOnly: 'El UID debe tener entre 1 y 25 dígitos (no un @usuario)',
     invalidReasonTag: 'Categoría de motivo no válida',
@@ -862,6 +874,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: esperado um booleano`,
     invalidRegex:
       'Expressão regular inválida; verifique parênteses, escapes e quantificadores.',
+    unsafeRegex:
+      'Esta expressão regular tem risco de retrocesso catastrófico (ex.: quantificadores aninhados) e pode travar o X. Simplifique o padrão ou use texto simples.',
     selectAtLeastOneScope: 'Escopos: selecione ao menos um escopo válido',
     uidNumericOnly: 'O UID deve ter de 1 a 25 dígitos (não um @usuário)',
     invalidReasonTag: 'Categoria de motivo inválida',
@@ -1010,6 +1024,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path} : booléen attendu`,
     invalidRegex:
       'Expression régulière invalide ; vérifiez les parenthèses, échappements et quantificateurs.',
+    unsafeRegex:
+      'Cette expression régulière présente un risque de retour sur trace catastrophique (ex. quantificateurs imbriqués) pouvant figer X. Simplifiez-la ou passez en texte simple.',
     selectAtLeastOneScope: 'Portées : sélectionnez au moins une portée valide',
     uidNumericOnly: 'L’UID doit contenir 1 à 25 chiffres (pas un @pseudo)',
     invalidReasonTag: 'Catégorie de motif invalide',
@@ -1157,6 +1173,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: Wahrheitswert erwartet`,
     invalidRegex:
       'Ungültiger regulärer Ausdruck; prüfe Klammern, Maskierungen und Quantoren.',
+    unsafeRegex:
+      'Dieser reguläre Ausdruck birgt ein Risiko für katastrophales Backtracking (z. B. verschachtelte Quantoren) und kann X einfrieren. Vereinfache das Muster oder nutze Klartext.',
     selectAtLeastOneScope: 'Prüfbereiche: mindestens einen gültigen Bereich wählen',
     uidNumericOnly: 'Konto-UID muss aus 1–25 Ziffern bestehen (kein @Handle)',
     invalidReasonTag: 'Ungültige Sperrgrund-Kategorie',
@@ -1304,6 +1322,8 @@ export const ERROR_LOCALES: Record<SupportedLocale, ErrorMessages> = {
     expectBoolean: (path) => `${path}: ожидается логическое значение`,
     invalidRegex:
       'Некорректное регулярное выражение; проверьте скобки, экранирование и квантификаторы.',
+    unsafeRegex:
+      'Регулярное выражение несёт риск катастрофического возврата (напр., вложенные квантификаторы) и может подвесить X. Упростите шаблон или используйте обычный текст.',
     selectAtLeastOneScope: 'Области поиска: выберите хотя бы одну область',
     uidNumericOnly: 'UID аккаунта должен состоять из 1–25 цифр (не @ник)',
     invalidReasonTag: 'Недопустимая категория причины блокировки',

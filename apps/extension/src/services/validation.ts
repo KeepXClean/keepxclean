@@ -23,6 +23,8 @@ import {
   validateInstalledPackWithErrors,
   validateKeywordWithErrors,
   validateSnapshotWithErrors,
+  type ConfigValidationOptions,
+  type KeywordValidationOptions,
 } from './schema';
 
 export { assert, SCREEN_NAME, UID };
@@ -37,8 +39,11 @@ export function parseAccountQuery(
   return parseAccountQueryWithErrors(raw, getActiveErrors());
 }
 
-export function validateKeyword(input: unknown): KeywordRuleItem {
-  return validateKeywordWithErrors(input, getActiveErrors());
+export function validateKeyword(
+  input: unknown,
+  options: KeywordValidationOptions = { checkRegexSafety: true }
+): KeywordRuleItem {
+  return validateKeywordWithErrors(input, getActiveErrors(), options);
 }
 
 export function validateDomainRule(input: unknown): DomainRuleItem {
@@ -61,12 +66,15 @@ export function normalizeServiceUrl(input: string): string {
   return normalizeServiceUrlWithErrors(input, getActiveErrors());
 }
 
-export function validateConfig(input: unknown): FilterConfig {
+export function validateConfig(
+  input: unknown,
+  options?: ConfigValidationOptions
+): FilterConfig {
   const active = getActiveErrors();
   const x = recordWithErrors(input, 'config', active);
   const candidateLocale = isUILocaleSetting(x.locale) ? x.locale : undefined;
   const e = candidateLocale ? getErrors(candidateLocale) : active;
-  return validateConfigWithErrors(x, e);
+  return validateConfigWithErrors(x, e, options);
 }
 
 export function validateSnapshot(input: unknown): CrowdBlockSnapshot {

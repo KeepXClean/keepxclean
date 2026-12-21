@@ -983,6 +983,7 @@ export interface ExtensionMessages {
     ) => string;
     expectBoolean: (path: string) => string;
     invalidRegex: string;
+    unsafeRegex: string;
     selectAtLeastOneScope: string;
     uidNumericOnly: string;
     invalidReasonTag: string;

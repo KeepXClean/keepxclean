@@ -1,5 +1,6 @@
 import {
   applyPresetToConfig,
+  checkUserRegexSafety,
   createDefaultConfig,
   createDefaultPostXRayConfig,
   createDefaultQuickPeekConfig,
@@ -87,6 +88,7 @@ export type ValidationErrors = Pick<
   | 'invalidNumber'
   | 'expectBoolean'
   | 'invalidRegex'
+  | 'unsafeRegex'
   | 'selectAtLeastOneScope'
   | 'uidNumericOnly'
   | 'invalidReasonTag'
@@ -130,6 +132,7 @@ export const SILENT_VALIDATION_ERRORS: ValidationErrors = {
   invalidNumber: (path) => `${path}: invalid number`,
   expectBoolean: (path) => `${path}: boolean expected`,
   invalidRegex: 'Invalid regex',
+  unsafeRegex: 'Unsafe regex (catastrophic backtracking risk)',
   selectAtLeastOneScope: 'Invalid scopes',
   uidNumericOnly: 'Invalid UID',
   invalidReasonTag: 'Invalid tag',
@@ -375,9 +378,18 @@ function normalizeExcludeWordsWithErrors(
   return normalizedExclude.length > 0 ? normalizedExclude : undefined;
 }
 
+export interface KeywordValidationOptions {
+  checkRegexSafety?: boolean;
+}
+
+export interface ConfigValidationOptions {
+  checkKeywordRegexSafety?: boolean;
+}
+
 export function validateKeywordWithErrors(
   input: unknown,
-  e: ValidationErrors
+  e: ValidationErrors,
+  options?: KeywordValidationOptions
 ): KeywordRuleItem {
   const x = recordWithErrors(input, 'keyword', e);
   const pattern = stringWithErrors(x.pattern, 'keyword.pattern', e, 2000, false);
@@ -387,6 +399,12 @@ export function validateKeywordWithErrors(
       new RegExp(pattern, 'i');
     } catch {
       throw new Error(e.invalidRegex);
+    }
+    if (options?.checkRegexSafety) {
+      const safety = checkUserRegexSafety(pattern);
+      if (!safety.safe) {
+        throw new Error(e.unsafeRegex);
+      }
     }
   }
   const rawScopes = assertDenseArrayWithErrors(
@@ -795,7 +813,8 @@ export function normalizeServiceUrlWithErrors(
 
 export function validateConfigWithErrors(
   input: unknown,
-  e: ValidationErrors
+  e: ValidationErrors,
+  options?: ConfigValidationOptions
 ): FilterConfig {
   const x = recordWithErrors(input, 'config', e);
   assert(x.version === 1, e.unsupportedConfigVersion);
@@ -1251,7 +1270,9 @@ export function validateConfigWithErrors(
         e
       );
       out.rules.keywords.items = rawKeywordItems.map((item) =>
-        validateKeywordWithErrors(item, e)
+        validateKeywordWithErrors(item, e, {
+          checkRegexSafety: options?.checkKeywordRegexSafety,
+        })
       );
     }
   }

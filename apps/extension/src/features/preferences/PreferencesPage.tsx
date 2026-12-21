@@ -1541,7 +1541,11 @@ export function PreferencesPage() {
             try {
               if (file.size > 10 * 1024 * 1024)
                 throw new Error(m.preferences.fileTooLargeError);
-              setCandidate(validateConfig(JSON.parse(await file.text())));
+              setCandidate(
+                validateConfig(JSON.parse(await file.text()), {
+                  checkKeywordRegexSafety: true,
+                })
+              );
             } catch (error) {
               setImportError(
                 error instanceof SyntaxError

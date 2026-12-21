@@ -115,6 +115,8 @@ const NON_ASCII_MAX = 0xffff;
 
 const MAX_NFA_STATES = 512;
 const MAX_NFA_EDGES = 2048;
+const MAX_USER_NFA_STATES = 2048;
+const MAX_USER_NFA_EDGES = 8192;
 const MAX_CYCLE_SCC_STATES = 24;
 const MAX_CYCLIC_SCCS = 28;
 const MAX_MULTI_STATE_CYCLIC_SCCS = 4;
@@ -2568,7 +2570,9 @@ function validateAstPrepass(root: RegexAstNode, isLookaroundBody: boolean): Pars
 function compileGlushkovNfa(
   root: RegexAstNode,
   maxStates: number,
-  lookaroundMap: Map<RegexAstNode, LookaroundInfo>
+  lookaroundMap: Map<RegexAstNode, LookaroundInfo>,
+  maxEdges = MAX_NFA_EDGES,
+  allowBackrefAsWildcard = false
 ): ParseResult<CompiledGlushkovNfa> {
   let numStates = 0, totalEdges = 0, hasBackEdge = false, repLaMarkCount = 0;
   let failReason: string | null = null;
@@ -2602,7 +2606,7 @@ function compileGlushkovNfa(
     return numStates;
   };
   const addNewEdge = (u: number, v: number, m: number): boolean => {
-    if (++totalEdges > MAX_NFA_EDGES) { failReason = 'pattern automaton exceeds safe transition limit'; return false; }
+    if (++totalEdges > maxEdges) { failReason = 'pattern automaton exceeds safe transition limit'; return false; }
     edgeTo[u]!.push(v); edgeMult[u]!.push(m);
     return true;
   };
@@ -2619,7 +2623,7 @@ function compileGlushkovNfa(
   });
 
   function concatFrags(a: GlushkovFrag, b: GlushkovFrag): GlushkovFrag | null {
-    if (totalEdges + a.lastPos.length * b.firstPos.length > MAX_NFA_EDGES) {
+    if (totalEdges + a.lastPos.length * b.firstPos.length > maxEdges) {
       failReason = 'pattern automaton exceeds safe transition limit';
       return null;
     }
@@ -2663,7 +2667,16 @@ function compileGlushkovNfa(
     if (failReason !== null) return null;
     switch (node.type) {
       case 'empty': return makeEmpty();
-      case 'backref': failReason = 'backreferences are not allowed in rule packs'; return null;
+      case 'backref': {
+        if (!allowBackrefAsWildcard) {
+          failReason = 'backreferences are not allowed in rule packs';
+          return null;
+        }
+        const p = allocState(CHARSET_ANY);
+        return p < 0
+          ? null
+          : { emptyPaths: 0, firstPos: [p], firstMult: [1], lastPos: [p], lastMult: [1], entryLookbehinds: null, entryZeroWidthAssert: false };
+      }
       case 'charClass': {
         const p = allocState(node.cs);
         return p < 0
@@ -2777,7 +2790,7 @@ function compileGlushkovNfa(
         if (repLaMarkCount > beforeRepLa) {
           for (let s = beforeStates + 1; s <= numStates; s++) posHasRepeatingLaArr[s] = 1;
         }
-        if (lf.lastPos.length * lf.firstPos.length > MAX_NFA_EDGES) {
+        if (lf.lastPos.length * lf.firstPos.length > maxEdges) {
           failReason = 'pattern automaton exceeds safe transition limit';
           return null;
         }
@@ -6067,6 +6080,270 @@ export function checkRegexSafety(pattern: string): RegexSafetyResult {
  */
 export function isSafeRegexPattern(pattern: string): boolean {
   return checkRegexSafety(pattern).safe;
+}
+
+function checkUserRegexAst(
+  root: RegexAstNode,
+  isLookaroundBody: boolean
+): RegexSafetyResult {
+  let hasQuantifierOrBranching = false;
+  const lookaroundBodies: RegexAstNode[] = [];
+
+  function walk(
+    node: RegexAstNode,
+    inRepeating: boolean,
+    finiteRepeatProd: number
+  ): ParseResult<null> {
+    switch (node.type) {
+      case 'empty':
+      case 'charClass':
+        return { ok: true, value: null };
+      case 'backref':
+        if (inRepeating) {
+          return {
+            ok: false,
+            reason: 'backreference inside repeating quantifier',
+          };
+        }
+        return { ok: true, value: null };
+      case 'group':
+        return walk(node.body, inRepeating, finiteRepeatProd);
+      case 'seq':
+        for (let i = 0; i < node.items.length; i++) {
+          const r = walk(node.items[i]!, inRepeating, finiteRepeatProd);
+          if (!r.ok) return r;
+        }
+        return { ok: true, value: null };
+      case 'alt':
+        for (let i = 0; i < node.branches.length; i++) {
+          const r = walk(node.branches[i]!, inRepeating, finiteRepeatProd);
+          if (!r.ok) return r;
+        }
+        return { ok: true, value: null };
+      case 'quantifier': {
+        hasQuantifierOrBranching = true;
+        if (inRepeating && node.min !== node.max) {
+          return {
+            ok: false,
+            reason: 'nested variable quantifier inside repeating group',
+          };
+        }
+        if (
+          (node.min === 0 || node.max >= 2) &&
+          isDirectLookaroundWrapper(node.body)
+        ) {
+          return { ok: false, reason: 'quantified lookaround assertion' };
+        }
+        const nextFinite =
+          Number.isFinite(node.max) && node.max >= 2
+            ? cappedMul(
+                finiteRepeatProd,
+                node.max,
+                MAX_FINITE_QUANTIFIER_BOUND + 1
+              )
+            : finiteRepeatProd;
+        if (nextFinite > MAX_FINITE_QUANTIFIER_BOUND) {
+          return {
+            ok: false,
+            reason: 'nested finite quantifier exceeds safe repetition bound',
+          };
+        }
+        return walk(node.body, inRepeating || node.max >= 2, nextFinite);
+      }
+      case 'assertion': {
+        if (node.body === null) return { ok: true, value: null };
+        if (isLookaroundBody) {
+          return { ok: false, reason: 'nested lookaround assertion' };
+        }
+        if (inRepeating && astHasAnyQuantifier(node.body)) {
+          return {
+            ok: false,
+            reason: 'quantified lookaround inside repeating group',
+          };
+        }
+        if (node.isLookbehind && inRepeating) {
+          return {
+            ok: false,
+            reason: 'lookbehind assertion inside repeating group',
+          };
+        }
+        lookaroundBodies.push(node.body);
+        return { ok: true, value: null };
+      }
+    }
+  }
+
+  const pre = walk(root, false, 1);
+  if (!pre.ok) return { safe: false, reason: pre.reason };
+
+  for (let i = 0; i < lookaroundBodies.length; i++) {
+    const lr = checkUserRegexAst(lookaroundBodies[i]!, true);
+    if (!lr.safe) return lr;
+  }
+
+  // Acyclic patterns with zero quantifiers (e.g. large literal alternations) cannot
+  // exhibit exponential backtracking.
+  if (!hasQuantifierOrBranching) {
+    return { safe: true };
+  }
+
+  const compiled = compileGlushkovNfa(
+    root,
+    MAX_USER_NFA_STATES,
+    new Map(),
+    MAX_USER_NFA_EDGES,
+    true
+  );
+  if (!compiled.ok) return { safe: false, reason: compiled.reason };
+  const nfa = compiled.value;
+  const n = nfa.numStates;
+  if (n === 0) return { safe: true };
+
+  let reachable: Uint8Array;
+  let rawSccs: number[][];
+  let sccOf: Int32Array;
+  let isCyclicScc: Uint8Array;
+  let cyclicSccs: number[];
+  let topoOrder: number[];
+
+  if (!nfa.hasBackEdge) {
+    reachable = new Uint8Array(n + 1).fill(1);
+    rawSccs = [];
+    sccOf = new Int32Array(n + 1);
+    isCyclicScc = new Uint8Array(n);
+    cyclicSccs = [];
+    topoOrder = new Array<number>(n);
+    for (let s = 1; s <= n; s++) {
+      sccOf[s] = s - 1;
+      topoOrder[s - 1] = s;
+    }
+  } else {
+    reachable = bfsReach([0], nfa.edgeTo, n);
+    rawSccs = runTarjanScc(1, n, nfa.edgeTo, reachable);
+    sccOf = new Int32Array(n + 1).fill(-1);
+    isCyclicScc = new Uint8Array(rawSccs.length);
+    cyclicSccs = [];
+    topoOrder = [];
+    for (let cid = 0; cid < rawSccs.length; cid++) {
+      const comp = rawSccs[cid]!;
+      for (let i = 0; i < comp.length; i++) {
+        sccOf[comp[i]!] = cid;
+        topoOrder.push(comp[i]!);
+      }
+      if (
+        comp.length >= 2 ||
+        (comp.length === 1 && nfa.edgeTo[comp[0]!]!.includes(comp[0]!))
+      ) {
+        if (comp.length > MAX_CYCLE_SCC_STATES * 2) {
+          return {
+            safe: false,
+            reason: 'cyclic automaton component exceeds safe state limit',
+          };
+        }
+        isCyclicScc[cid] = 1;
+        cyclicSccs.push(cid);
+      }
+    }
+  }
+
+  // Exact product-automaton EDA check on every cyclic SCC (blocks (a|aa)+, (ab|aba)+, etc.
+  // while permitting polynomial patterns like ^.*giveaway.*$ and .+@.+\..+).
+  if (cyclicSccs.length > 0) {
+    const cycLocalIdx = new Int32Array(n + 1).fill(-1);
+    for (let ci = 0; ci < cyclicSccs.length; ci++) {
+      const cid = cyclicSccs[ci]!;
+      const comp = rawSccs[cid]!;
+      for (let i = 0; i < comp.length; i++) cycLocalIdx[comp[i]!] = i;
+      const eda = checkCyclicSccEda(comp, cid, nfa, sccOf, cycLocalIdx);
+      if (!eda.ok) return { safe: false, reason: eda.reason };
+    }
+  }
+
+  // Check for exponential finite DAG branching (e.g. a?a?a?...a?a...a or (a|a){20}).
+  const acceptMultOf = new Int32Array(n + 1);
+  for (let i = 0; i < nfa.acceptPos.length; i++) {
+    const u = nfa.acceptPos[i]!;
+    if (reachable[u] === 1) {
+      acceptMultOf[u] = cappedAdd(acceptMultOf[u]!, nfa.acceptMult[i]!);
+    }
+  }
+  const dagTo: number[][] = nfa.hasBackEdge
+    ? Array.from({ length: n + 1 }, () => [])
+    : nfa.edgeTo;
+  const dagPreds: number[][] = Array.from({ length: n + 1 }, () => []);
+  const dagPredMults: number[][] = Array.from({ length: n + 1 }, () => []);
+  let isPureTree = nfa.emptyPaths <= 1;
+  for (let u = 0; u <= n; u++) {
+    if (reachable[u] === 0) continue;
+    const uScc = u === 0 ? -1 : sccOf[u]!;
+    const tos = nfa.edgeTo[u]!;
+    const mults = nfa.edgeMult[u]!;
+    for (let i = 0; i < tos.length; i++) {
+      const v = tos[i]!;
+      if (reachable[v] === 0) continue;
+      if (!nfa.hasBackEdge || u === 0 || sccOf[v]! > uScc) {
+        if (nfa.hasBackEdge) dagTo[u]!.push(v);
+        const m = mults[i]!;
+        dagPreds[v]!.push(u);
+        dagPredMults[v]!.push(m);
+        if (dagPreds[v]!.length > 1 || m > 1) isPureTree = false;
+      }
+    }
+  }
+
+  if (!isPureTree) {
+    const mt = computeMinterms(nfa);
+    const dagRes = computeProductDagDp(
+      n,
+      topoOrder,
+      rawSccs,
+      sccOf,
+      isCyclicScc,
+      dagTo,
+      dagPreds,
+      dagPredMults,
+      acceptMultOf,
+      nfa,
+      reachable,
+      mt
+    );
+    if (dagRes.maxPathMult > MAX_DAG_PATH_MULT) {
+      return {
+        safe: false,
+        reason: 'excessive finite backtracking ambiguity',
+      };
+    }
+    if (dagRes.maxRawStatePaths > MAX_DAG_PATH_MULT) {
+      return {
+        safe: false,
+        reason: 'excessive finite variable-length backtracking paths',
+      };
+    }
+    if (dagRes.totalDagWork > MAX_DAG_TOTAL_WORK) {
+      return {
+        safe: false,
+        reason: 'excessive finite backtracking work',
+      };
+    }
+  }
+
+  return { safe: true };
+}
+
+/**
+ * User-friendly ReDoS safety check for custom keyword regexes (save & config import).
+ * Blocks catastrophic exponential backtracking (nested variable quantifiers, nullable
+ * loop bodies, cyclic EDA such as `(a|aa)+`, repeating backreferences, and exponential
+ * finite DAG branching) while allowing common user patterns such as `^.*giveaway.*$`,
+ * `.+@.+\..+`, and non-repeating backreferences (`(["']).*?\1`).
+ */
+export function checkUserRegexSafety(pattern: string): RegexSafetyResult {
+  if (typeof pattern !== 'string') {
+    return { safe: false, reason: SYNTAX_ERROR_REASON };
+  }
+  const parsed = parseRegex(pattern);
+  if (!parsed.ok) return { safe: false, reason: parsed.reason };
+  return checkUserRegexAst(parsed.value, false);
 }
 
 function utf8ByteLength(value: string): number {

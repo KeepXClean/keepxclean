@@ -338,7 +338,9 @@ function isActionReflectedInState(
         return digest(state.config) === digest(expectedRecovered);
       }
       case 'keyword.save': {
-        const normalized = validateKeyword(action.item);
+        const normalized = validateKeyword(action.item, {
+          checkRegexSafety: false,
+        });
         const found = state.config.rules.keywords.items.find(
           (k) => k.id === normalized.id
         );

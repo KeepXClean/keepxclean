@@ -169,14 +169,24 @@ export function KeywordEditor({
         durationTouched || !item
           ? computeExpiresAt(durationPreset)
           : item.expiresAt;
-      const validated = validateKeyword({
-        ...restDraft,
-        ...(exempt ? { maxFollowersExempt: Number(followers) } : {}),
-        ...(parsedExclude.length > 0 ? { excludeWords: parsedExclude } : {}),
-        ...(resolvedExpiresAt !== undefined
-          ? { expiresAt: resolvedExpiresAt }
-          : {}),
-      });
+      const unchangedLegacyRegex = Boolean(
+        !customizeSource &&
+          item &&
+          item.isRegex &&
+          restDraft.isRegex &&
+          restDraft.pattern === item.pattern
+      );
+      const validated = validateKeyword(
+        {
+          ...restDraft,
+          ...(exempt ? { maxFollowersExempt: Number(followers) } : {}),
+          ...(parsedExclude.length > 0 ? { excludeWords: parsedExclude } : {}),
+          ...(resolvedExpiresAt !== undefined
+            ? { expiresAt: resolvedExpiresAt }
+            : {}),
+        },
+        { checkRegexSafety: !unchangedLegacyRegex }
+      );
       if (customizeSource) {
         await mutate({
           type: 'cloudKeyword.customize',
