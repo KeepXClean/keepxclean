@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  checkRegexSafety,
   API_BASE_URL,
   CLOUD_KEYWORD_LANG_GROUPS,
   CLOUD_KEYWORD_PACK_CATEGORIES,
@@ -362,6 +363,14 @@ export function validateManifest(input: unknown): CloudRulesManifest {
         throw new Error(`${ruleLabel}: invalid regular expression: ${reason}`, {
           cause: error,
         });
+      }
+      // Cloud rules run on every tweet for every user, so apply the same
+      // catastrophic-backtracking guard that shared rule packs already use.
+      const safety = checkRegexSafety(rawPattern);
+      if (!safety.safe) {
+        throw new Error(
+          `${ruleLabel}: unsafe regular expression (${safety.reason ?? 'catastrophic backtracking risk'}).`
+        );
       }
     }
 
