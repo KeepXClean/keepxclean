@@ -2481,10 +2481,18 @@ async function run() {
       waitUntil: 'domcontentloaded',
     });
     await s13Prefs.waitForFunction(
-      () =>
-        document.querySelectorAll(
-          '[data-kxc-ui-clean-panel="true"] button[role="switch"]'
-        ).length === 6,
+      () => {
+        const panel = document.querySelector('[data-kxc-ui-clean-panel="true"]');
+        const disclosure = panel?.querySelector<HTMLDetailsElement>(
+          'details[data-kxc-left-nav-disclosure="true"]'
+        );
+        return (
+          panel?.querySelectorAll('button[role="switch"]').length === 18 &&
+          disclosure !== null &&
+          disclosure !== undefined &&
+          disclosure.open === false
+        );
+      },
       { timeout: 8_000 }
     );
     await sendKxcCommand(s13Prefs, {
