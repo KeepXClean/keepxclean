@@ -1,4 +1,9 @@
-import { aggregateAccount } from './aggregation';
+import { aggregateAccount, DEFAULT_MAX_VOTES_PER_ASN } from './aggregation';
+import {
+  computeReporterNetHash,
+  extractTrustedAsn,
+  normalizeIpToNetworkBucket,
+} from './network-origin';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import {
@@ -29,10 +34,15 @@ export interface Env {
   SNAPSHOT_BUCKET?: R2Bucket;
   SITE_DOMAIN?: string;
   MIN_SNAPSHOT_BLOCK_COUNT?: string;
+  MIN_SNAPSHOT_DISTINCT_ASNS?: string;
+  MAX_VOTES_PER_ASN?: string;
+  NETWORK_HASH_SALT?: string;
   IP_REPORT_LIMIT_PER_HOUR?: string;
   IP_BATCH_LIMIT_PER_HOUR?: string;
   D1_SNAPSHOT_CHUNK_SIZE?: string;
 }
+
+export { computeReporterNetHash, normalizeIpToNetworkBucket };
 
 const VALID_TAGS: BlockReasonTag[] = [
   'spam',
@@ -61,6 +71,9 @@ const SNAPSHOT_R2_KEY = 'v1/snapshot.json';
 const SNAPSHOT_CHUNK_PREFIX = 'v1/snapshot.json:part:';
 const DEFAULT_D1_SNAPSHOT_CHUNK_SIZE = 512_000;
 const RATE_LIMIT_WINDOW_MS = 3600_000;
+const DEFAULT_IP_REPORT_LIMIT_PER_HOUR = 100;
+const DEFAULT_ACTOR_REPORT_LIMIT_PER_HOUR = 80;
+const DEFAULT_MIN_SNAPSHOT_DISTINCT_ASNS = 2;
 
 interface ChunkedSnapshotManifest {
   __chunked: true;
@@ -121,6 +134,8 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
         created_at INTEGER NOT NULL,
         impersonated_uid TEXT DEFAULT NULL,
         impersonated_handle TEXT DEFAULT NULL,
+        reporter_net_hash TEXT DEFAULT NULL,
+        reporter_asn INTEGER DEFAULT NULL,
         PRIMARY KEY (target_uid, reporter_hash)
       )
     `),
@@ -147,6 +162,8 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
         top_impersonated_uid TEXT DEFAULT NULL,
         top_impersonated_handle TEXT DEFAULT NULL,
         top_impersonated_votes INTEGER NOT NULL DEFAULT 0,
+        distinct_asn_count INTEGER NOT NULL DEFAULT 0,
+        asn_tagged_objective_count INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL
       )
     `),
@@ -248,7 +265,21 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
       'impersonated_handle',
       'ALTER TABLE block_reports ADD COLUMN impersonated_handle TEXT DEFAULT NULL',
     ],
+    [
+      'reporter_net_hash',
+      'ALTER TABLE block_reports ADD COLUMN reporter_net_hash TEXT DEFAULT NULL',
+    ],
+    [
+      'reporter_asn',
+      'ALTER TABLE block_reports ADD COLUMN reporter_asn INTEGER DEFAULT NULL',
+    ],
   ]);
+
+  await db
+    .prepare(
+      'CREATE INDEX IF NOT EXISTS idx_block_reports_target_net ON block_reports(target_uid, reporter_net_hash)'
+    )
+    .run();
 
   await ensureTableColumns('account_reputation', [
     [
@@ -274,6 +305,14 @@ async function runEnsureSchema(db: D1Database): Promise<void> {
     [
       'top_impersonated_votes',
       'ALTER TABLE account_reputation ADD COLUMN top_impersonated_votes INTEGER NOT NULL DEFAULT 0',
+    ],
+    [
+      'distinct_asn_count',
+      'ALTER TABLE account_reputation ADD COLUMN distinct_asn_count INTEGER NOT NULL DEFAULT 0',
+    ],
+    [
+      'asn_tagged_objective_count',
+      'ALTER TABLE account_reputation ADD COLUMN asn_tagged_objective_count INTEGER NOT NULL DEFAULT 0',
     ],
   ]);
 }
@@ -526,6 +565,11 @@ export async function buildAndSaveSnapshot(
     minBlockCountOverride !== undefined
       ? Math.max(1, Math.floor(minBlockCountOverride))
       : defaultMinCount;
+  const minDistinctAsns = parsePositiveInt(
+    env.MIN_SNAPSHOT_DISTINCT_ASNS,
+    DEFAULT_MIN_SNAPSHOT_DISTINCT_ASNS
+  );
+  const requiredDistinctAsns = Math.min(minCount, minDistinctAsns);
 
   const rows = await env.DB.prepare(
     `SELECT
@@ -543,13 +587,21 @@ export async function buildAndSaveSnapshot(
        dominant_tag,
        top_impersonated_uid,
        top_impersonated_handle,
-       top_impersonated_votes
+       top_impersonated_votes,
+       distinct_asn_count,
+       asn_tagged_objective_count
      FROM account_reputation
      WHERE (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) >= ?
+       AND (
+         distinct_asn_count + MAX(
+           0,
+           (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) - asn_tagged_objective_count
+         )
+       ) >= ?
      ORDER BY objective_count DESC, target_uid ASC
      LIMIT 100000`
   )
-    .bind(minCount)
+    .bind(minCount, requiredDistinctAsns)
     .all<{
       target_uid: string;
       followers_count: number;
@@ -566,6 +618,8 @@ export async function buildAndSaveSnapshot(
       top_impersonated_uid: string | null;
       top_impersonated_handle: string | null;
       top_impersonated_votes: number;
+      distinct_asn_count: number;
+      asn_tagged_objective_count: number;
     }>();
 
   const statsRow = await env.DB.prepare(
@@ -598,6 +652,15 @@ export async function buildAndSaveSnapshot(
         : sanitizeNonNegativeInt(row.objective_count)
     );
     if (objectiveCount < minCount) {
+      continue;
+    }
+    const distinctAsnC = sanitizeNonNegativeInt(row.distinct_asn_count);
+    const asnTaggedObjC = Math.min(
+      objectiveCount,
+      sanitizeNonNegativeInt(row.asn_tagged_objective_count)
+    );
+    const effectiveAsnDiversity = distinctAsnC + (objectiveCount - asnTaggedObjC);
+    if (effectiveAsnDiversity < requiredDistinctAsns) {
       continue;
     }
     const isHighFollower =
@@ -941,9 +1004,65 @@ async function handleGetSnapshot(c: Context<{ Bindings: Env }>) {
 app.get('/v1/snapshot', handleGetSnapshot);
 app.get('/v1/snapshot.json', handleGetSnapshot);
 
+async function readReputationSummary(
+  db: D1Database,
+  targetUid: string,
+  fallbackCount: number,
+  fallbackTag: BlockReasonTag,
+  fallbackFollowers: number
+) {
+  const updated = await db
+    .prepare(
+      `SELECT
+         (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) AS objective_count,
+         dominant_tag,
+         followers_count,
+         top_impersonated_uid,
+         top_impersonated_handle,
+         top_impersonated_votes
+       FROM account_reputation
+       WHERE target_uid = ?`
+    )
+    .bind(targetUid)
+    .first<{
+      objective_count: number;
+      dominant_tag: string;
+      followers_count: number;
+      top_impersonated_uid: string | null;
+      top_impersonated_handle: string | null;
+      top_impersonated_votes: number;
+    }>();
+
+  const objectiveBlockCount =
+    updated !== null && updated !== undefined
+      ? sanitizeNonNegativeInt(updated.objective_count, fallbackCount)
+      : fallbackCount;
+  const dominantTag: BlockReasonTag =
+    updated?.dominant_tag &&
+    VALID_TAGS.includes(updated.dominant_tag as BlockReasonTag)
+      ? (updated.dominant_tag as BlockReasonTag)
+      : fallbackTag;
+  const effectiveFollowers =
+    updated !== null && updated !== undefined
+      ? sanitizeNonNegativeInt(updated.followers_count, fallbackFollowers)
+      : fallbackFollowers;
+  const impersonationVotes =
+    updated?.top_impersonated_uid &&
+    sanitizeNonNegativeInt(updated.top_impersonated_votes) >= 1
+      ? sanitizeNonNegativeInt(updated.top_impersonated_votes)
+      : undefined;
+
+  return {
+    objectiveBlockCount,
+    dominantTag,
+    effectiveFollowers,
+    impersonationVotes,
+  };
+}
+
 /**
  * Report a single blocked or crowd-evaluated X account to the structured reputation database.
- * Strictly stores enum tags and numeric UIDs only (zero free-text UGC).
+ * Strictly stores enum tags, numeric UIDs, and salted network hashes only (zero free-text UGC or raw IPs).
  */
 async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
   await ensureSchema(c.env.DB);
@@ -975,19 +1094,22 @@ async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
       : 'other';
 
   const ip = getActorIp(c);
-  const ipLimit = parsePositiveInt(c.env.IP_REPORT_LIMIT_PER_HOUR, 250);
+  const ipLimit = parsePositiveInt(
+    c.env.IP_REPORT_LIMIT_PER_HOUR,
+    DEFAULT_IP_REPORT_LIMIT_PER_HOUR
+  );
   const rateAllowed = await checkDualRateLimit(
     c.env.DB,
     `report_ip:${ip}`,
     ipLimit,
     `report:${ip}:${reporterHash.slice(0, 16)}`,
-    150
+    Math.min(ipLimit, DEFAULT_ACTOR_REPORT_LIMIT_PER_HOUR)
   );
   if (!rateAllowed) {
     return c.json({ ok: false, error: 'rate_limit_exceeded' }, 429);
   }
 
-  // Zero-Login Anti-Sybil Check: Only count public votes from X accounts >= 30 days old
+  // Zero-Login Anti-Sybil Check 1: Only count public votes from X accounts >= 30 days old
   const reporterAgeDays = parseFiniteNumber(body.reporterAccountAgeDays);
   if (
     !Number.isFinite(reporterAgeDays) ||
@@ -1011,6 +1133,100 @@ async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
     typeof body.targetName === 'string' && body.targetName.trim().length > 0
       ? body.targetName.slice(0, 80)
       : null;
+
+  const netHashSalt =
+    c.env.NETWORK_HASH_SALT || c.env.SITE_DOMAIN || SITE_DOMAIN;
+  const reporterNetHash = await computeReporterNetHash(ip, netHashSalt);
+  const reporterAsn = extractTrustedAsn(c.req.raw);
+  const maxVotesPerAsn = parsePositiveInt(
+    c.env.MAX_VOTES_PER_ASN,
+    DEFAULT_MAX_VOTES_PER_ASN
+  );
+
+  // Zero-Login Anti-Sybil Check 2: Network-origin uniqueness (1 effective vote per
+  // IPv4 /32 or IPv6 /48 per target) prevents rotating fake reporterUidHashes from
+  // one host/subnet to fake crowd consensus or bloat D1 block_reports.
+  const sameNetRows = await c.env.DB.prepare(
+    `SELECT reporter_hash, tag
+     FROM block_reports
+     WHERE target_uid = ? AND reporter_net_hash = ?
+     LIMIT 3`
+  )
+    .bind(targetUid, reporterNetHash)
+    .all<{ reporter_hash: string; tag: string }>();
+  const existingBySelf = (sameNetRows.results ?? []).find(
+    (row) => row.reporter_hash === reporterHash
+  );
+  const existingByOther = (sameNetRows.results ?? []).find(
+    (row) => row.reporter_hash !== reporterHash
+  );
+  const otherAlreadyObjective =
+    existingByOther !== undefined && existingByOther.tag !== 'other';
+  if (
+    !existingBySelf &&
+    existingByOther &&
+    (otherAlreadyObjective || tag === 'other')
+  ) {
+    const summary = await readReputationSummary(
+      c.env.DB,
+      targetUid,
+      0,
+      'other',
+      targetFollowers
+    );
+    return c.json({
+      ok: true,
+      countedPublicly: false,
+      isNewVote: false,
+      reason: 'network_already_voted',
+      targetUid,
+      blockCount: summary.objectiveBlockCount,
+      dominantTag: summary.dominantTag,
+      highFollowerProtected:
+        summary.effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
+      ...(summary.impersonationVotes !== undefined
+        ? { impersonationVotes: summary.impersonationVotes }
+        : {}),
+    });
+  }
+
+  // Zero-Login Anti-Sybil Check 3: Per-ASN objective vote cap prevents a single
+  // cloud/VPS ASN from dominating consensus across multiple IPs.
+  if (!existingBySelf && reporterAsn !== null && tag !== 'other') {
+    const asnRow = await c.env.DB.prepare(
+      `SELECT COUNT(DISTINCT COALESCE(NULLIF(reporter_net_hash, ''), 'legacy:' || reporter_hash)) AS cnt
+       FROM block_reports
+       WHERE target_uid = ?
+         AND reporter_asn = ?
+         AND reporter_hash != ?
+         AND tag IN ('spam', 'nsfw', 'scam', 'ad', 'bot', 'impersonation', 'ai_slop', 'crypto_shill')`
+    )
+      .bind(targetUid, reporterAsn, reporterHash)
+      .first<{ cnt: number }>();
+    if (sanitizeNonNegativeInt(asnRow?.cnt) >= maxVotesPerAsn) {
+      const summary = await readReputationSummary(
+        c.env.DB,
+        targetUid,
+        0,
+        'other',
+        targetFollowers
+      );
+      return c.json({
+        ok: true,
+        countedPublicly: false,
+        isNewVote: false,
+        reason: 'asn_vote_cap_reached',
+        targetUid,
+        blockCount: summary.objectiveBlockCount,
+        dominantTag: summary.dominantTag,
+        highFollowerProtected:
+          summary.effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
+        ...(summary.impersonationVotes !== undefined
+          ? { impersonationVotes: summary.impersonationVotes }
+          : {}),
+      });
+    }
+  }
 
   // Anti-Framing Validation for `(targetUid -> impersonatedUid)` claims
   let impersonatedUid: string | null = null;
@@ -1054,14 +1270,16 @@ async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
 
   const statements = [
     c.env.DB.prepare(
-      `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at, impersonated_uid, impersonated_handle) VALUES (?, ?, ?, 1, ?, ?, ?)`
+      `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at, impersonated_uid, impersonated_handle, reporter_net_hash, reporter_asn) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`
     ).bind(
       targetUid,
       reporterHash,
       tag,
       now,
       impersonatedUid,
-      impersonatedHandle
+      impersonatedHandle,
+      reporterNetHash,
+      reporterAsn
     ),
   ];
   if (tag !== 'other') {
@@ -1084,64 +1302,32 @@ async function handleReportVerdict(c: Context<{ Bindings: Env }>) {
       now,
       screenName,
       displayName,
-      targetFollowers
+      targetFollowers,
+      maxVotesPerAsn
     )
   );
   const results = await c.env.DB.batch(statements);
   const isNewVote = (results[0].meta?.changes ?? 0) > 0;
 
-  const updated = await c.env.DB.prepare(
-    `SELECT
-       (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) AS objective_count,
-       dominant_tag,
-       followers_count,
-       top_impersonated_uid,
-       top_impersonated_handle,
-       top_impersonated_votes
-     FROM account_reputation
-     WHERE target_uid = ?`
-  )
-    .bind(targetUid)
-    .first<{
-      objective_count: number;
-      dominant_tag: string;
-      followers_count: number;
-      top_impersonated_uid: string | null;
-      top_impersonated_handle: string | null;
-      top_impersonated_votes: number;
-    }>();
-
-  const fallbackCount = tag === 'other' ? 0 : 1;
-  const objectiveBlockCount =
-    updated !== null && updated !== undefined
-      ? sanitizeNonNegativeInt(updated.objective_count, fallbackCount)
-      : fallbackCount;
-  const dominantTag: BlockReasonTag =
-    updated?.dominant_tag &&
-    VALID_TAGS.includes(updated.dominant_tag as BlockReasonTag)
-      ? (updated.dominant_tag as BlockReasonTag)
-      : tag;
-  const effectiveFollowers =
-    updated !== null && updated !== undefined
-      ? sanitizeNonNegativeInt(updated.followers_count, targetFollowers)
-      : targetFollowers;
+  const summary = await readReputationSummary(
+    c.env.DB,
+    targetUid,
+    tag === 'other' ? 0 : 1,
+    tag,
+    targetFollowers
+  );
 
   return c.json({
     ok: true,
     countedPublicly: true,
     isNewVote,
     targetUid,
-    blockCount: objectiveBlockCount,
-    dominantTag,
+    blockCount: summary.objectiveBlockCount,
+    dominantTag: summary.dominantTag,
     highFollowerProtected:
-      effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
-    ...(updated?.top_impersonated_uid &&
-    sanitizeNonNegativeInt(updated.top_impersonated_votes) >= 1
-      ? {
-          impersonationVotes: sanitizeNonNegativeInt(
-            updated.top_impersonated_votes
-          ),
-        }
+      summary.effectiveFollowers >= HIGH_FOLLOWER_PROTECT_THRESHOLD,
+    ...(summary.impersonationVotes !== undefined
+      ? { impersonationVotes: summary.impersonationVotes }
       : {}),
   });
 }
@@ -1174,23 +1360,31 @@ app.post('/v1/blocks/unreport', async (c) => {
   }
 
   const ip = getActorIp(c);
-  const ipLimit = parsePositiveInt(c.env.IP_REPORT_LIMIT_PER_HOUR, 250);
+  const ipLimit = parsePositiveInt(
+    c.env.IP_REPORT_LIMIT_PER_HOUR,
+    DEFAULT_IP_REPORT_LIMIT_PER_HOUR
+  );
   const rateAllowed = await checkDualRateLimit(
     c.env.DB,
     `unreport_ip:${ip}`,
     ipLimit,
     `unreport:${ip}:${reporterHash.slice(0, 16)}`,
-    150
+    Math.min(ipLimit, DEFAULT_ACTOR_REPORT_LIMIT_PER_HOUR)
   );
   if (!rateAllowed) {
     return c.json({ ok: false, error: 'rate_limit_exceeded' }, 429);
   }
 
+  const maxVotesPerAsn = parsePositiveInt(
+    c.env.MAX_VOTES_PER_ASN,
+    DEFAULT_MAX_VOTES_PER_ASN
+  );
+
   await c.env.DB.batch([
     c.env.DB.prepare(
       'DELETE FROM block_reports WHERE target_uid = ? AND reporter_hash = ?'
     ).bind(targetUid, reporterHash),
-    aggregateAccount(c.env.DB, targetUid, Date.now()),
+    aggregateAccount(c.env.DB, targetUid, Date.now(), null, null, 0, maxVotesPerAsn),
   ]);
 
   return c.json({ ok: true });
@@ -1261,17 +1455,38 @@ app.post('/v1/blocks/batch-import', async (c) => {
   }
 
   const now = Date.now();
+  const netHashSalt =
+    c.env.NETWORK_HASH_SALT || c.env.SITE_DOMAIN || SITE_DOMAIN;
+  const reporterNetHash = await computeReporterNetHash(ip, netHashSalt);
+  const reporterAsn = extractTrustedAsn(c.req.raw);
+  const maxVotesPerAsn = parsePositiveInt(
+    c.env.MAX_VOTES_PER_ASN,
+    DEFAULT_MAX_VOTES_PER_ASN
+  );
   let newlyCounted = 0;
 
   // Each target's report and aggregate are committed in the same transaction.
+  // Skip inserting a duplicate row if the same network origin already reported the UID.
   for (let i = 0; i < validUids.length; i += 25) {
     const chunk = validUids.slice(i, i + 25);
     const statements = chunk.flatMap((uid) => [
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at)
-        VALUES (?, ?, 'other', 1, ?)`
-      ).bind(uid, reporterHash, now),
-      aggregateAccount(c.env.DB, uid, now),
+        `INSERT OR IGNORE INTO block_reports (target_uid, reporter_hash, tag, weight, created_at, reporter_net_hash, reporter_asn)
+         SELECT ?, ?, 'other', 1, ?, ?, ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM block_reports
+           WHERE target_uid = ? AND reporter_net_hash = ?
+         )`
+      ).bind(
+        uid,
+        reporterHash,
+        now,
+        reporterNetHash,
+        reporterAsn,
+        uid,
+        reporterNetHash
+      ),
+      aggregateAccount(c.env.DB, uid, now, null, null, 0, maxVotesPerAsn),
     ]);
     const results = await c.env.DB.batch(statements);
     for (let index = 0; index < results.length; index += 2)
@@ -1291,15 +1506,28 @@ app.post('/v1/blocks/batch-import', async (c) => {
 app.get('/v1/stats', async (c) => {
   await ensureSchema(c.env.DB);
   const minCount = parsePositiveInt(c.env.MIN_SNAPSHOT_BLOCK_COUNT, 2);
+  const minDistinctAsns = parsePositiveInt(
+    c.env.MIN_SNAPSHOT_DISTINCT_ASNS,
+    DEFAULT_MIN_SNAPSHOT_DISTINCT_ASNS
+  );
+  const requiredDistinctAsns = Math.min(minCount, minDistinctAsns);
   const stats = await c.env.DB.prepare(
     `SELECT
       COUNT(*) as total_flagged_accounts,
-      COALESCE(SUM(CASE WHEN (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) >= ? THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
+      COALESCE(SUM(CASE WHEN
+        (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) >= ?
+        AND (
+          distinct_asn_count + MAX(
+            0,
+            (spam_count + nsfw_count + scam_count + ad_count + bot_count + impersonation_count + ai_slop_count + crypto_shill_count) - asn_tagged_objective_count
+          )
+        ) >= ?
+      THEN 1 ELSE 0 END), 0) as active_crowd_blocked,
       COALESCE(SUM(block_count), 0) as total_votes
      FROM account_reputation
      WHERE block_count >= 1`
   )
-    .bind(minCount)
+    .bind(minCount, requiredDistinctAsns)
     .first<{
       total_flagged_accounts: number;
       active_crowd_blocked: number;

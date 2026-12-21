@@ -12,6 +12,8 @@ routes = [
 [vars]
 SITE_DOMAIN = "keepxclean.com"
 MIN_SNAPSHOT_BLOCK_COUNT = "2"
+MIN_SNAPSHOT_DISTINCT_ASNS = "2"
+MAX_VOTES_PER_ASN = "2"
 
 # Cron Trigger: Every 10 minutes compile D1 block counts into snapshot cache
 [triggers]

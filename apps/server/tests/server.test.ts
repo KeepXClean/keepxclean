@@ -16,7 +16,9 @@ import {
   type KeywordRuleItem,
 } from '@keepxclean/shared';
 import {
+  computeReporterNetHash,
   isDuplicateColumnError,
+  normalizeIpToNetworkBucket,
   splitIntoSurrogateSafeChunks,
 } from '../src/index';
 
@@ -24,10 +26,14 @@ interface TestEnvOverrides {
   dbBinding?: 'DB' | 'EMPTY_DB' | 'PRE0004_DB' | 'NULLABLE_LANG_DB';
   noR2?: boolean;
   MIN_SNAPSHOT_BLOCK_COUNT?: string;
+  MIN_SNAPSHOT_DISTINCT_ASNS?: string;
+  MAX_VOTES_PER_ASN?: string;
+  NETWORK_HASH_SALT?: string;
   SITE_DOMAIN?: string;
   IP_REPORT_LIMIT_PER_HOUR?: string;
   IP_BATCH_LIMIT_PER_HOUR?: string;
   D1_SNAPSHOT_CHUNK_SIZE?: string;
+  cfAsn?: number;
 }
 
 interface EsbuildLike {
@@ -56,6 +62,15 @@ export default {
       DB: selectedDb,
       ...(overrides.noR2 ? {} : { SNAPSHOT_BUCKET: env.SNAPSHOT_BUCKET }),
       MIN_SNAPSHOT_BLOCK_COUNT: overrides.MIN_SNAPSHOT_BLOCK_COUNT ?? '2',
+      ...(overrides.MIN_SNAPSHOT_DISTINCT_ASNS
+        ? { MIN_SNAPSHOT_DISTINCT_ASNS: overrides.MIN_SNAPSHOT_DISTINCT_ASNS }
+        : {}),
+      ...(overrides.MAX_VOTES_PER_ASN
+        ? { MAX_VOTES_PER_ASN: overrides.MAX_VOTES_PER_ASN }
+        : {}),
+      ...(overrides.NETWORK_HASH_SALT
+        ? { NETWORK_HASH_SALT: overrides.NETWORK_HASH_SALT }
+        : {}),
       ...(overrides.SITE_DOMAIN ? { SITE_DOMAIN: overrides.SITE_DOMAIN } : {}),
       ...(overrides.IP_REPORT_LIMIT_PER_HOUR
         ? { IP_REPORT_LIMIT_PER_HOUR: overrides.IP_REPORT_LIMIT_PER_HOUR }
@@ -84,6 +99,12 @@ export default {
           ? undefined
           : request.body,
     });
+    if (typeof overrides.cfAsn === 'number') {
+      Object.defineProperty(forwardedRequest, 'cf', {
+        value: { asn: overrides.cfAsn },
+        configurable: true,
+      });
+    }
 
     return app.fetch(forwardedRequest, effectiveEnv);
   },
@@ -196,13 +217,59 @@ describe('D1 transactional community reporting', () => {
       reporterAccountAgeDays: 365,
       tag: 'nsfw',
     };
-    expect((await post('/v1/blocks/report', body)).blockCount).toBe(1);
-    expect((await post('/v1/blocks/report', body)).isNewVote).toBe(false);
-
-    const second = await post('/v1/blocks/report', {
-      ...body,
-      reporterUidHash: 'reporter_2',
+    const first = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.1',
+      },
+      body: JSON.stringify(body),
     });
+    expect(first.status).toBe(200);
+    expect(((await first.json()) as Record<string, unknown>).blockCount).toBe(1);
+
+    const dup = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.1',
+      },
+      body: JSON.stringify(body),
+    });
+    expect(dup.status).toBe(200);
+    expect(((await dup.json()) as Record<string, unknown>).isNewVote).toBe(
+      false
+    );
+
+    // Same IP with a forged second reporterUidHash must NOT inflate consensus
+    const sameIpSybil = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.1',
+      },
+      body: JSON.stringify({ ...body, reporterUidHash: 'reporter_sybil_same_ip' }),
+    });
+    expect(sameIpSybil.status).toBe(200);
+    expect(await sameIpSybil.json()).toMatchObject({
+      ok: true,
+      countedPublicly: false,
+      isNewVote: false,
+      reason: 'network_already_voted',
+      blockCount: 1,
+    });
+
+    // Independent reporter from a distinct network DOES reach consensus
+    const secondRes = await requestWorker('/v1/blocks/report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.2',
+      },
+      body: JSON.stringify({ ...body, reporterUidHash: 'reporter_2' }),
+    });
+    expect(secondRes.status).toBe(200);
+    const second = (await secondRes.json()) as Record<string, unknown>;
     expect(second.blockCount).toBe(2);
 
     const response = await requestWorker('/v1/snapshot.json?fresh=1');
@@ -1463,11 +1530,10 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   }
 
   it('excludes pure "other" and omitted-tag reports (>= 3 reporters) from snapshot.counts and activeCrowdBlocked while preserving raw telemetry', async () => {
-    const ip = '198.51.100.11';
     const statsBefore = await fetchStats();
 
     for (let i = 1; i <= 4; i++) {
-      const rep = await postWithIp('/v1/blocks/report', ip, {
+      const rep = await postWithIp('/v1/blocks/report', `198.51.11.${i}`, {
         targetUid: '610101',
         reporterUidHash: `m2_s1a_r0${i}_hash`,
         reporterAccountAgeDays: 365,
@@ -1494,7 +1560,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     }
 
     for (let i = 1; i <= 3; i++) {
-      const rep = await postWithIp('/v1/blocks/report', ip, {
+      const rep = await postWithIp('/v1/blocks/report', `198.51.11.${10 + i}`, {
         targetUid: '610102',
         reporterUidHash: `m2_s1b_r0${i}_hash`,
         reporterAccountAgeDays: 365,
@@ -1543,11 +1609,10 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('excludes /v1/blocks/batch-import targets (>= 3 distinct importers) from both R2 and D1 snapshots and activeCrowdBlocked', async () => {
-    const ip = '198.51.100.12';
     const statsBefore = await fetchStats();
 
     for (let i = 1; i <= 4; i++) {
-      const res = await postWithIp('/v1/blocks/batch-import', ip, {
+      const res = await postWithIp('/v1/blocks/batch-import', `198.51.12.${i}`, {
         targetUids: ['610201', '610202'],
         reporterUidHash: `m2_s2_imp${i}_hash`,
         reporterAccountAgeDays: 180,
@@ -1602,10 +1667,9 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('counts only objective votes on mixed targets (2 "other" + 1 "spam" excluded; 2 "other" + 2 "spam" emits { c: 2, t: "spam" })', async () => {
-    const ip = '198.51.100.13';
     const statsBefore = await fetchStats();
 
-    const oth1 = await postWithIp('/v1/blocks/report', ip, {
+    const oth1 = await postWithIp('/v1/blocks/report', '198.51.13.1', {
       targetUid: '610301',
       reporterUidHash: 'm2_s3_oth1_hash',
       reporterAccountAgeDays: 365,
@@ -1613,7 +1677,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     });
     expect(oth1.blockCount).toBe(0);
 
-    const oth2 = await postWithIp('/v1/blocks/report', ip, {
+    const oth2 = await postWithIp('/v1/blocks/report', '198.51.13.2', {
       targetUid: '610301',
       reporterUidHash: 'm2_s3_oth2_hash',
       reporterAccountAgeDays: 365,
@@ -1621,7 +1685,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     });
     expect(oth2.blockCount).toBe(0);
 
-    const spm1 = await postWithIp('/v1/blocks/report', ip, {
+    const spm1 = await postWithIp('/v1/blocks/report', '198.51.13.3', {
       targetUid: '610301',
       reporterUidHash: 'm2_s3_spm1_hash',
       reporterAccountAgeDays: 365,
@@ -1647,7 +1711,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     const midStats = await fetchStats();
     expect(midStats.activeCrowdBlocked).toBe(statsBefore.activeCrowdBlocked);
 
-    const spm2 = await postWithIp('/v1/blocks/report', ip, {
+    const spm2 = await postWithIp('/v1/blocks/report', '198.51.13.4', {
       targetUid: '610301',
       reporterUidHash: 'm2_s3_spm2_hash',
       reporterAccountAgeDays: 365,
@@ -1758,8 +1822,9 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     });
     expect(sameReporterBatch.importedCount).toBe(0);
 
-    // 2nd reporter batch-imports 'other' first, then upgrades to 'scam'
-    const rep2Batch = await postWithIp('/v1/blocks/batch-import', ip, {
+    // 2nd independent reporter batch-imports 'other' first, then upgrades to 'scam'
+    const ip2 = '198.51.14.2';
+    const rep2Batch = await postWithIp('/v1/blocks/batch-import', ip2, {
       targetUids: ['610401'],
       reporterUidHash: 'm2_s4_rep2_hash',
       reporterAccountAgeDays: 365,
@@ -1767,7 +1832,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     expect(rep2Batch.importedCount).toBe(1);
     expect((await fetchFreshSnapshot()).counts['610401']).toBeUndefined();
 
-    const rep2Upgrade = await postWithIp('/v1/blocks/report', ip, {
+    const rep2Upgrade = await postWithIp('/v1/blocks/report', ip2, {
       targetUid: '610401',
       reporterUidHash: 'm2_s4_rep2_hash',
       reporterAccountAgeDays: 365,
@@ -1790,20 +1855,26 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('removes target from rebuilt/cached snapshot and activeCrowdBlocked when /v1/blocks/unreport drops objective_count from 2 to 1 while 2 "other" votes remain', async () => {
-    const ip = '198.51.100.15';
-
-    for (const hash of ['m2_s5_oth1_hash', 'm2_s5_oth2_hash']) {
-      await postWithIp('/v1/blocks/report', ip, {
+    const otherVoters = [
+      { ip: '198.51.15.1', hash: 'm2_s5_oth1_hash' },
+      { ip: '198.51.15.2', hash: 'm2_s5_oth2_hash' },
+    ];
+    for (const v of otherVoters) {
+      await postWithIp('/v1/blocks/report', v.ip, {
         targetUid: '610501',
-        reporterUidHash: hash,
+        reporterUidHash: v.hash,
         reporterAccountAgeDays: 365,
         tag: 'other',
       });
     }
-    for (const hash of ['m2_s5_scm1_hash', 'm2_s5_scm2_hash']) {
-      await postWithIp('/v1/blocks/report', ip, {
+    const scamVoters = [
+      { ip: '198.51.15.3', hash: 'm2_s5_scm1_hash' },
+      { ip: '198.51.15.4', hash: 'm2_s5_scm2_hash' },
+    ];
+    for (const v of scamVoters) {
+      await postWithIp('/v1/blocks/report', v.ip, {
         targetUid: '610501',
-        reporterUidHash: hash,
+        reporterUidHash: v.hash,
         reporterAccountAgeDays: 365,
         tag: 'scam',
       });
@@ -1813,7 +1884,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     expect(activeSnap.counts['610501']).toEqual({ c: 2, t: 'scam' });
     const statsActive = await fetchStats();
 
-    const unreported = await postWithIp('/v1/blocks/unreport', ip, {
+    const unreported = await postWithIp('/v1/blocks/unreport', '198.51.15.4', {
       targetUid: '610501',
       reporterUidHash: 'm2_s5_scm2_hash',
     });
@@ -1847,7 +1918,6 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('verifies all 5 objective tags (spam, nsfw, scam, ad, bot), deterministic alphabetical tie-breaking, and SQL ground-truth parity on /v1/stats', async () => {
-    const ip = '198.51.100.16';
     const statsBefore = await fetchStats();
     const objectiveTags: Array<Exclude<BlockReasonTag, 'other'>> = [
       'spam',
@@ -1860,7 +1930,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     for (let idx = 0; idx < objectiveTags.length; idx++) {
       const tag = objectiveTags[idx]!;
       const uid = `61060${idx + 1}`;
-      const r1 = await postWithIp('/v1/blocks/report', ip, {
+      const r1 = await postWithIp('/v1/blocks/report', `198.51.16.${idx * 3 + 1}`, {
         targetUid: uid,
         reporterUidHash: `m2_s6_${tag}_1_h`,
         reporterAccountAgeDays: 365,
@@ -1868,7 +1938,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       });
       expect(r1.blockCount).toBe(1);
 
-      const ro = await postWithIp('/v1/blocks/report', ip, {
+      const ro = await postWithIp('/v1/blocks/report', `198.51.16.${idx * 3 + 2}`, {
         targetUid: uid,
         reporterUidHash: `m2_s6_${tag}_o_h`,
         reporterAccountAgeDays: 365,
@@ -1877,7 +1947,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       expect(ro.blockCount).toBe(1);
       expect(ro.dominantTag).toBe(tag);
 
-      const r2 = await postWithIp('/v1/blocks/report', ip, {
+      const r2 = await postWithIp('/v1/blocks/report', `198.51.16.${idx * 3 + 3}`, {
         targetUid: uid,
         reporterUidHash: `m2_s6_${tag}_2_h`,
         reporterAccountAgeDays: 365,
@@ -1888,25 +1958,25 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     }
 
     // Deterministic alphabetical tie-breaking: 1 'spam' + 1 'ad' + 2 'other' -> { c: 2, t: 'ad' }
-    await postWithIp('/v1/blocks/report', ip, {
+    await postWithIp('/v1/blocks/report', '198.51.16.41', {
       targetUid: '610606',
       reporterUidHash: 'm2_s6_tie_spm_h',
       reporterAccountAgeDays: 365,
       tag: 'spam',
     });
-    await postWithIp('/v1/blocks/report', ip, {
+    await postWithIp('/v1/blocks/report', '198.51.16.42', {
       targetUid: '610606',
       reporterUidHash: 'm2_s6_tie_ad_h',
       reporterAccountAgeDays: 365,
       tag: 'ad',
     });
-    await postWithIp('/v1/blocks/report', ip, {
+    await postWithIp('/v1/blocks/report', '198.51.16.43', {
       targetUid: '610606',
       reporterUidHash: 'm2_s6_tie_ot1_h',
       reporterAccountAgeDays: 365,
       tag: 'other',
     });
-    const tieRes = await postWithIp('/v1/blocks/report', ip, {
+    const tieRes = await postWithIp('/v1/blocks/report', '198.51.16.44', {
       targetUid: '610606',
       reporterUidHash: 'm2_s6_tie_ot2_h',
       reporterAccountAgeDays: 365,
@@ -1949,12 +2019,11 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('preserves high-follower protection (p: true at >= 50,000 vs 49,999 boundary) without letting subjective "other" votes defeat the 5x engine threshold', async () => {
-    const ip = '198.51.100.17';
     expect(HIGH_FOLLOWER_PROTECT_THRESHOLD).toBe(50_000);
 
     // (a) High-follower creator with 5 pure 'other' reports
     for (let i = 1; i <= 5; i++) {
-      const res = await postWithIp('/v1/blocks/report', ip, {
+      const res = await postWithIp('/v1/blocks/report', `198.51.17.${i}`, {
         targetUid: '610701',
         targetFollowersCount: 60_000,
         reporterUidHash: `m2_s7a_r0${i}_hash`,
@@ -1969,7 +2038,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     for (let i = 1; i <= 15; i++) {
       const seq = String(i).padStart(2, '0');
       const tag: BlockReasonTag = i <= 3 ? 'bot' : 'other';
-      const res = await postWithIp('/v1/blocks/report', ip, {
+      const res = await postWithIp('/v1/blocks/report', `198.51.17.${20 + i}`, {
         targetUid: '610702',
         targetFollowersCount: 60_000,
         reporterUidHash: `m2_s7b_r${seq}_hash`,
@@ -1983,7 +2052,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
 
     // (c) Boundary account at 49,999 followers (< 50,000) with 2 'bot' votes
     for (let i = 1; i <= 2; i++) {
-      const res = await postWithIp('/v1/blocks/report', ip, {
+      const res = await postWithIp('/v1/blocks/report', `198.51.17.${60 + i}`, {
         targetUid: '610703',
         targetFollowersCount: 49_999,
         reporterUidHash: `m2_s7c_r0${i}_hash`,
@@ -2082,14 +2151,14 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
     });
 
     // Float followers sanitization on /v1/blocks/report
-    await postWithIp('/v1/blocks/report', ip, {
+    await postWithIp('/v1/blocks/report', '198.51.18.1', {
       targetUid: '610804',
       targetFollowersCount: 50_000.9,
       reporterUidHash: 'm2_s8_flw1_hash',
       reporterAccountAgeDays: 365,
       tag: 'ad',
     });
-    await postWithIp('/v1/blocks/report', ip, {
+    await postWithIp('/v1/blocks/report', '198.51.18.2', {
       targetUid: '610804',
       targetFollowersCount: -999,
       reporterUidHash: 'm2_s8_flw2_hash',
@@ -2214,7 +2283,6 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
   });
 
   it('aggregates v0.5.0 structured crowd verdict tags, enforces impersonation consensus thresholds, and blocks reverse burner framing', async () => {
-    const ip = '198.51.100.55';
     const fakeCloneUid = '1860000000000009999';
     const realVitalikUid = '295218901';
     const freshBurnerUid = String(
@@ -2223,7 +2291,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
 
     try {
       // 1st vote for impersonation: counted in objective count, but imp consensus requires >= 2 independent voters
-      const v1 = await postWithIp('/v1/verdicts/report', ip, {
+      const v1 = await postWithIp('/v1/verdicts/report', '198.51.55.1', {
         targetUid: fakeCloneUid,
         targetScreenName: 'VitalikButer1n',
         targetFollowersCount: 25,
@@ -2238,7 +2306,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       expect(v1.countedPublicly).toBe(true);
 
       // 2nd vote adds ai_slop -> reaches minCount=2 so account enters snapshot, still only 1 impersonation vote so imp is undefined!
-      await postWithIp('/v1/verdicts/report', ip, {
+      await postWithIp('/v1/verdicts/report', '198.51.55.2', {
         targetUid: fakeCloneUid,
         targetFollowersCount: 25,
         tag: 'ai_slop',
@@ -2256,7 +2324,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       expect(snap.counts[fakeCloneUid]?.imp).toBeUndefined();
 
       // 3rd independent voter confirms impersonation of VitalikButerin -> consensus reached (imp.c === 2)!
-      await postWithIp('/v1/blocks/report', ip, {
+      await postWithIp('/v1/blocks/report', '198.51.55.3', {
         targetUid: fakeCloneUid,
         targetFollowersCount: 25,
         tag: 'impersonation',
@@ -2282,7 +2350,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
       });
 
       // Reverse framing attack: accusing 2011 veteran realVitalikUid of impersonating a brand-new burner Snowflake UID
-      await postWithIp('/v1/verdicts/report', ip, {
+      await postWithIp('/v1/verdicts/report', '198.51.55.4', {
         targetUid: realVitalikUid,
         targetFollowersCount: 5_500_000,
         tag: 'impersonation',
@@ -2292,7 +2360,7 @@ describe('v0.3.0 crowdBlock objective-tag-only counting & anti-false-positive in
         reporterUidHash: 'v050_attacker_01',
         reporterAccountAgeDays: 120,
       });
-      await postWithIp('/v1/verdicts/report', ip, {
+      await postWithIp('/v1/verdicts/report', '198.51.55.5', {
         targetUid: realVitalikUid,
         targetFollowersCount: 5_500_000,
         tag: 'impersonation',
@@ -2373,5 +2441,239 @@ describe('atomic rate limiting', () => {
       .bind(`report_ip:${ip}`)
       .first<{ request_count: number }>();
     expect(row?.request_count).toBe(1);
+  });
+});
+
+describe('anti-Sybil network-origin & ASN diversity hardening (Issue #6)', () => {
+  const reportFrom = async (
+    ip: string,
+    body: Record<string, unknown>,
+    overrides?: TestEnvOverrides
+  ) => {
+    const res = await requestWorker(
+      '/v1/blocks/report',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': ip,
+        },
+        body: JSON.stringify(body),
+      },
+      overrides
+    );
+    expect(res.status).toBe(200);
+    return res.json() as Promise<Record<string, unknown>>;
+  };
+
+  it('normalizes IPv4, IPv4-mapped IPv6, and IPv6 /48 prefixes canonically without storing raw IPs', async () => {
+    expect(normalizeIpToNetworkBucket('203.0.113.5')).toBe('v4:203.0.113.5');
+    expect(normalizeIpToNetworkBucket('203.0.113.5:54321')).toBe('v4:203.0.113.5');
+    expect(normalizeIpToNetworkBucket('::ffff:203.0.113.5')).toBe('v4:203.0.113.5');
+    expect(normalizeIpToNetworkBucket('::FFFF:cb00:7105')).toBe('v4:203.0.113.5');
+    expect(normalizeIpToNetworkBucket('2001:db8:abcd:0001::1')).toBe(
+      'v6:2001:0db8:abcd::/48'
+    );
+    expect(normalizeIpToNetworkBucket('2001:0DB8:ABCD:ffff:1234::99')).toBe(
+      'v6:2001:0db8:abcd::/48'
+    );
+    expect(normalizeIpToNetworkBucket('[2001:db8:abcd:2::7]:443')).toBe(
+      'v6:2001:0db8:abcd::/48'
+    );
+
+    const h1 = await computeReporterNetHash('203.0.113.5', 'keepxclean.com');
+    const h2 = await computeReporterNetHash('::ffff:203.0.113.5', 'keepxclean.com');
+    const h3 = await computeReporterNetHash('203.0.113.6', 'keepxclean.com');
+    expect(h1).toHaveLength(32);
+    expect(h1).toBe(h2);
+    expect(h1).not.toBe(h3);
+    expect(h1).not.toContain('203.0.113.5');
+  });
+
+  it('blocks rotating fake reporterUidHashes from the same IPv4, IPv4-mapped IPv6, or IPv6 /48 prefix', async () => {
+    const uidV4 = '9906001';
+    const uidV6 = '9906002';
+    try {
+      const r1 = await reportFrom('198.51.200.10', {
+        targetUid: uidV4,
+        reporterUidHash: 'sybil_v4_hash_01',
+        reporterAccountAgeDays: 365,
+        tag: 'spam',
+      });
+      expect(r1).toMatchObject({ countedPublicly: true, isNewVote: true, blockCount: 1 });
+
+      // Rotating hashes on same IPv4 and IPv4-mapped IPv6 must all be rejected from consensus
+      for (const [ip, hash] of [
+        ['198.51.200.10', 'sybil_v4_hash_02'],
+        ['198.51.200.10', 'sybil_v4_hash_03'],
+        ['::ffff:198.51.200.10', 'sybil_v4_mapped_04'],
+      ] as const) {
+        const dup = await reportFrom(ip, {
+          targetUid: uidV4,
+          reporterUidHash: hash,
+          reporterAccountAgeDays: 365,
+          tag: 'scam',
+        });
+        expect(dup).toMatchObject({
+          ok: true,
+          countedPublicly: false,
+          isNewVote: false,
+          reason: 'network_already_voted',
+          blockCount: 1,
+          dominantTag: 'spam',
+        });
+      }
+
+      // Rotating IPv6 addresses inside the same /48 prefix must collapse to 1 vote
+      const v6First = await reportFrom('2001:db8:cafe:0001::1', {
+        targetUid: uidV6,
+        reporterUidHash: 'sybil_v6_hash_01',
+        reporterAccountAgeDays: 365,
+        tag: 'bot',
+      });
+      expect(v6First).toMatchObject({ countedPublicly: true, blockCount: 1 });
+
+      for (let i = 2; i <= 5; i++) {
+        const v6Dup = await reportFrom(`2001:db8:cafe:${i}000::${i}`, {
+          targetUid: uidV6,
+          reporterUidHash: `sybil_v6_hash_0${i}`,
+          reporterAccountAgeDays: 365,
+          tag: 'bot',
+        });
+        expect(v6Dup).toMatchObject({
+          countedPublicly: false,
+          reason: 'network_already_voted',
+          blockCount: 1,
+        });
+      }
+
+      // Verify raw IP is never stored and no Sybil rows bloated block_reports
+      const rows = await db
+        .prepare('SELECT reporter_net_hash FROM block_reports WHERE target_uid IN (?, ?)')
+        .bind(uidV4, uidV6)
+        .all<{ reporter_net_hash: string }>();
+      expect(rows.results).toHaveLength(2);
+      for (const row of rows.results ?? []) {
+        expect(row.reporter_net_hash).toMatch(/^[0-9a-f]{32}$/);
+      }
+
+      const snapRes = await requestWorker('/v1/snapshot.json?fresh=1', {
+        headers: { 'CF-Connecting-IP': '198.51.200.250' },
+      });
+      const snap = (await snapRes.json()) as CrowdBlockSnapshot;
+      expect(snap.counts[uidV4]).toBeUndefined();
+      expect(snap.counts[uidV6]).toBeUndefined();
+    } finally {
+      await db.batch([
+        db.prepare('DELETE FROM block_reports WHERE target_uid IN (?, ?)').bind(uidV4, uidV6),
+        db.prepare('DELETE FROM account_reputation WHERE target_uid IN (?, ?)').bind(uidV4, uidV6),
+      ]);
+    }
+  });
+
+  it('enforces per-ASN vote caps and multi-ASN snapshot diversity against multi-IP single-provider VPS farms', async () => {
+    const uidSameAsn = '9906003';
+    const uidMultiAsn = '9906004';
+    try {
+      // Attacker uses 4 distinct IPv4 addresses all inside DigitalOcean AS14061
+      const v1 = await reportFrom(
+        '198.51.201.1',
+        { targetUid: uidSameAsn, reporterUidHash: 'vps_asn_hash_01', reporterAccountAgeDays: 400, tag: 'spam' },
+        { cfAsn: 14061 }
+      );
+      expect(v1).toMatchObject({ countedPublicly: true, blockCount: 1 });
+
+      const v2 = await reportFrom(
+        '198.51.201.2',
+        { targetUid: uidSameAsn, reporterUidHash: 'vps_asn_hash_02', reporterAccountAgeDays: 400, tag: 'spam' },
+        { cfAsn: 14061 }
+      );
+      expect(v2).toMatchObject({ countedPublicly: true, blockCount: 2 });
+
+      // 3rd & 4th IPs on the same ASN hit MAX_VOTES_PER_ASN (default 2)
+      const v3 = await reportFrom(
+        '198.51.201.3',
+        { targetUid: uidSameAsn, reporterUidHash: 'vps_asn_hash_03', reporterAccountAgeDays: 400, tag: 'spam' },
+        { cfAsn: 14061 }
+      );
+      expect(v3).toMatchObject({
+        countedPublicly: false,
+        isNewVote: false,
+        reason: 'asn_vote_cap_reached',
+        blockCount: 2,
+      });
+
+      // Even though blockCount reached 2, distinct_asn_count is 1 < MIN_SNAPSHOT_DISTINCT_ASNS (2),
+      // so the target MUST stay excluded from /v1/snapshot.json!
+      const snapBeforeRes = await requestWorker('/v1/snapshot.json?fresh=1', {
+        headers: { 'CF-Connecting-IP': '198.51.201.250' },
+      });
+      const snapBefore = (await snapBeforeRes.json()) as CrowdBlockSnapshot;
+      expect(snapBefore.counts[uidSameAsn]).toBeUndefined();
+
+      // Independent reporters across 2 distinct ASNs (AS7922 + AS7018) DO enter the snapshot
+      await reportFrom(
+        '198.51.202.1',
+        { targetUid: uidMultiAsn, reporterUidHash: 'isp_a_hash_01', reporterAccountAgeDays: 400, tag: 'scam' },
+        { cfAsn: 7922 }
+      );
+      await reportFrom(
+        '198.51.202.2',
+        { targetUid: uidMultiAsn, reporterUidHash: 'isp_b_hash_02', reporterAccountAgeDays: 400, tag: 'scam' },
+        { cfAsn: 7018 }
+      );
+
+      const snapAfterRes = await requestWorker('/v1/snapshot.json?fresh=1', {
+        headers: { 'CF-Connecting-IP': '198.51.202.250' },
+      });
+      const snapAfter = (await snapAfterRes.json()) as CrowdBlockSnapshot;
+      expect(snapAfter.counts[uidSameAsn]).toBeUndefined();
+      expect(snapAfter.counts[uidMultiAsn]).toEqual({ c: 2, t: 'scam' });
+
+      // Once a legitimate reporter on a 2nd ASN also reports uidSameAsn, it enters the snapshot with capped count = 3
+      const crossAsn = await reportFrom(
+        '198.51.201.99',
+        { targetUid: uidSameAsn, reporterUidHash: 'real_isp_hash_01', reporterAccountAgeDays: 400, tag: 'spam' },
+        { cfAsn: 7922 }
+      );
+      expect(crossAsn).toMatchObject({ countedPublicly: true, blockCount: 3 });
+
+      const snapFinalRes = await requestWorker('/v1/snapshot.json?fresh=1', {
+        headers: { 'CF-Connecting-IP': '198.51.202.251' },
+      });
+      const snapFinal = (await snapFinalRes.json()) as CrowdBlockSnapshot;
+      expect(snapFinal.counts[uidSameAsn]).toEqual({ c: 3, t: 'spam' });
+    } finally {
+      await db.batch([
+        db.prepare('DELETE FROM block_reports WHERE target_uid IN (?, ?)').bind(uidSameAsn, uidMultiAsn),
+        db.prepare('DELETE FROM account_reputation WHERE target_uid IN (?, ?)').bind(uidSameAsn, uidMultiAsn),
+      ]);
+    }
+  });
+
+  it('enforces network uniqueness even under concurrent same-IP bursts with distinct fake reporter hashes', async () => {
+    const uid = '9906005';
+    try {
+      await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          reportFrom('198.51.203.77', {
+            targetUid: uid,
+            reporterUidHash: `burst_same_ip_hash_${i}_xxxx`,
+            reporterAccountAgeDays: 365,
+            tag: 'scam',
+          })
+        )
+      );
+      const row = await db
+        .prepare('SELECT block_count, scam_count FROM account_reputation WHERE target_uid = ?')
+        .bind(uid)
+        .first<{ block_count: number; scam_count: number }>();
+      expect(row).toEqual({ block_count: 1, scam_count: 1 });
+    } finally {
+      await db.batch([
+        db.prepare('DELETE FROM block_reports WHERE target_uid = ?').bind(uid),
+        db.prepare('DELETE FROM account_reputation WHERE target_uid = ?').bind(uid),
+      ]);
+    }
   });
 });
