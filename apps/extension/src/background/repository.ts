@@ -1320,6 +1320,21 @@ export async function pruneLocalTelemetryCaches(
   }
 }
 
+export async function readBadgeState() {
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.CONFIG,
+    UI_KEYS.stats,
+  ]);
+  const enabled = data[STORAGE_KEYS.CONFIG]?.enabled;
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    throw new Error('Invalid enabled setting');
+  }
+  return {
+    enabled: enabled ?? createDefaultConfig().enabled,
+    todayBlocked: rollStats(data[UI_KEYS.stats] ?? defaultStats()).todayBlocked,
+  };
+}
+
 export async function readState(): Promise<AppState> {
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.CONFIG,
@@ -1329,7 +1344,12 @@ export async function readState(): Promise<AppState> {
     STORAGE_KEYS.PROTECTED_ANCHORS,
     STORAGE_KEYS.TOP_SIGNALS,
     STORAGE_KEYS.ABOUT_ACCOUNTS,
-    ...Object.values(UI_KEYS),
+    UI_KEYS.sync,
+    UI_KEYS.cloudSync,
+    UI_KEYS.health,
+    UI_KEYS.stats,
+    UI_KEYS.operations,
+    UI_KEYS.imports,
   ]);
   const config =
     data[STORAGE_KEYS.CONFIG] === undefined
@@ -1371,7 +1391,7 @@ export async function readState(): Promise<AppState> {
 }
 
 export async function appendLogs(entries: InterceptionLogEntry[]) {
-  if (!Array.isArray(entries)) return;
+  if (!Array.isArray(entries) || !entries.length) return;
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.INTERCEPTION_LOGS,
     UI_KEYS.stats,
@@ -1410,6 +1430,7 @@ export async function appendLogs(entries: InterceptionLogEntry[]) {
     seen.add(clean.tweetId);
     fresh.push(clean);
   }
+  if (!fresh.length && data[UI_KEYS.stats]?.todayDate === localDate()) return;
   const stats = rollStats(data[UI_KEYS.stats] ?? defaultStats());
   if (
     !stats.byRule ||

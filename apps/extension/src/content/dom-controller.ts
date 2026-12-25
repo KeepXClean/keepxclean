@@ -427,6 +427,14 @@ function detectClickedMediaTrigger(
   return undefined;
 }
 
+function hasExternalNodes(nodes: NodeList): boolean {
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement && node.matches('[data-kxc-ui]')))
+      return true;
+  }
+  return false;
+}
+
 function isTweetArticle(el: Element | null | undefined): el is HTMLElement {
   if (!(el instanceof HTMLElement) || el.tagName !== 'ARTICLE') return false;
   const testId = el.getAttribute('data-testid');
@@ -2451,12 +2459,8 @@ export class DomController {
           if (!root || root.closest('[data-kxc-ui]')) return false;
           if (record.type === 'attributes') return true;
           return (
-            Array.from(record.addedNodes).some(
-              (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
-            ) ||
-            Array.from(record.removedNodes).some(
-              (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
-            )
+            hasExternalNodes(record.addedNodes) ||
+            hasExternalNodes(record.removedNodes)
           );
         });
         if (hasExternal) this.syncNavAppearance();
@@ -2885,17 +2889,12 @@ export class DomController {
             ? mutation.target
             : mutation.target.parentElement;
         if (!root || root.closest('[data-kxc-ui]')) continue;
-        const nonKxcAdded =
-          mutation.addedNodes.length === 0 ||
-          Array.from(mutation.addedNodes).some(
-            (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
-          );
-        const nonKxcRemoved =
-          mutation.removedNodes.length === 0 ||
-          Array.from(mutation.removedNodes).some(
-            (n) => !(n instanceof HTMLElement && n.matches('[data-kxc-ui]'))
-          );
-        if (!nonKxcAdded && !nonKxcRemoved) continue;
+        if (
+          mutation.type === 'childList' &&
+          !hasExternalNodes(mutation.addedNodes) &&
+          !hasExternalNodes(mutation.removedNodes)
+        )
+          continue;
         hasExternalMutation = true;
         const article = findClosestTweetArticle(root);
         if (article) this.dirty.add(article);

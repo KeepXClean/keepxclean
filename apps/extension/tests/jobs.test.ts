@@ -17,6 +17,7 @@ import {
 import {
   appendLogs,
   initializeStorage,
+  readBadgeState,
   readConfig,
   readState,
   rollStats,
@@ -250,6 +251,16 @@ describe('durable operation boundaries', () => {
       corrupt
     );
   });
+  it('reads only configuration and current statistics for the toolbar badge', async () => {
+    mock.values[UI_KEYS.stats] = { todayDate: localDate(), todayBlocked: 5 };
+    expect(await readBadgeState()).toEqual({ enabled: true, todayBlocked: 5 });
+    expect(mock.api.storage.local.get).toHaveBeenCalledWith([
+      STORAGE_KEYS.CONFIG,
+      UI_KEYS.stats,
+    ]);
+    mock.values[UI_KEYS.stats] = { todayDate: '2024-01-01', todayBlocked: 5 };
+    expect((await readBadgeState()).todayBlocked).toBe(0);
+  });
   it('does not count repeated log batches or clearing retained logs as new history', async () => {
     await initializeStorage();
     const log = {
@@ -265,7 +276,9 @@ describe('durable operation boundaries', () => {
       timestamp: Date.now(),
     };
     await appendLogs([log, log]);
+    mock.api.storage.local.set.mockClear();
     await appendLogs([log]);
+    expect(mock.api.storage.local.set).not.toHaveBeenCalled();
     await mock.api.storage.local.set({ [STORAGE_KEYS.INTERCEPTION_LOGS]: [] });
     await appendLogs([log]);
     expect(mock.values[STORAGE_KEYS.INTERCEPTION_LOGS]).toEqual([]);

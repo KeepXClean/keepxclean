@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import {
   DEFAULT_CLOUD_KEYWORDS,
+  checkRegexSafety,
   deriveAccountAgeDaysFromRestId,
   HIGH_FOLLOWER_IMPERSONATION_VOTES,
   HIGH_FOLLOWER_PROTECT_THRESHOLD,
@@ -760,6 +761,7 @@ export async function buildAndSaveSnapshot(
       }
       const isRegex = Boolean(r.is_regex);
       if (isRegex) {
+        if (!checkRegexSafety(r.pattern).safe) continue;
         try {
           new RegExp(r.pattern, 'i');
         } catch {
@@ -929,12 +931,38 @@ function isChunkedManifest(value: unknown): value is ChunkedSnapshotManifest {
   );
 }
 
+function cachedSnapshot(value: unknown): CrowdBlockSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const data = value as Partial<CrowdBlockSnapshot>;
+  if (
+    data.version !== 1 ||
+    typeof data.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(data.updatedAt)) ||
+    typeof data.domain !== 'string' ||
+    !Number.isSafeInteger(data.totalAccounts) ||
+    !Number.isSafeInteger(data.totalReports) ||
+    !data.counts ||
+    typeof data.counts !== 'object' ||
+    Array.isArray(data.counts) ||
+    !Array.isArray(data.cloudKeywords)
+  )
+    return null;
+  return data as CrowdBlockSnapshot;
+}
+
 async function readCachedSnapshot(
   env: Env
 ): Promise<CrowdBlockSnapshot | null> {
   if (env.SNAPSHOT_BUCKET) {
     const obj = await env.SNAPSHOT_BUCKET.get(SNAPSHOT_R2_KEY);
-    return obj ? obj.json<CrowdBlockSnapshot>() : null;
+    if (!obj) return null;
+    // Rebuild corrupt cache entries without masking R2 transport failures.
+    const raw = await obj.text();
+    try {
+      return cachedSnapshot(JSON.parse(raw));
+    } catch {
+      return null;
+    }
   }
   await ensureSchema(env.DB);
   const row = await env.DB.prepare(
@@ -946,7 +974,7 @@ async function readCachedSnapshot(
   try {
     const parsed: unknown = JSON.parse(row.payload);
     if (!isChunkedManifest(parsed)) {
-      return parsed as CrowdBlockSnapshot;
+      return cachedSnapshot(parsed);
     }
     const partRows = await env.DB.prepare(
       'SELECT cache_key, payload FROM snapshot_cache WHERE cache_key LIKE ?'
@@ -963,7 +991,7 @@ async function readCachedSnapshot(
       if (chunk === undefined) return null;
       ordered.push(chunk);
     }
-    return JSON.parse(ordered.join('')) as CrowdBlockSnapshot;
+    return cachedSnapshot(JSON.parse(ordered.join('')));
   } catch {
     return null;
   }
