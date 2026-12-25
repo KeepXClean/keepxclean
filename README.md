@@ -100,7 +100,7 @@ tests/e2e/         5-tier virtual-DOM scenario & adversarial verification suite
 tests/browser-e2e/ Real Chromium MV3 extension E2E suite
 ```
 
-Requires **Node.js ≥ 20** and **pnpm**:
+Use **Node.js 22.22.2+ (22.x), 24.15.0+ (24.x), or 26+** and **pnpm**:
 
 ```bash
 pnpm install

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
   CLOUD_KEYWORD_LANG_GROUPS,
   createDefaultConfig,
@@ -146,13 +146,15 @@ let nullableLangDb: D1Database;
 
 beforeAll(async () => {
   const bundledScript = await bundleWorkerForTest();
-  mf = new Miniflare({
-    modules: true,
-    script: bundledScript,
-    compatibilityDate: '2025-02-01',
-    d1Databases: ['DB', 'EMPTY_DB', 'PRE0004_DB', 'NULLABLE_LANG_DB'],
-    r2Buckets: ['SNAPSHOT_BUCKET'],
-  });
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: bundledScript,
+      compatibilityDate: '2025-02-01',
+      d1Databases: ['DB', 'EMPTY_DB', 'PRE0004_DB', 'NULLABLE_LANG_DB'],
+      r2Buckets: ['SNAPSHOT_BUCKET'],
+    })
+  );
   db = (await mf.getD1Database('DB')) as unknown as D1Database;
   pre0004Db = (await mf.getD1Database('PRE0004_DB')) as unknown as D1Database;
   nullableLangDb = (await mf.getD1Database(
@@ -173,9 +175,9 @@ async function requestWorker(
   } = {},
   overrides?: TestEnvOverrides
 ) {
-  const headers = new Headers(init.headers);
+  const headers = { ...init.headers };
   if (overrides) {
-    headers.set('x-test-env', JSON.stringify(overrides));
+    headers['x-test-env'] = JSON.stringify(overrides);
   }
   return mf.dispatchFetch(`http://localhost${pathname}`, {
     method: init.method ?? 'GET',
