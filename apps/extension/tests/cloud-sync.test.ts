@@ -1432,7 +1432,7 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     // Disable sync and verify BUG-C1-3: scheduleCloudSyncPush disarms its 1500ms timer cleanly
     await disableCloudSync();
     vi.useFakeTimers();
-    const syncSetSpy = vi.spyOn(env.api.storage.sync, 'set');
+    const syncSetSpy = env.api.storage.sync.set.mockClear();
     try {
       scheduleCloudSyncPush();
       // Let readCloudSyncMeta().then(...) microtask chain settle
