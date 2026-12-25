@@ -180,6 +180,59 @@ describe('page-interceptor XHR subclass & fetch Response hardening', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not treat nested or imprecise account IDs as real accounts', async () => {
+    document.cookie = 'twid=u%3D777001';
+    document.cookie = 'ct0=mock-session';
+    const upstream = vi.fn(async () =>
+      Response.json({
+        ids: ['1234567890123456789', 123, ['456'], Number.MAX_SAFE_INTEGER + 1],
+        next_cursor_str: '0',
+        id_str: ['456'],
+        blocking: true,
+        muting: true,
+      })
+    );
+    window.fetch = upstream;
+    main();
+    const send = (command: string) =>
+      new Promise<{ ids?: string[]; ok: boolean; code?: string }>((resolve) => {
+        const requestId = 'test-' + command;
+        const handler = (event: Event) => {
+          const result = (event as CustomEvent).detail;
+          if (result.requestId !== requestId) return;
+          window.removeEventListener('KXC_MAIN_RESULT', handler);
+          resolve(result);
+        };
+        window.addEventListener('KXC_MAIN_RESULT', handler);
+        window.dispatchEvent(
+          new CustomEvent('KXC_MAIN_COMMAND', {
+            detail: {
+              command,
+              requestId,
+              expectedViewer: '777001',
+              targetUid: '456',
+            },
+          })
+        );
+      });
+    try {
+      for (const command of ['FETCH_EXISTING_BLOCKS', 'FETCH_EXISTING_MUTES']) {
+        const page = await send(command);
+        expect(page.ok).toBe(true);
+        expect(page.ids).toEqual(['1234567890123456789', '123', '', '']);
+      }
+      for (const command of ['NATIVE_BLOCK_USER', 'NATIVE_MUTE_USER']) {
+        expect(await send(command)).toMatchObject({
+          ok: false,
+          code: 'UNCONFIRMED',
+        });
+      }
+    } finally {
+      document.cookie = 'twid=; Max-Age=0';
+      document.cookie = 'ct0=; Max-Age=0';
+    }
+  });
+
   function syncBlockConfig() {
     const config = createDefaultConfig('standard');
     config.interceptionMode = 'strip';

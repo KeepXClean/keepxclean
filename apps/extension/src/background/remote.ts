@@ -1,5 +1,6 @@
 import {
   API_BASE_URL,
+  checkRegexSafety,
   CDN_SNAPSHOT_URL,
   STORAGE_KEYS,
   type FilterConfig,
@@ -38,7 +39,9 @@ export async function fetchJson(
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : { body: JSON.stringify(body), redirect: 'error' as const }),
       signal: controller.signal,
       credentials: 'omit',
     });
@@ -52,9 +55,21 @@ export async function fetchJson(
     clearTimeout(timer);
   }
 }
-export async function post(config: FilterConfig, path: string, body: unknown) {
+export async function prepareCommunityPost(config: FilterConfig) {
   await checkServicePermission(config);
-  return fetchJson(`${config.customApiBaseUrl || API_BASE_URL}${path}`, body);
+  // Viewer confirmation and permission checks can outlive a settings change.
+  const latest = await readConfig();
+  const e = getErrors(latest.locale);
+  assert(latest.enableCrowdReport, e.crowdReportDisabledRemaining);
+  assert(
+    latest.customApiBaseUrl === config.customApiBaseUrl,
+    e.serviceUrlChanged
+  );
+  const base = latest.customApiBaseUrl || API_BASE_URL;
+  return {
+    latest,
+    post: (path: string, body: unknown) => fetchJson(`${base}${path}`, body),
+  };
 }
 let syncing: Promise<void> | undefined;
 export function refreshSnapshot(): Promise<void> {
@@ -80,6 +95,11 @@ export function refreshSnapshot(): Promise<void> {
       try {
         await checkServicePermission(config);
         const snapshot = validateSnapshot(await fetchJson(url));
+        // Check incoming rules once, before caching them for every open tab.
+        for (const item of snapshot.cloudKeywords) {
+          if (item.isRegex)
+            assert(checkRegexSafety(item.pattern).safe, e.unsafeRegex);
+        }
         await enqueue(async () => {
           const latest = await readConfig();
           assert(

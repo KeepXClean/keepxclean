@@ -18,6 +18,7 @@ import {
   digest,
   errorText,
   isNotFoundError,
+  isPermanentBlock,
   isUnconfirmedError,
   notFoundError,
   UI_KEYS,
@@ -40,7 +41,7 @@ import {
   readState,
   writeConfig,
 } from './repository';
-import { post } from './remote';
+import { prepareCommunityPost } from './remote';
 
 export const TIMED_MUTE_PRUNE_ALARM = 'kxc-timed-mute-prune';
 
@@ -226,12 +227,13 @@ export async function startBlock(
     impersonated.followers >= 0
       ? impersonated.followers
       : undefined;
-  const op = await enqueue(async () => {
+  return enqueue(async () => {
     const config = await readConfig(),
       list = await getOperations();
     const active = list.find(
       (x) =>
         x.entry.uid === entry.uid &&
+        config.localBlocklistUids[entry.uid]?.addedAt === x.entry.addedAt &&
         x.tabId === tabId &&
         !x.cancelled &&
         (x.nativeX === 'pending' ||
@@ -240,7 +242,7 @@ export async function startBlock(
           x.community === 'running' ||
           x.undoUntil > Date.now())
     );
-    if (active) return active;
+    if (active) return active.id;
     const viewer = (await chrome.storage.local.get(UI_KEYS.viewers))[
       UI_KEYS.viewers
     ]?.[String(tabId)] as ViewerProfile | undefined;
@@ -303,12 +305,12 @@ export async function startBlock(
       [UI_KEYS.operations]: [operation, ...retained],
     });
     scheduleNextTimedMuteAlarm(config);
-    return operation;
+    schedule(operation);
+    return operation.id;
   });
-  schedule(op);
-  return op.id;
 }
 function schedule(op: Operation) {
+  if (op.nativeX !== 'pending' && op.community !== 'pending') return;
   const when = Math.max(Date.now() + 20, op.undoUntil);
   void chrome.alarms.create(`kxc-op-${op.id}`, { when });
   setTimeout(
@@ -319,8 +321,18 @@ function schedule(op: Operation) {
   );
 }
 const running = new Set<string>();
+const rerunPending = new Set<string>();
+function isCurrentBlock(config: FilterConfig, entry: AccountListEntry) {
+  const current = config.localBlocklistUids[entry.uid];
+  return isPermanentBlock(current) && current?.addedAt === entry.addedAt;
+}
+
 export async function runOperation(id: string, only?: 'nativeX' | 'community') {
-  if (running.has(id)) return;
+  if (running.has(id)) {
+    // An explicit retry can arrive while the other stage is still running.
+    if (only) rerunPending.add(id);
+    return;
+  }
   running.add(id);
   try {
     for (const stage of (only ? [only] : ['nativeX', 'community']) as (
@@ -347,6 +359,19 @@ export async function runOperation(id: string, only?: 'nativeX' | 'community') {
           const config = await readConfig();
           const e = getErrors(config.locale);
           const syncMode = resolveNativeXSyncMode(config);
+          // The account or the requested action can change during undo or a retry.
+          if (
+            !isCurrentBlock(config, op.entry) ||
+            (stage === 'nativeX' &&
+              op.nativeAction &&
+              syncMode !== 'none' &&
+              op.nativeAction !== syncMode)
+          ) {
+            await updateOperation(id, (x) => {
+              x[stage] = 'cancelled';
+            });
+            break;
+          }
           if (
             stage === 'nativeX'
               ? syncMode === 'none'
@@ -387,8 +412,15 @@ export async function runOperation(id: string, only?: 'nativeX' | 'community') {
             });
           } else {
             const viewer = await viewerFor(op.tabId, op.viewerUid);
+            const { latest, post } = await prepareCommunityPost(config);
+            if (!isCurrentBlock(latest, op.entry)) {
+              await updateOperation(id, (x) => {
+                x.community = 'cancelled';
+              });
+              break;
+            }
             const reportedTag = op.entry.tag ?? 'other';
-            const result = await post(config, '/v1/blocks/report', {
+            const result = await post('/v1/blocks/report', {
               targetUid: op.entry.uid,
               targetScreenName: op.entry.screenName,
               targetName: op.entry.name,
@@ -439,7 +471,8 @@ export async function runOperation(id: string, only?: 'nativeX' | 'community') {
     }
   } finally {
     running.delete(id);
-    await chrome.alarms.clear(`kxc-op-${id}`);
+    if (rerunPending.delete(id)) await runOperation(id);
+    else await chrome.alarms.clear(`kxc-op-${id}`);
   }
 }
 export async function undoBlock(id: string) {
@@ -630,7 +663,8 @@ export async function submitVerdict(params: {
     targetTabId = tabs[0]?.id;
   }
   const viewer = await viewerFor(targetTabId);
-  const result = await post(config, '/v1/verdicts/report', {
+  const { post } = await prepareCommunityPost(config);
+  const result = await post('/v1/verdicts/report', {
     targetUid: params.targetUid,
     targetScreenName:
       typeof params.targetScreenName === 'string'
@@ -714,7 +748,13 @@ export async function startImport(
       e.tabImportAlreadyRunning
     );
     await chrome.storage.local.set({
-      [UI_KEYS.imports]: [job, ...list.slice(0, 9)],
+      [UI_KEYS.imports]: [
+        job,
+        ...list.filter(
+          (x, index) =>
+            index < 9 || ['reading', 'saving', 'sharing'].includes(x.status)
+        ),
+      ],
     });
   });
   void readImport(job.id);
@@ -778,7 +818,7 @@ export async function applyImport(
   share: boolean,
   moveConflicts: boolean
 ) {
-  await readConfig();
+  const initialConfig = await readConfig();
   const e0 = getActiveErrors();
   const preview = (await getImports()).find((x) => x.id === id);
   assert(preview?.status === 'preview', e0.rereadPreviewRequired);
@@ -799,20 +839,23 @@ export async function applyImport(
       e.rereadPreviewRequired
     );
     assert(!share || config.enableCrowdReport, e.enableCrowdReportFirst);
-    const selected: string[] = [];
+    assert(
+      !share || config.customApiBaseUrl === initialConfig.customApiBaseUrl,
+      e.serviceUrlChanged
+    );
+    const importReason =
+      job.source === 'mutes'
+        ? IMPORTED_MUTES_REASON_DICT[resolveLocale(config.locale)]
+        : e.importedFromXReason;
     for (const uid of job.ids) {
       const existingBlock = config.localBlocklistUids[uid];
       if (
-        (existingBlock && !existingBlock.expiresAt) ||
+        isPermanentBlock(existingBlock) ||
         (config.whitelistUids[uid] && !moveConflicts)
       ) {
         job.skipped++;
         continue;
       }
-      const importReason =
-        job.source === 'mutes'
-          ? IMPORTED_MUTES_REASON_DICT[resolveLocale(config.locale)]
-          : e.importedFromXReason;
       delete config.whitelistUids[uid];
       config.localBlocklistUids[uid] = {
         uid,
@@ -822,9 +865,7 @@ export async function applyImport(
       };
       job.localAdded++;
     }
-    for (const uid of job.ids)
-      if (!config.whitelistUids[uid]) selected.push(uid);
-    job.ids = share ? selected : [];
+    job.ids = share ? job.ids.filter((uid) => !config.whitelistUids[uid]) : [];
     job.status = share ? 'sharing' : 'done';
     await chrome.storage.local.set({
       [STORAGE_KEYS.CONFIG]: config,
@@ -832,31 +873,36 @@ export async function applyImport(
     });
     return job;
   });
-  if (share) void shareImport(job.id);
+  if (share) void shareImport(job, initialConfig);
   return job.id;
 }
-async function shareImport(id: string, retry = false) {
-  let job = (await getImports()).find((x) => x.id === id)!;
-  const batches = retry
-    ? job.failedBatches
-    : Array.from({ length: Math.ceil(job.ids.length / 500) }, (_, i) =>
-        job.ids.slice(i * 500, (i + 1) * 500)
-      );
-  await updateImport(id, (x) => {
-    x.failedBatches = [];
-    x.status = 'sharing';
-    x.error = undefined;
-  });
-  for (let i = 0; i < batches.length; i++) {
-    job = (await getImports()).find((x) => x.id === id)!;
-    if (job.cancelRequested) break;
+async function shareImport(
+  job: ImportJob,
+  config: FilterConfig,
+  retryBatches?: string[][]
+) {
+  const id = job.id;
+  const batches =
+    retryBatches ??
+    Array.from({ length: Math.ceil(job.ids.length / 500) }, (_, i) =>
+      job.ids.slice(i * 500, (i + 1) * 500)
+    );
+  for (const batch of batches) {
+    let targets = batch;
     try {
-      const config = await readConfig();
-      const e = getErrors(config.locale);
-      assert(config.enableCrowdReport, e.crowdReportDisabledRemaining);
       const viewer = await viewerFor(job.tabId, job.viewerUid);
-      const response = await post(config, '/v1/blocks/batch-import', {
-        targetUids: batches[i],
+      // Viewer confirmation may take several seconds. Recheck consent and the
+      // current list immediately before submitting, including on manual retry.
+      const { latest, post } = await prepareCommunityPost(config);
+      const current = (await getImports()).find((x) => x.id === id);
+      if (current?.status !== 'sharing' || current.cancelRequested) return;
+      const e = getErrors(latest.locale);
+      targets = batch.filter((uid) =>
+        isPermanentBlock(latest.localBlocklistUids[uid])
+      );
+      if (!targets.length) continue;
+      const response = await post('/v1/blocks/batch-import', {
+        targetUids: targets,
         reporterUidHash: viewer.reporterHash,
         reporterAccountAgeDays: viewer.accountAgeDays,
       });
@@ -865,20 +911,23 @@ async function shareImport(id: string, retry = false) {
           typeof response.countedPublicly === 'boolean' &&
           Number.isInteger(response.importedCount) &&
           Number(response.importedCount) >= 0 &&
-          Number(response.importedCount) <= batches[i].length,
+          Number(response.importedCount) <= targets.length,
         e.batchResponseInvalid
       );
-      await updateImport(id, (x) => {
+      const updated = await updateImport(id, (x) => {
         x.communityAdded += Number(response.importedCount);
         x.communityNotCounted +=
-          batches[i].length - Number(response.importedCount);
+          targets.length - Number(response.importedCount);
         x.completedBatches++;
       });
+      if (updated.cancelRequested) return;
     } catch (error) {
-      await updateImport(id, (x) => {
-        x.failedBatches.push(batches[i]);
+      const updated = await updateImport(id, (x) => {
+        if (x.cancelRequested) return;
+        x.failedBatches.push(targets);
         x.error = errorText(error);
       });
+      if (updated.cancelRequested) return;
     }
   }
   await updateImport(id, (x) => {
@@ -891,18 +940,23 @@ export async function cancelImport(id: string) {
     x.cancelRequested = true;
     x.status = 'cancelled';
     x.ids = [];
+    x.failedBatches = [];
   });
 }
 export async function retryImport(id: string) {
-  await readConfig();
+  const config = await readConfig();
   const e = getActiveErrors();
-  const job = (await getImports()).find((x) => x.id === id);
-  assert(job?.status === 'done' && job.failedBatches.length, e.noRetryableBatches);
+  assert(config.enableCrowdReport, e.enableCrowdReportFirst);
   // A manual retry is explicit; server deduplicates each target/reporter pair.
-  await updateImport(id, (x) => {
+  let batches: string[][] = [];
+  const job = await updateImport(id, (x) => {
+    assert(x.status === 'done' && x.failedBatches.length, e.noRetryableBatches);
+    batches = x.failedBatches;
+    x.failedBatches = [];
+    x.error = undefined;
     x.status = 'sharing';
   });
-  void shareImport(id, true);
+  void shareImport(job, config, batches);
 }
 export async function resolveAccount(
   rawQuery: string,

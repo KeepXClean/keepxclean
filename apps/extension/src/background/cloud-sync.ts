@@ -23,6 +23,7 @@ import {
 } from '../services/model';
 import { PROTO_POLLUTION_KEYS, SCENE_MODE_KEYS } from '../services/schema';
 import { assert, record, validateConfig } from '../services/validation';
+import { scheduleNextTimedMuteAlarm } from './jobs';
 import {
   enqueue,
   readCloudSyncMeta,
@@ -192,6 +193,10 @@ export function reassembleSyncChunks(
 ): ReassembleResult {
   const e = getActiveErrors();
   if (!hasOwn(records, SYNC_META_KEY) || records[SYNC_META_KEY] === undefined) {
+    // A new device can receive the first chunks before the manifest.
+    if (Object.keys(records).some((key) => CHUNK_KEY_RE.test(key))) {
+      return { status: 'incomplete' };
+    }
     return { status: 'empty' };
   }
   const rawMeta = records[SYNC_META_KEY];
@@ -284,7 +289,9 @@ export function validateSyncedPayload(raw: unknown): SyncedConfigPayload {
       delete candidate.showSidebarNavEntry;
     }
   }
-  const validated = validateConfig(candidate);
+  const validated = validateConfig(candidate, {
+    checkKeywordRegexSafety: true,
+  });
   return extractSyncedPayload(validated);
 }
 
@@ -612,7 +619,13 @@ async function readRemoteSyncPayload(): Promise<RemoteReadResult> {
   if (!syncArea) {
     return { kind: 'invalid', error: e.cloudSyncUnavailable };
   }
-  const records = (await syncArea.get(null)) as Record<string, unknown>;
+  return decodeRemoteSyncPayload(await syncArea.get(null));
+}
+
+async function decodeRemoteSyncPayload(
+  records: Record<string, unknown>
+): Promise<RemoteReadResult> {
+  const e = getActiveErrors();
   const reassembled = reassembleSyncChunks(records);
   if (reassembled.status === 'empty') return { kind: 'empty' };
   if (reassembled.status === 'incomplete') return { kind: 'incomplete' };
@@ -643,6 +656,12 @@ function ensureDeviceId(meta: CloudSyncMeta): string {
   return typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID()
     : `kxc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function writeSyncedConfig(config: FilterConfig) {
+  // Avoid a sync echo, but keep the local expiration alarm in step with the rules.
+  const saved = await writeConfig(config, { skipCloudSync: true });
+  scheduleNextTimedMuteAlarm(saved);
 }
 
 async function pushLocalPayload(
@@ -703,78 +722,74 @@ async function pushLocalPayload(
     return exceeded;
   }
 
-  let staleKeys: string[] = [];
+  let staleKeys: string[];
   try {
-    const existing = (await syncArea.get(null)) as Record<string, unknown>;
+    // The storage change event can be queued behind this push. Read the
+    // committed version before replacing anything, even on a manual push.
+    const existing = await syncArea.get(null);
+    const remote = await decodeRemoteSyncPayload(existing);
+    if (remote.kind === 'invalid' || remote.kind === 'incomplete') {
+      const failed: CloudSyncMeta = {
+        ...currentMeta,
+        status: 'error',
+        error: e.cloudSyncCorruptRemote,
+      };
+      await writeCloudSyncMeta(failed);
+      return failed;
+    }
+    if (remote.kind === 'ok') {
+      const expected =
+        currentMeta.status === 'conflict' && currentMeta.pendingRemote
+          ? await sha256Hex(canonicalJson(currentMeta.pendingRemote))
+          : currentMeta.lastSyncedSha256;
+      if (remote.meta.sha256 !== sha256 && remote.meta.sha256 !== expected) {
+        const canonical = await sha256Hex(canonicalJson(remote.payload));
+        if (canonical !== sha256 && canonical !== expected) {
+          return recordSyncConflict(currentMeta, remote);
+        }
+      }
+    }
     staleKeys = Object.keys(existing).filter((key) => {
       const m = CHUNK_KEY_RE.exec(key);
       return m !== null && Number(m[1]) >= chunks.length;
     });
-  } catch {
-    // Ignore stale key inspection errors; proceed with atomic set
-  }
-
-  try {
-    await syncArea.set(batch);
+    try {
+      await syncArea.set(batch);
+    } catch (err) {
+      // Retrying after deleting a chunk referenced by the old manifest can
+      // destroy the last readable backup if the second write also fails.
+      if (!isTotalQuotaError(errorText(err), err) || remote.kind !== 'ok')
+        throw err;
+      const orphans = staleKeys.filter(
+        (key) =>
+          Number(key.slice(SYNC_CHUNK_PREFIX.length)) >= remote.meta.chunks
+      );
+      if (!orphans.length) throw err;
+      await syncArea.remove(orphans);
+      await syncArea.set(batch);
+    }
   } catch (err) {
     const msg = errorText(err);
-    if (isTotalQuotaError(msg, err) && staleKeys.length > 0) {
-      try {
-        await syncArea.remove(staleKeys);
-        staleKeys = [];
-        await syncArea.set(batch);
-      } catch (retryErr) {
-        const retryMsg = errorText(retryErr);
-        const degraded: CloudSyncMeta = isStorageQuotaError(retryMsg, retryErr)
-          ? {
-              ...currentMeta,
-              deviceId,
-              status: 'quota_exceeded',
-              bytesUsed: totalBytes,
-              chunkCount: chunks.length,
-              error: e.cloudSyncQuotaExceeded,
-              pendingRemote: undefined,
-              remoteUpdatedAt: undefined,
-            }
-          : {
-              ...currentMeta,
-              deviceId,
-              status: 'error',
-              error: e.cloudSyncFailed(retryMsg),
-              pendingRemote: undefined,
-              remoteUpdatedAt: undefined,
-            };
-        await writeCloudSyncMeta(degraded);
-        return degraded;
-      }
-    } else {
-      const degraded: CloudSyncMeta = isStorageQuotaError(msg, err)
-        ? {
-            ...currentMeta,
-            deviceId,
-            status: 'quota_exceeded',
-            bytesUsed: totalBytes,
-            chunkCount: chunks.length,
-            error: e.cloudSyncQuotaExceeded,
-            pendingRemote: undefined,
-            remoteUpdatedAt: undefined,
-          }
-        : {
-            ...currentMeta,
-            deviceId,
-            status: 'error',
-            error: e.cloudSyncFailed(msg),
-            pendingRemote: undefined,
-            remoteUpdatedAt: undefined,
-          };
-      await writeCloudSyncMeta(degraded);
-      return degraded;
-    }
+    const quota = isStorageQuotaError(msg, err);
+    const degraded: CloudSyncMeta = {
+      ...currentMeta,
+      deviceId,
+      status: quota ? 'quota_exceeded' : 'error',
+      ...(quota ? { bytesUsed: totalBytes, chunkCount: chunks.length } : {}),
+      error: quota ? e.cloudSyncQuotaExceeded : e.cloudSyncFailed(msg),
+      pendingRemote: undefined,
+      remoteUpdatedAt: undefined,
+    };
+    await writeCloudSyncMeta(degraded);
+    return degraded;
   }
 
   if (staleKeys.length > 0) {
     try {
-      await syncArea.remove(staleKeys);
+      const latest = (await syncArea.get(SYNC_META_KEY))[SYNC_META_KEY];
+      if (latest?.sha256 === sha256 && latest.deviceId === deviceId) {
+        await syncArea.remove(staleKeys);
+      }
     } catch {
       // Non-fatal trailing cleanup failure does not invalidate committed chunks
     }
@@ -854,20 +869,27 @@ export async function enableCloudSync(): Promise<CloudSyncMeta> {
       return synced;
     }
 
-    const conflict: CloudSyncMeta = {
-      ...currentMeta,
-      deviceId,
-      enabled: false,
-      status: 'conflict',
-      pendingRemote: remote.payload,
-      remoteUpdatedAt: remote.meta.updatedAt,
-      bytesUsed: remote.bytesUsed,
-      chunkCount: remote.meta.chunks,
-      error: undefined,
-    };
-    await writeCloudSyncMeta(conflict);
-    return conflict;
+    return recordSyncConflict({ ...currentMeta, deviceId }, remote);
   });
+}
+
+async function recordSyncConflict(
+  currentMeta: CloudSyncMeta,
+  remote: Extract<RemoteReadResult, { kind: 'ok' }>
+): Promise<CloudSyncMeta> {
+  clearPendingSchedule();
+  const conflict: CloudSyncMeta = {
+    ...currentMeta,
+    enabled: false,
+    status: 'conflict',
+    pendingRemote: remote.payload,
+    remoteUpdatedAt: remote.meta.updatedAt,
+    bytesUsed: remote.bytesUsed,
+    chunkCount: remote.meta.chunks,
+    error: undefined,
+  };
+  await writeCloudSyncMeta(conflict);
+  return conflict;
 }
 
 export async function resolveCloudSync(
@@ -889,14 +911,7 @@ export async function resolveCloudSync(
     const deviceId = ensureDeviceId(currentMeta);
 
     if (strategy === 'local') {
-      return pushLocalPayload(config, {
-        ...currentMeta,
-        deviceId,
-        enabled: false,
-        pendingRemote: undefined,
-        remoteUpdatedAt: undefined,
-        error: undefined,
-      });
+      return pushLocalPayload(config, { ...currentMeta, deviceId });
     }
 
     const freshRemote = await readRemoteSyncPayload();
@@ -916,7 +931,7 @@ export async function resolveCloudSync(
 
     if (strategy === 'remote') {
       const nextConfig = applySyncedPayloadToLocal(config, remotePayload);
-      await writeConfig(nextConfig, { skipCloudSync: true });
+      await writeSyncedConfig(nextConfig);
       const appliedHash = await sha256Hex(
         canonicalJson(extractSyncedPayload(nextConfig))
       );
@@ -942,14 +957,11 @@ export async function resolveCloudSync(
       remotePayload
     );
     const nextConfig = applySyncedPayloadToLocal(config, mergedPayload);
-    await writeConfig(nextConfig, { skipCloudSync: true });
+    await writeSyncedConfig(nextConfig);
     return pushLocalPayload(nextConfig, {
       ...currentMeta,
       deviceId,
-      enabled: false,
-      pendingRemote: undefined,
-      remoteUpdatedAt: undefined,
-      error: undefined,
+      pendingRemote: remotePayload,
     });
   });
 }
@@ -1093,23 +1105,13 @@ async function pullRemoteIfEnabledLocked(): Promise<void> {
       ? localHash !== currentMeta.lastSyncedSha256
       : currentMeta.status === 'error';
   if (hasUnpushedLocalChanges) {
-    clearPendingSchedule();
-    await writeCloudSyncMeta({
-      ...currentMeta,
-      enabled: false,
-      status: 'conflict',
-      pendingRemote: remote.payload,
-      remoteUpdatedAt: remote.meta.updatedAt,
-      bytesUsed: remote.bytesUsed,
-      chunkCount: remote.meta.chunks,
-      error: undefined,
-    });
+    await recordSyncConflict(currentMeta, remote);
     return;
   }
 
   clearPendingSchedule();
   const next = applySyncedPayloadToLocal(local, remote.payload);
-  await writeConfig(next, { skipCloudSync: true });
+  await writeSyncedConfig(next);
   await writeCloudSyncMeta({
     ...currentMeta,
     enabled: true,

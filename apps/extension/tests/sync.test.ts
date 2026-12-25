@@ -11,6 +11,30 @@ import { UI_KEYS } from '../src/services/model';
 import { mockChrome } from './mock-chrome';
 afterEach(() => vi.unstubAllGlobals());
 describe('snapshot truth and selected origin', () => {
+  it('keeps the last good snapshot if a service returns an unsafe keyword', async () => {
+    const snapshot = createDefaultCrowdSnapshot();
+    const mock = mockChrome({ [STORAGE_KEYS.CROWD_SNAPSHOT]: snapshot });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          ...snapshot,
+          cloudKeywords: [
+            {
+              id: 'kw-import-redos',
+              pattern: '(a+)+$',
+              isRegex: true,
+              scopes: ['text'],
+              enabled: true,
+            },
+          ],
+        }),
+      }))
+    );
+    await expect(refreshSnapshot()).rejects.toThrow();
+    expect(mock.values[STORAGE_KEYS.CROWD_SNAPSHOT]).toEqual(snapshot);
+  });
   it('records permission failures without replacing the usable cache', async () => {
     const config = createDefaultConfig();
     config.customApiBaseUrl = 'https://chosen.example';

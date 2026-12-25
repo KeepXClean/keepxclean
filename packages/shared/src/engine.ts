@@ -171,6 +171,7 @@ const enabledLangGroupSetCache = new WeakMap<
 interface CachedMergedCloudSnapshot {
   ref: KeywordRuleItem;
   id: string;
+  expiresAt: number | undefined;
   enabled: boolean;
   pattern: string;
   isRegex: boolean;
@@ -665,6 +666,7 @@ function getMergedCloudKeywords(
         !item ||
         item !== s.ref ||
         item.id !== s.id ||
+        item.expiresAt !== s.expiresAt ||
         item.enabled !== s.enabled ||
         item.pattern !== s.pattern ||
         item.isRegex !== s.isRegex ||
@@ -692,6 +694,7 @@ function getMergedCloudKeywords(
     snapshots[i] = {
       ref: item,
       id: item?.id ?? '',
+      expiresAt: item?.expiresAt,
       enabled: Boolean(item?.enabled),
       pattern: item?.pattern ?? '',
       isRegex: Boolean(item?.isRegex),
