@@ -664,6 +664,24 @@ async function writeSyncedConfig(config: FilterConfig) {
   scheduleNextTimedMuteAlarm(saved);
 }
 
+// Chunks and their manifest can arrive in either order. Compare both before
+// deleting old data or retrying a write that was based on an earlier read.
+function sameSyncCopy(
+  expected: Record<string, unknown>,
+  current: Record<string, unknown>
+): boolean {
+  if (
+    canonicalJson(expected[SYNC_META_KEY]) !== canonicalJson(current[SYNC_META_KEY])
+  ) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(expected), ...Object.keys(current)]);
+  for (const key of keys) {
+    if (CHUNK_KEY_RE.test(key) && current[key] !== expected[key]) return false;
+  }
+  return true;
+}
+
 async function pushLocalPayload(
   config: FilterConfig,
   currentMeta: CloudSyncMeta
@@ -723,10 +741,11 @@ async function pushLocalPayload(
   }
 
   let staleKeys: string[];
+  let existing: Record<string, unknown>;
   try {
     // The storage change event can be queued behind this push. Read the
     // committed version before replacing anything, even on a manual push.
-    const existing = await syncArea.get(null);
+    existing = await syncArea.get(null);
     const remote = await decodeRemoteSyncPayload(existing);
     if (remote.kind === 'invalid' || remote.kind === 'incomplete') {
       const failed: CloudSyncMeta = {
@@ -764,8 +783,12 @@ async function pushLocalPayload(
         (key) =>
           Number(key.slice(SYNC_CHUNK_PREFIX.length)) >= remote.meta.chunks
       );
-      if (!orphans.length) throw err;
+      if (!orphans.length || !sameSyncCopy(existing, await syncArea.get(null)))
+        throw err;
       await syncArea.remove(orphans);
+      for (const key of orphans) delete existing[key];
+      staleKeys = staleKeys.filter((key) => hasOwn(existing, key));
+      if (!sameSyncCopy(existing, await syncArea.get(null))) throw err;
       await syncArea.set(batch);
     }
   } catch (err) {
@@ -786,8 +809,8 @@ async function pushLocalPayload(
 
   if (staleKeys.length > 0) {
     try {
-      const latest = (await syncArea.get(SYNC_META_KEY))[SYNC_META_KEY];
-      if (latest?.sha256 === sha256 && latest.deviceId === deviceId) {
+      const committed = { ...existing, ...batch };
+      if (sameSyncCopy(committed, await syncArea.get(null))) {
         await syncArea.remove(staleKeys);
       }
     } catch {

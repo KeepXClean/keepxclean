@@ -130,25 +130,89 @@ describe('cross-device sync (chrome.storage.sync)', () => {
     expect(mock.api.storage.sync.set).not.toHaveBeenCalled();
   });
 
-  it('does not clear newer chunks if a second device writes during cleanup', async () => {
+  it.each(['whole copy', 'trailing chunk'])(
+    'keeps a newer %s arriving during cleanup after a successful write',
+    async (change) => {
+      const base = createDefaultConfig();
+      const large = structuredClone(base);
+      large.rules.keywords.items = Array.from({ length: 12 }, (_, i) => ({
+        id: `topic-${i}`,
+        enabled: true,
+        pattern: 'x'.repeat(700),
+        scopes: ['text'],
+        isRegex: false,
+      }));
+      const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: large });
+      expect((await enableCloudSync()).chunkCount).toBeGreaterThan(1);
+      await writeConfig(base, { skipCloudSync: true });
+      const newer = await buildRemoteSyncRecords({ ...large, locale: 'fr' });
+      const trailingKey = `${SYNC_CHUNK_PREFIX}1`;
+      if (change === 'trailing chunk') newer[trailingKey] = 'incoming chunk';
+      mock.api.storage.sync.set.mockImplementationOnce(async (batch) => {
+        Object.assign(mock.syncValues, batch);
+        if (change === 'whole copy') Object.assign(mock.syncValues, newer);
+        else mock.syncValues[trailingKey] = newer[trailingKey];
+      });
+      await flushCloudSyncPush();
+      if (change === 'whole copy') expect(mock.syncValues).toEqual(newer);
+      expect(mock.syncValues[trailingKey]).toBe(newer[trailingKey]);
+    }
+  );
+
+  it.each(['before cleanup', 'during cleanup', 'chunks first'])(
+    'does not delete or overwrite a newer backup on quota retry (%s)',
+    async (timing) => {
+      const base = createDefaultConfig();
+      const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+      const first = await enableCloudSync();
+      const large = structuredClone(base);
+      large.rules.keywords.items = Array.from({ length: 12 }, (_, i) => ({
+        id: `foreign-${i}`,
+        pattern: 'x'.repeat(700),
+        enabled: true,
+        isRegex: false,
+        scopes: ['text'],
+      }));
+      const newer = await buildRemoteSyncRecords(large);
+      const extra = `${SYNC_CHUNK_PREFIX}${first.chunkCount}`;
+      expect(newer[extra]).toBeDefined();
+      mock.syncValues[extra] = 'leftover from an older backup';
+      await writeConfig({ ...base, locale: 'ja' }, { skipCloudSync: true });
+      const area = mock.api.storage.sync;
+      const remove = area.remove.getMockImplementation()!;
+      area.remove.mockImplementationOnce(async (keys) => {
+        await remove(keys);
+        if (timing === 'during cleanup') Object.assign(mock.syncValues, newer);
+      });
+      area.set.mockClear().mockImplementationOnce(async () => {
+        if (timing === 'before cleanup') Object.assign(mock.syncValues, newer);
+        if (timing === 'chunks first') mock.syncValues[extra] = newer[extra];
+        throw new Error('QUOTA_BYTES exceeded');
+      });
+      await pushCloudSyncNow();
+      expect(mock.syncValues[extra]).toBe(newer[extra]);
+      if (timing !== 'chunks first') expect(mock.syncValues).toEqual(newer);
+      expect(area.set).toHaveBeenCalledTimes(1);
+      expect((await readConfig()).locale).toBe('ja');
+    }
+  );
+
+  it('retries after reclaiming unchanged orphan chunks on total quota', async () => {
     const base = createDefaultConfig();
-    const large = structuredClone(base);
-    large.rules.keywords.items = Array.from({ length: 12 }, (_, i) => ({
-      id: `topic-${i}`,
-      enabled: true,
-      pattern: 'x'.repeat(700),
-      scopes: ['text'],
-      isRegex: false,
-    }));
-    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: large });
-    expect((await enableCloudSync()).chunkCount).toBeGreaterThan(1);
-    await writeConfig(base, { skipCloudSync: true });
-    const newer = await buildRemoteSyncRecords({ ...large, locale: 'fr' });
-    mock.api.storage.sync.set.mockImplementationOnce(async (batch) => {
-      Object.assign(mock.syncValues, batch, newer);
-    });
-    await flushCloudSyncPush();
-    expect(mock.syncValues).toEqual(newer);
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+    await enableCloudSync();
+    const orphan = `${SYNC_CHUNK_PREFIX}20`;
+    mock.syncValues[orphan] = 'old data';
+    await writeConfig({ ...base, locale: 'fr' }, { skipCloudSync: true });
+    const area = mock.api.storage.sync;
+    area.set
+      .mockClear()
+      .mockRejectedValueOnce(new Error('QUOTA_BYTES exceeded'));
+    expect((await pushCloudSyncNow()).status).toBe('synced');
+    expect(area.set).toHaveBeenCalledTimes(2);
+    expect(area.remove).toHaveBeenCalledTimes(1);
+    expect(mock.syncValues[orphan]).toBeUndefined();
+    expect(reassembleSyncChunks(mock.syncValues).status).toBe('ok');
   });
 
   it('leaves the entire committed backup intact if a smaller write hits total quota', async () => {

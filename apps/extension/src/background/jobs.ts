@@ -893,9 +893,12 @@ async function shareImport(
       const viewer = await viewerFor(job.tabId, job.viewerUid);
       // Viewer confirmation may take several seconds. Recheck consent and the
       // current list immediately before submitting, including on manual retry.
-      const { latest, post } = await prepareCommunityPost(config);
-      const current = (await getImports()).find((x) => x.id === id);
-      if (current?.status !== 'sharing' || current.cancelRequested) return;
+      const { latest, currentImport, post } = await prepareCommunityPost(
+        config,
+        id
+      );
+      if (currentImport?.status !== 'sharing' || currentImport.cancelRequested)
+        return;
       const e = getErrors(latest.locale);
       targets = batch.filter((uid) =>
         isPermanentBlock(latest.localBlocklistUids[uid])

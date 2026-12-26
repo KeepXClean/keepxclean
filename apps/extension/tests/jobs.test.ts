@@ -154,6 +154,54 @@ describe('durable operation boundaries', () => {
       'cancelled'
     );
   });
+  it('honors an opt-out while reading the import status before sending', async () => {
+    const config = await readConfig();
+    config.enableCrowdReport = true;
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = {
+      '7': { restId: '123', accountAgeDays: 365, reporterHash: 'a'.repeat(64) },
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const viewer = { ok: true, viewerUid: '123' };
+    let confirmed = false;
+    mock.api.tabs.sendMessage
+      .mockImplementationOnce(async () => ({
+        ...viewer,
+        ids: ['555'],
+        nextCursor: '0',
+      }))
+      .mockResolvedValueOnce(viewer)
+      .mockImplementationOnce(async () => {
+        confirmed = true;
+        return viewer;
+      });
+    const storage = mock.api.storage.local;
+    const get = storage.get.getMockImplementation()!;
+    let optedOut = false;
+    storage.get.mockImplementation(async (keys) => {
+      const readsImports =
+        keys === UI_KEYS.imports ||
+        (Array.isArray(keys) && keys.includes(UI_KEYS.imports));
+      if (confirmed && readsImports && !optedOut) {
+        optedOut = true;
+        const latest = mock.values[STORAGE_KEYS.CONFIG] as typeof config;
+        await storage.set({
+          [STORAGE_KEYS.CONFIG]: { ...latest, enableCrowdReport: false },
+        });
+      }
+      return get(keys);
+    });
+    const id = await startImport(7);
+    const current = () => (mock.values[UI_KEYS.imports] as ImportJob[])[0];
+    await vi.waitFor(() => expect(current().status).toBe('preview'));
+    await applyImport(id, true, false);
+    await vi.waitFor(() => expect(current().status).toBe('done'));
+    expect(optedOut).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(current()).toMatchObject({ localAdded: 1, communityAdded: 0 });
+    expect((await readConfig()).localBlocklistUids['555']).toBeDefined();
+  });
   it('does not post an import cancelled while waiting for viewer confirmation', async () => {
     const config = await readConfig();
     config.enableCrowdReport = true;
