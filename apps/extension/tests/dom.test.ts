@@ -77,6 +77,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('content lifecycle', () => {
+  it('ignores UI-only insertions but reacts to page links and added content', async () => {
+    const article = fixture();
+    const frame = vi.fn(() => 1);
+    vi.stubGlobal('requestAnimationFrame', frame);
+    const controller = new DomController('');
+    controller.start();
+    try {
+      frame.mockClear();
+      const ui = document.createElement('div');
+      ui.dataset.kxcUi = 'true';
+      article.append(ui);
+      await Promise.resolve();
+      expect(frame).not.toHaveBeenCalled();
+      article.querySelector('a')!.href = '/another/status/222';
+      article.append(document.createElement('span'));
+      await Promise.resolve();
+      expect(frame).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.dispose();
+    }
+  });
   it('restores only extension hiding when disabled or whitelisted', () => {
     const article = fixture();
     article.style.opacity = '.8';

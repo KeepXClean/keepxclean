@@ -31,6 +31,7 @@ describe('Feature 29: Real-time Community Defense Board', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (root) {
       act(() => {
         root?.unmount();
@@ -42,6 +43,52 @@ describe('Feature 29: Real-time Community Defense Board', () => {
     globalThis.fetch = originalFetch;
     window.matchMedia = originalMatchMedia;
     vi.restoreAllMocks();
+  });
+
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'does not present invalid counters (%s) as live data',
+    async (totalVotes) => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ ...FALLBACK_STATS, totalVotes }),
+      });
+      await act(async () => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <CommunityStats />
+          </I18nProvider>
+        );
+      });
+      expect(container.querySelector('[role="status"]')?.className).toContain(
+        'fallback'
+      );
+    }
+  );
+
+  it('times out stalled response bodies and lets the user retry', async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn().mockImplementation(async (_url, { signal }) => ({
+      ok: true,
+      json: () =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    }));
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <CommunityStats />
+        </I18nProvider>
+      );
+    });
+    const retry = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Retry sync"]'
+    )!;
+    expect(retry.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4001);
+    });
+    expect(retry.disabled).toBe(false);
   });
 
   it('fetches live stats and displays synchronized status', async () => {

@@ -1320,6 +1320,21 @@ export async function pruneLocalTelemetryCaches(
   }
 }
 
+export async function readBadgeState() {
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.CONFIG,
+    UI_KEYS.stats,
+  ]);
+  const config =
+    data[STORAGE_KEYS.CONFIG] === undefined
+      ? createDefaultConfig()
+      : validateConfig(data[STORAGE_KEYS.CONFIG]);
+  return {
+    enabled: config.enabled,
+    todayBlocked: rollStats(data[UI_KEYS.stats] ?? defaultStats()).todayBlocked,
+  };
+}
+
 export async function readState(): Promise<AppState> {
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.CONFIG,
@@ -1329,7 +1344,12 @@ export async function readState(): Promise<AppState> {
     STORAGE_KEYS.PROTECTED_ANCHORS,
     STORAGE_KEYS.TOP_SIGNALS,
     STORAGE_KEYS.ABOUT_ACCOUNTS,
-    ...Object.values(UI_KEYS),
+    UI_KEYS.sync,
+    UI_KEYS.cloudSync,
+    UI_KEYS.health,
+    UI_KEYS.stats,
+    UI_KEYS.operations,
+    UI_KEYS.imports,
   ]);
   const config =
     data[STORAGE_KEYS.CONFIG] === undefined
@@ -1371,7 +1391,7 @@ export async function readState(): Promise<AppState> {
 }
 
 export async function appendLogs(entries: InterceptionLogEntry[]) {
-  if (!Array.isArray(entries)) return;
+  if (!Array.isArray(entries) || !entries.length) return;
   const data = await chrome.storage.local.get([
     STORAGE_KEYS.INTERCEPTION_LOGS,
     UI_KEYS.stats,
@@ -1387,12 +1407,13 @@ export async function appendLogs(entries: InterceptionLogEntry[]) {
   const seenRaw: unknown[] = Array.isArray(data[UI_KEYS.seenTweets])
     ? data[UI_KEYS.seenTweets]
     : [];
-  const seen = new Set<string>([
-    ...seenRaw.filter((id): id is string => typeof id === 'string'),
-    ...old
-      .map((x) => x?.tweetId)
-      .filter((id): id is string => typeof id === 'string'),
-  ]);
+  const seen = new Set(
+    seenRaw.filter((id): id is string => typeof id === 'string')
+  );
+  const storedCount = seen.size;
+  for (const log of old) {
+    if (typeof log?.tweetId === 'string') seen.add(log.tweetId);
+  }
   const fresh: InterceptionLogEntry[] = [];
   const limit = Math.min(entries.length, MAX_LOG_BATCH);
   for (let i = 0; i < limit; i++) {
@@ -1409,6 +1430,15 @@ export async function appendLogs(entries: InterceptionLogEntry[]) {
     if (!clean || seen.has(clean.tweetId)) continue;
     seen.add(clean.tweetId);
     fresh.push(clean);
+  }
+  if (!fresh.length && data[UI_KEYS.stats]?.todayDate === localDate()) {
+    // Ads can evict IDs that are still visible. Keep them after a history clear.
+    if (seen.size !== storedCount) {
+      await chrome.storage.local.set({
+        [UI_KEYS.seenTweets]: [...seen].slice(-10000),
+      });
+    }
+    return;
   }
   const stats = rollStats(data[UI_KEYS.stats] ?? defaultStats());
   if (

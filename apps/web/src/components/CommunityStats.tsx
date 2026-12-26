@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Users, Ban, CheckCircle2, Globe, RefreshCw } from 'lucide-react';
 import { useI18n } from '../locales';
 import { API_STATS_URL } from '../config';
@@ -28,19 +28,13 @@ export function CommunityStats() {
     votes: FALLBACK_STATS.totalVotes,
   });
 
-  const fetchStats = async (externalSignal?: AbortSignal) => {
+  const activeRequest = useRef<AbortController | null>(null);
+  const fetchStats = async () => {
+    activeRequest.current?.abort();
     setIsLoading(true);
     const controller = new AbortController();
+    activeRequest.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    const onExternalAbort = () => controller.abort();
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        controller.abort();
-      } else {
-        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-      }
-    }
 
     try {
       const res = await fetch(API_STATS_URL, {
@@ -48,17 +42,20 @@ export function CommunityStats() {
         headers: { Accept: 'application/json' },
       });
 
-      clearTimeout(timeoutId);
-
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
 
       const json = await res.json();
+      if (activeRequest.current !== controller) return;
       if (
-        typeof json.totalFlaggedAccounts === 'number' &&
-        typeof json.activeCrowdBlocked === 'number' &&
-        typeof json.totalVotes === 'number'
+        !controller.signal.aborted &&
+        json.ok !== false &&
+        [
+          json.totalFlaggedAccounts,
+          json.activeCrowdBlocked,
+          json.totalVotes,
+        ].every((count) => Number.isSafeInteger(count) && count >= 0)
       ) {
         setStats((prev) => {
           if (
@@ -79,23 +76,24 @@ export function CommunityStats() {
         throw new Error('Invalid schema');
       }
     } catch {
+      if (activeRequest.current !== controller) return;
       // Graceful fallback to fixture
       setStats((prev) => (prev === FALLBACK_STATS ? prev : FALLBACK_STATS));
       setIsLive(false);
     } finally {
       clearTimeout(timeoutId);
-      if (externalSignal) {
-        externalSignal.removeEventListener('abort', onExternalAbort);
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        setIsLoading(false);
       }
-      setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchStats(controller.signal);
+    void fetchStats();
     return () => {
-      controller.abort();
+      activeRequest.current?.abort();
+      activeRequest.current = null;
     };
   }, []);
 
@@ -140,7 +138,10 @@ export function CommunityStats() {
     return () => cancelAnimationFrame(animId);
   }, [stats]);
 
-  const numberFormatter = new Intl.NumberFormat(locale);
+  const numberFormatter = useMemo(
+    () => new Intl.NumberFormat(locale),
+    [locale]
+  );
 
   const metrics = [
     {

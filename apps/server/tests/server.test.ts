@@ -396,6 +396,21 @@ describe('D1 transactional community reporting', () => {
     expect(cachedResponsesAfterQuota).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(['{', '{}'])(
+    'rebuilds unreadable or incomplete R2 snapshots (%s)',
+    async (payload) => {
+      const bucket = await mf.getR2Bucket('SNAPSHOT_BUCKET');
+      await bucket.put('v1/snapshot.json', payload);
+      const response = await requestWorker('/v1/snapshot.json');
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        version: 1,
+        counts: expect.any(Object),
+      });
+      const saved = await bucket.get('v1/snapshot.json');
+      expect(await saved?.json()).toMatchObject({ version: 1 });
+    }
+  );
   it('compiles and serves cached snapshots from D1 snapshot_cache when R2 is not bound', async () => {
     const d1OnlyOverrides: TestEnvOverrides = {
       noR2: true,
@@ -1285,6 +1300,7 @@ describe('D1 0004 lang_group snapshot passthrough, upgrade safety & security inv
   it('BUG-C1-6 regression: isolates broken-regex and malformed D1 cloud_keywords rows without poisoning /v1/snapshot.json', async () => {
     const ids = [
       'hotfix-bad-regex',
+      'hotfix-unsafe-regex',
       'hotfix-empty-pattern',
       'hotfix-empty-id',
       'hotfix-float-exempt',
@@ -1382,6 +1398,12 @@ describe('D1 0004 lang_group snapshot passthrough, upgrade safety & security inv
         )
         .run();
 
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO cloud_keywords (id, pattern, is_regex, scopes, enabled, updated_at)
+         VALUES ('hotfix-unsafe-regex', '(a+)+$', 1, '["text"]', 1, 1700000000000)`
+        )
+        .run();
       const res = await requestWorker('/v1/snapshot.json?fresh=1');
       expect(res.status).toBe(200);
       const snap = (await res.json()) as {
@@ -1389,6 +1411,9 @@ describe('D1 0004 lang_group snapshot passthrough, upgrade safety & security inv
       };
 
       expect(snap.cloudKeywords.find((k) => k.id === 'hotfix-bad-regex')).toBeUndefined();
+      expect(
+        snap.cloudKeywords.find((k) => k.id === 'hotfix-unsafe-regex')
+      ).toBeUndefined();
       expect(
         snap.cloudKeywords.find((k) => k.id === 'hotfix-empty-pattern')
       ).toBeUndefined();

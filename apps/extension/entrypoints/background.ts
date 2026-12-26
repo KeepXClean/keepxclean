@@ -25,6 +25,7 @@ import {
   initializeStorage,
   observeAuthorsInStorage,
   pinTopSignalInStorage,
+  readBadgeState,
   readConfig,
   readState,
   recoverConfig,
@@ -84,18 +85,18 @@ export default defineBackground(() => {
       }));
   const badge = async () => {
     try {
-      const { config, stats } = await readState();
+      const { enabled, todayBlocked } = await readBadgeState();
       await chrome.action.setBadgeText({
-        text: !config.enabled
+        text: !enabled
           ? 'OFF'
-          : stats.todayBlocked
-            ? stats.todayBlocked > 999
+          : todayBlocked
+            ? todayBlocked > 999
               ? '999+'
-              : String(stats.todayBlocked)
+              : String(todayBlocked)
             : '',
       });
       await chrome.action.setBadgeBackgroundColor({
-        color: config.enabled ? '#13865F' : '#607168',
+        color: enabled ? '#13865F' : '#607168',
       });
     } catch {
       await chrome.action.setBadgeText({ text: '!' });
