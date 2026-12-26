@@ -251,6 +251,12 @@ describe('durable operation boundaries', () => {
       corrupt
     );
   });
+  it('signals a badge error when the stored config version is unsupported', async () => {
+    mock.values[STORAGE_KEYS.CONFIG] = { version: 9, enabled: true };
+    await initializeStorage();
+    await expect(readConfig()).rejects.toThrow('version');
+    await expect(readBadgeState()).rejects.toThrow('version');
+  });
   it('reads only configuration and current statistics for the toolbar badge', async () => {
     mock.values[UI_KEYS.stats] = { todayDate: localDate(), todayBlocked: 5 };
     expect(await readBadgeState()).toEqual({ enabled: true, todayBlocked: 5 });
@@ -285,6 +291,41 @@ describe('durable operation boundaries', () => {
     expect(
       (mock.values[UI_KEYS.stats] as { totalBlocked: number }).totalBlocked
     ).toBe(1);
+  });
+  it('restores a visible ID evicted by ads before history is cleared', async () => {
+    await initializeStorage();
+    const log = {
+      id: 'old',
+      tweetId: '789',
+      authorUid: '456',
+      authorScreenName: '',
+      authorName: '',
+      tweetSnippet: 'sample',
+      scene: 'timeline' as const,
+      ruleId: 'keyword' as const,
+      reasonText: 'sample',
+      timestamp: Date.now(),
+    };
+    await appendLogs([log]);
+    // Ads use the same 10,000-ID window without displacing the visible log.
+    for (let batch = 0; batch < 5; batch++) {
+      const ads = Array.from({ length: 2000 }, (_, i) => {
+        const id = String(1000 + batch * 2000 + i);
+        return { ...log, id, tweetId: id, ruleId: 'promoted_ad' as const };
+      });
+      await appendLogs(ads);
+    }
+    expect(mock.values[UI_KEYS.seenTweets]).not.toContain(log.tweetId);
+    expect(mock.values[STORAGE_KEYS.INTERCEPTION_LOGS]).toHaveLength(1);
+    await appendLogs([log]);
+    await mock.api.storage.local.set({ [STORAGE_KEYS.INTERCEPTION_LOGS]: [] });
+    await appendLogs([log]);
+    expect(mock.values[STORAGE_KEYS.INTERCEPTION_LOGS]).toEqual([]);
+    expect(mock.values[UI_KEYS.stats]).toMatchObject({
+      totalBlocked: 1,
+      totalAdsHidden: 10000,
+    });
+    expect(mock.values[UI_KEYS.seenTweets]).toHaveLength(10000);
   });
   it('keeps deduplication after the visible 200-row log window rolls over', async () => {
     await initializeStorage();

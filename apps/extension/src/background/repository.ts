@@ -1325,12 +1325,12 @@ export async function readBadgeState() {
     STORAGE_KEYS.CONFIG,
     UI_KEYS.stats,
   ]);
-  const enabled = data[STORAGE_KEYS.CONFIG]?.enabled;
-  if (enabled !== undefined && typeof enabled !== 'boolean') {
-    throw new Error('Invalid enabled setting');
-  }
+  const config =
+    data[STORAGE_KEYS.CONFIG] === undefined
+      ? createDefaultConfig()
+      : validateConfig(data[STORAGE_KEYS.CONFIG]);
   return {
-    enabled: enabled ?? createDefaultConfig().enabled,
+    enabled: config.enabled,
     todayBlocked: rollStats(data[UI_KEYS.stats] ?? defaultStats()).todayBlocked,
   };
 }
@@ -1407,12 +1407,13 @@ export async function appendLogs(entries: InterceptionLogEntry[]) {
   const seenRaw: unknown[] = Array.isArray(data[UI_KEYS.seenTweets])
     ? data[UI_KEYS.seenTweets]
     : [];
-  const seen = new Set<string>([
-    ...seenRaw.filter((id): id is string => typeof id === 'string'),
-    ...old
-      .map((x) => x?.tweetId)
-      .filter((id): id is string => typeof id === 'string'),
-  ]);
+  const seen = new Set(
+    seenRaw.filter((id): id is string => typeof id === 'string')
+  );
+  const storedCount = seen.size;
+  for (const log of old) {
+    if (typeof log?.tweetId === 'string') seen.add(log.tweetId);
+  }
   const fresh: InterceptionLogEntry[] = [];
   const limit = Math.min(entries.length, MAX_LOG_BATCH);
   for (let i = 0; i < limit; i++) {
@@ -1430,7 +1431,15 @@ export async function appendLogs(entries: InterceptionLogEntry[]) {
     seen.add(clean.tweetId);
     fresh.push(clean);
   }
-  if (!fresh.length && data[UI_KEYS.stats]?.todayDate === localDate()) return;
+  if (!fresh.length && data[UI_KEYS.stats]?.todayDate === localDate()) {
+    // Ads can evict IDs that are still visible. Keep them after a history clear.
+    if (seen.size !== storedCount) {
+      await chrome.storage.local.set({
+        [UI_KEYS.seenTweets]: [...seen].slice(-10000),
+      });
+    }
+    return;
+  }
   const stats = rollStats(data[UI_KEYS.stats] ?? defaultStats());
   if (
     !stats.byRule ||
