@@ -23,7 +23,7 @@ import {
   resetCloudSyncTimers,
 } from '../src/background/cloud-sync';
 import { applyConfigCommand } from '../src/background/config';
-import { startBlock, startImport } from '../src/background/jobs';
+import { applyImport, startBlock, startImport } from '../src/background/jobs';
 import {
   deleteProtectedAnchor,
   enqueue,
@@ -39,6 +39,7 @@ import { computePreMigrationSyncedHashes } from '../src/background/sync-hash';
 import { ContentApp } from '../src/content/ContentApp';
 import { DomController } from '../src/content/dom-controller';
 import { AccountsPage } from '../src/features/accounts/AccountsPage';
+import { ImportWizard } from '../src/features/accounts/ImportWizard';
 import { HistoryPage } from '../src/features/history/HistoryPage';
 import { KeywordsPage } from '../src/features/keywords/KeywordsPage';
 import { RulesPage } from '../src/features/rules/RulesPage';
@@ -106,6 +107,44 @@ async function flushUi() {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
+
+it('previews a temporary mute as a new permanent import and matches the saved count', async () => {
+  const config = createDefaultConfig();
+  const entry = { uid: '501', addedAt: 1, screenName: '' };
+  config.localBlocklistUids['501'] = {
+    ...entry,
+    expiresAt: Date.now() + 60_000,
+  };
+  config.localBlocklistUids['502'] = { ...entry, uid: '502' };
+  const { env, tabId } = await setupUiHarness({ config });
+  env.api.tabs.sendMessage.mockImplementation(async () => ({
+    ok: true,
+    viewerUid: '999999',
+    ids: ['501', '502'],
+    nextCursor: '0',
+  }));
+  const id = await startImport(tabId);
+  await vi.waitFor(async () =>
+    expect((await readState()).imports[0].status).toBe('preview')
+  );
+  await act(async () => {
+    await reload();
+  });
+  const { container } = await renderMounted(
+    <ImportWizard initialJobId={id} onClose={() => {}} />
+  );
+  const counters = Array.from(
+    container.querySelectorAll('.stat strong'),
+    (el) => el.textContent
+  );
+  expect(counters).toEqual(['1', '1', '0']);
+  await act(async () => {
+    await applyImport(id, false, false);
+  });
+  const saved = await readState();
+  expect(saved.imports[0]).toMatchObject({ localAdded: 1, skipped: 1 });
+  expect(saved.config.localBlocklistUids['501'].expiresAt).toBeUndefined();
+});
 
 function setControlValue(
   el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,

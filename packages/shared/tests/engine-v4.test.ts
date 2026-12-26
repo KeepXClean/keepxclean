@@ -535,6 +535,33 @@ describe('Engine v4 (v0.4.0) — Blue-Verified Impression-Farming Reply Defense'
 });
 
 describe('Engine v4 (v0.4.0) — Timed Mute (expiresAt), 3-Source excludeWords & Objective Crowd Tag Inference', () => {
+  it('rechecks a cloud keyword when only its expiration changes in place', () => {
+    const config = createDefaultConfig();
+    config.enableCloudKeywords = true;
+    const snapshot = createDefaultCrowdSnapshot();
+    const nowMs = 1_800_000_000_000;
+    const tweet = makeTweet({ text: 'ShortlivedTopic' });
+    snapshot.cloudKeywords = [
+      {
+        id: 'timed-topic',
+        pattern: tweet.text,
+        isRegex: false,
+        scopes: ['text'],
+        enabled: true,
+        expiresAt: nowMs + 1000,
+      },
+    ];
+    const check = () =>
+      evaluateTweet(tweet, config, snapshot, undefined, false, undefined, {
+        nowMs,
+      }).blocked;
+    expect(check()).toBe(true);
+    snapshot.cloudKeywords[0]!.expiresAt = nowMs;
+    expect(check()).toBe(false);
+    delete snapshot.cloudKeywords[0]!.expiresAt;
+    expect(check()).toBe(true);
+  });
+
   it('enforces real-time expiresAt across keywords, domains, local blocklist, profile badges, and prunes cleanly', () => {
     const t0 = 1_800_000_000_000;
     const cfg = createDefaultConfig('standard');

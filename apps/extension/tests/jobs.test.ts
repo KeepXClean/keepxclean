@@ -6,6 +6,7 @@ import {
 } from '@keepxclean/shared';
 import {
   applyImport,
+  cancelImport,
   changeReason,
   resolveAccount,
   startBlock,
@@ -13,6 +14,7 @@ import {
   undoBlock,
   retryBlock,
   retryImport,
+  submitVerdict,
 } from '../src/background/jobs';
 import {
   appendLogs,
@@ -45,6 +47,200 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('durable operation boundaries', () => {
+  it('honors a sharing opt-out during a pending verdict', async () => {
+    const config = await readConfig();
+    config.enableCrowdReport = true;
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = {
+      '7': { restId: '123', accountAgeDays: 365, reporterHash: 'a'.repeat(64) },
+    };
+    mock.api.tabs.sendMessage.mockImplementationOnce(async () => {
+      mock.values[STORAGE_KEYS.CONFIG] = {
+        ...config,
+        enableCrowdReport: false,
+      };
+      return { ok: true, viewerUid: '123' };
+    });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      submitVerdict({ tabId: 7, targetUid: entry.uid, tag: 'spam' })
+    ).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('runs a native retry queued while the community stage is in progress', async () => {
+    vi.useFakeTimers();
+    const config = await readConfig();
+    config.nativeXSyncMode = 'block';
+    config.enableCrowdReport = true;
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = {
+      '7': { restId: '123', accountAgeDays: 365, reporterHash: 'a'.repeat(64) },
+    };
+    mock.api.tabs.sendMessage.mockRejectedValueOnce(new Error('offline'));
+    let release!: () => void;
+    const fetch = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return {
+        ok: true,
+        json: async () => ({ ok: true, countedPublicly: true }),
+      };
+    });
+    vi.stubGlobal('fetch', fetch);
+    const id = await startBlock(entry, 7);
+    await vi.advanceTimersByTimeAsync(5000);
+    const current = () => (mock.values[UI_KEYS.operations] as Operation[])[0];
+    expect(current()).toMatchObject({
+      nativeX: 'failed',
+      community: 'running',
+    });
+    await retryBlock(id, 'nativeX');
+    release();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(current()).toMatchObject({
+      nativeX: 'succeeded',
+      community: 'succeeded',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each(['allow', 'remove', 'temporary'])(
+    'skips queued external writes after a local change (%s)',
+    async (change) => {
+      vi.useFakeTimers();
+      const config = await readConfig();
+      config.enableCrowdReport = true;
+      config.nativeXSyncMode = 'block';
+      mock.values[STORAGE_KEYS.CONFIG] = config;
+      mock.values[UI_KEYS.viewers] = { '7': { restId: '123' } };
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await startBlock(entry, 7);
+      const next = await readConfig();
+      delete next.localBlocklistUids[entry.uid];
+      if (change === 'allow') next.whitelistUids[entry.uid] = entry;
+      if (change === 'temporary') {
+        next.localBlocklistUids[entry.uid] = {
+          ...entry,
+          expiresAt: Date.now() + 60_000,
+        };
+      }
+      mock.values[STORAGE_KEYS.CONFIG] = next;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mock.api.tabs.sendMessage).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect((mock.values[UI_KEYS.operations] as Operation[])[0]).toMatchObject(
+        {
+          nativeX: 'cancelled',
+          community: 'cancelled',
+        }
+      );
+    }
+  );
+  it('does not turn a pending mute into a block when preferences change', async () => {
+    vi.useFakeTimers();
+    const config = await readConfig();
+    config.nativeXSyncMode = 'mute';
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = { '7': { restId: '123' } };
+    await startBlock(entry, 7);
+    const next = await readConfig();
+    next.nativeXSyncMode = 'block';
+    mock.values[STORAGE_KEYS.CONFIG] = next;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mock.api.tabs.sendMessage).not.toHaveBeenCalled();
+    expect((mock.values[UI_KEYS.operations] as Operation[])[0].nativeX).toBe(
+      'cancelled'
+    );
+  });
+  it('honors an opt-out while reading the import status before sending', async () => {
+    const config = await readConfig();
+    config.enableCrowdReport = true;
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = {
+      '7': { restId: '123', accountAgeDays: 365, reporterHash: 'a'.repeat(64) },
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const viewer = { ok: true, viewerUid: '123' };
+    let confirmed = false;
+    mock.api.tabs.sendMessage
+      .mockImplementationOnce(async () => ({
+        ...viewer,
+        ids: ['555'],
+        nextCursor: '0',
+      }))
+      .mockResolvedValueOnce(viewer)
+      .mockImplementationOnce(async () => {
+        confirmed = true;
+        return viewer;
+      });
+    const storage = mock.api.storage.local;
+    const get = storage.get.getMockImplementation()!;
+    let optedOut = false;
+    storage.get.mockImplementation(async (keys) => {
+      const readsImports =
+        keys === UI_KEYS.imports ||
+        (Array.isArray(keys) && keys.includes(UI_KEYS.imports));
+      if (confirmed && readsImports && !optedOut) {
+        optedOut = true;
+        const latest = mock.values[STORAGE_KEYS.CONFIG] as typeof config;
+        await storage.set({
+          [STORAGE_KEYS.CONFIG]: { ...latest, enableCrowdReport: false },
+        });
+      }
+      return get(keys);
+    });
+    const id = await startImport(7);
+    const current = () => (mock.values[UI_KEYS.imports] as ImportJob[])[0];
+    await vi.waitFor(() => expect(current().status).toBe('preview'));
+    await applyImport(id, true, false);
+    await vi.waitFor(() => expect(current().status).toBe('done'));
+    expect(optedOut).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(current()).toMatchObject({ localAdded: 1, communityAdded: 0 });
+    expect((await readConfig()).localBlocklistUids['555']).toBeDefined();
+  });
+  it('does not post an import cancelled while waiting for viewer confirmation', async () => {
+    const config = await readConfig();
+    config.enableCrowdReport = true;
+    mock.values[STORAGE_KEYS.CONFIG] = config;
+    mock.values[UI_KEYS.viewers] = {
+      '7': { restId: '123', accountAgeDays: 365, reporterHash: 'a'.repeat(64) },
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const viewer = { ok: true, viewerUid: '123' };
+    let release!: () => void;
+    const pending = new Promise<typeof viewer>((resolve) => {
+      release = () => resolve(viewer);
+    });
+    mock.api.tabs.sendMessage
+      .mockImplementationOnce(async () => ({
+        ...viewer,
+        ids: ['555'],
+        nextCursor: '0',
+      }))
+      .mockResolvedValueOnce(viewer)
+      .mockImplementationOnce(() => pending);
+    const id = await startImport(7);
+    const current = () => (mock.values[UI_KEYS.imports] as ImportJob[])[0];
+    await vi.waitFor(() => expect(current().status).toBe('preview'));
+    await applyImport(id, true, false);
+    await vi.waitFor(() =>
+      expect(mock.api.tabs.sendMessage).toHaveBeenCalledTimes(3)
+    );
+    await cancelImport(id);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(current()).toMatchObject({
+      status: 'cancelled',
+      ids: [],
+      failedBatches: [],
+    });
+  });
   it('waits for the undo window and keeps native success independent from a non-counted community submission', async () => {
     vi.useFakeTimers();
     const config = await readConfig();
@@ -141,7 +337,13 @@ describe('durable operation boundaries', () => {
       communityAdded: 500,
       failedBatches: [ids.slice(500)],
     });
-    await retryImport(id);
+    const retries = await Promise.allSettled([
+      retryImport(id),
+      retryImport(id),
+    ]);
+    expect(
+      retries.filter((result) => result.status === 'fulfilled')
+    ).toHaveLength(1);
     await vi.waitFor(() =>
       expect((mock.values[UI_KEYS.imports] as ImportJob[])[0].status).toBe(
         'done'
@@ -195,6 +397,7 @@ describe('durable operation boundaries', () => {
       b = await startBlock(entry, 7);
     expect(a).toBe(b);
     expect((mock.values[UI_KEYS.operations] as Operation[]).length).toBe(1);
+    expect(mock.api.alarms.create).not.toHaveBeenCalled();
   });
   it('imports more than 500 locally, preserves whitelist conflicts, and never shares when disabled', async () => {
     const config = await readConfig();

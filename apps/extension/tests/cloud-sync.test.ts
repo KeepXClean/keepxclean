@@ -48,6 +48,7 @@ import {
 import { ERROR_LOCALES } from '../src/i18n/errors';
 import { UI_KEYS } from '../src/services/model';
 import { mockChrome } from './mock-chrome';
+import { TIMED_MUTE_PRUNE_ALARM } from '../src/background/jobs';
 
 async function buildRemoteSyncRecords(
   config: FilterConfig,
@@ -81,6 +82,203 @@ afterEach(async () => {
 });
 
 describe('cross-device sync (chrome.storage.sync)', () => {
+  it.each(['automatic', 'manual'])(
+    'preserves both edits if a foreign write arrives before the storage event (%s)',
+    async (mode) => {
+      const push = mode === 'manual' ? pushCloudSyncNow : flushCloudSyncPush;
+      const base = createDefaultConfig();
+      const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+      await enableCloudSync();
+      await writeConfig({ ...base, locale: 'ja' }, { skipCloudSync: true });
+      const remote = await buildRemoteSyncRecords({ ...base, locale: 'fr' });
+      Object.assign(mock.syncValues, remote);
+      const result = await push();
+      expect(result).toMatchObject({
+        status: 'conflict',
+        enabled: false,
+        pendingRemote: { locale: 'fr' },
+      });
+      expect(mock.syncValues).toEqual(remote);
+      expect((await readConfig()).locale).toBe('ja');
+    }
+  );
+
+  it('schedules expiration for newly pulled rules without echoing them to sync', async () => {
+    const base = createDefaultConfig();
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+    await enableCloudSync();
+    const remote = structuredClone(base);
+    const expiresAt = Date.now() + 60_000;
+    remote.rules.keywords.items.push({
+      id: 'short-lived',
+      enabled: true,
+      isRegex: false,
+      pattern: 'temporary',
+      expiresAt,
+      scopes: ['text'],
+    });
+    Object.assign(mock.syncValues, await buildRemoteSyncRecords(remote));
+    mock.api.storage.sync.set.mockClear();
+    await pullCloudSyncIfEnabled();
+    expect((await readConfig()).rules.keywords.items[0]?.expiresAt).toBe(
+      expiresAt
+    );
+    expect(mock.api.alarms.create).toHaveBeenCalledWith(
+      TIMED_MUTE_PRUNE_ALARM,
+      { when: expiresAt + 250 }
+    );
+    expect(mock.api.storage.sync.set).not.toHaveBeenCalled();
+  });
+
+  it.each(['whole copy', 'trailing chunk'])(
+    'keeps a newer %s arriving during cleanup after a successful write',
+    async (change) => {
+      const base = createDefaultConfig();
+      const large = structuredClone(base);
+      large.rules.keywords.items = Array.from({ length: 12 }, (_, i) => ({
+        id: `topic-${i}`,
+        enabled: true,
+        pattern: 'x'.repeat(700),
+        scopes: ['text'],
+        isRegex: false,
+      }));
+      const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: large });
+      expect((await enableCloudSync()).chunkCount).toBeGreaterThan(1);
+      await writeConfig(base, { skipCloudSync: true });
+      const newer = await buildRemoteSyncRecords({ ...large, locale: 'fr' });
+      const trailingKey = `${SYNC_CHUNK_PREFIX}1`;
+      if (change === 'trailing chunk') newer[trailingKey] = 'incoming chunk';
+      mock.api.storage.sync.set.mockImplementationOnce(async (batch) => {
+        Object.assign(mock.syncValues, batch);
+        if (change === 'whole copy') Object.assign(mock.syncValues, newer);
+        else mock.syncValues[trailingKey] = newer[trailingKey];
+      });
+      await flushCloudSyncPush();
+      if (change === 'whole copy') expect(mock.syncValues).toEqual(newer);
+      expect(mock.syncValues[trailingKey]).toBe(newer[trailingKey]);
+    }
+  );
+
+  it.each(['before cleanup', 'during cleanup', 'chunks first'])(
+    'does not delete or overwrite a newer backup on quota retry (%s)',
+    async (timing) => {
+      const base = createDefaultConfig();
+      const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+      const first = await enableCloudSync();
+      const large = structuredClone(base);
+      large.rules.keywords.items = Array.from({ length: 12 }, (_, i) => ({
+        id: `foreign-${i}`,
+        pattern: 'x'.repeat(700),
+        enabled: true,
+        isRegex: false,
+        scopes: ['text'],
+      }));
+      const newer = await buildRemoteSyncRecords(large);
+      const extra = `${SYNC_CHUNK_PREFIX}${first.chunkCount}`;
+      expect(newer[extra]).toBeDefined();
+      mock.syncValues[extra] = 'leftover from an older backup';
+      await writeConfig({ ...base, locale: 'ja' }, { skipCloudSync: true });
+      const area = mock.api.storage.sync;
+      const remove = area.remove.getMockImplementation()!;
+      area.remove.mockImplementationOnce(async (keys) => {
+        await remove(keys);
+        if (timing === 'during cleanup') Object.assign(mock.syncValues, newer);
+      });
+      area.set.mockClear().mockImplementationOnce(async () => {
+        if (timing === 'before cleanup') Object.assign(mock.syncValues, newer);
+        if (timing === 'chunks first') mock.syncValues[extra] = newer[extra];
+        throw new Error('QUOTA_BYTES exceeded');
+      });
+      await pushCloudSyncNow();
+      expect(mock.syncValues[extra]).toBe(newer[extra]);
+      if (timing !== 'chunks first') expect(mock.syncValues).toEqual(newer);
+      expect(area.set).toHaveBeenCalledTimes(1);
+      expect((await readConfig()).locale).toBe('ja');
+    }
+  );
+
+  it('retries after reclaiming unchanged orphan chunks on total quota', async () => {
+    const base = createDefaultConfig();
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+    await enableCloudSync();
+    const orphan = `${SYNC_CHUNK_PREFIX}20`;
+    mock.syncValues[orphan] = 'old data';
+    await writeConfig({ ...base, locale: 'fr' }, { skipCloudSync: true });
+    const area = mock.api.storage.sync;
+    area.set
+      .mockClear()
+      .mockRejectedValueOnce(new Error('QUOTA_BYTES exceeded'));
+    expect((await pushCloudSyncNow()).status).toBe('synced');
+    expect(area.set).toHaveBeenCalledTimes(2);
+    expect(area.remove).toHaveBeenCalledTimes(1);
+    expect(mock.syncValues[orphan]).toBeUndefined();
+    expect(reassembleSyncChunks(mock.syncValues).status).toBe('ok');
+  });
+
+  it('leaves the entire committed backup intact if a smaller write hits total quota', async () => {
+    const large = createDefaultConfig();
+    large.rules.keywords.items = Array.from({ length: 10 }, (_, i) => ({
+      id: `large-${i}`,
+      pattern: 'x'.repeat(700),
+      enabled: true,
+      isRegex: false,
+      scopes: ['text'],
+    }));
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: large });
+    expect((await enableCloudSync()).chunkCount).toBeGreaterThan(1);
+    const before = structuredClone(mock.syncValues);
+    await writeConfig(createDefaultConfig(), { skipCloudSync: true });
+    mock.api.storage.sync.set.mockRejectedValue(
+      new Error('QUOTA_BYTES exceeded')
+    );
+    expect((await pushCloudSyncNow()).status).toBe('quota_exceeded');
+    expect(reassembleSyncChunks(mock.syncValues).status).toBe('ok');
+    expect(mock.syncValues).toEqual(before);
+  });
+
+  it('preserves incoming chunks when enabling sync before the first manifest arrives', async () => {
+    const base = createDefaultConfig();
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+    const remote = await buildRemoteSyncRecords({ ...base, locale: 'fr' });
+    Object.assign(mock.syncValues, remote);
+    delete mock.syncValues[SYNC_META_KEY];
+    await enableCloudSync();
+    expect(mock.api.storage.sync.set).not.toHaveBeenCalled();
+    mock.syncValues[SYNC_META_KEY] = remote[SYNC_META_KEY];
+    const result = await enableCloudSync();
+    expect(result.status).toBe('conflict');
+    expect(result.pendingRemote?.locale).toBe('fr');
+  });
+
+  it('does not write over a partially delivered remote update', async () => {
+    const base = createDefaultConfig();
+    const mock = mockChrome({ [STORAGE_KEYS.CONFIG]: base });
+    await enableCloudSync();
+    await writeConfig({ ...base, locale: 'ja' }, { skipCloudSync: true });
+    const remote = await buildRemoteSyncRecords({ ...base, locale: 'fr' });
+    Object.assign(mock.syncValues, remote);
+    delete mock.syncValues[`${SYNC_CHUNK_PREFIX}0`];
+    mock.api.storage.sync.set.mockClear();
+    await flushCloudSyncPush();
+    expect(mock.api.storage.sync.set).not.toHaveBeenCalled();
+    Object.assign(mock.syncValues, remote);
+    await pullCloudSyncIfEnabled();
+    expect((await readCloudSyncMeta()).status).toBe('conflict');
+  });
+
+  it('applies the same keyword checks to incoming settings as a file import', () => {
+    const payload = extractSyncedPayload(createDefaultConfig());
+    payload.rules.keywords.items.push({
+      id: 'kw-import-redos',
+      pattern: '(a+)+$',
+      isRegex: true,
+      scopes: ['text'],
+      enabled: true,
+    });
+    expect(() => validateSyncedPayload(payload)).toThrow();
+    payload.rules.keywords.items[0]!.pattern = '^.*giveaway.*$';
+    expect(() => validateSyncedPayload(payload)).not.toThrow();
+  });
   it('stays disabled by default and never writes to storage.sync on local config updates', async () => {
     const mock = mockChrome({});
     setOnConfigWrittenHook(() => scheduleCloudSyncPush());

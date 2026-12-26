@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, ExternalLink, Loader2 } from 'lucide-react';
 import { formatCount, useI18n, useXRayUiI18n } from '../../i18n';
 import { command } from '../../services/client';
+import { isPermanentBlock } from '../../services/model';
 import { mutate, useApp } from '../../state/store';
 import {
   Banner,
@@ -58,7 +59,8 @@ export function ImportWizard({
     }
   }
   const duplicates =
-    job?.ids.filter((uid) => config.localBlocklistUids[uid]).length ?? 0;
+    job?.ids.filter((uid) => isPermanentBlock(config.localBlocklistUids[uid]))
+      .length ?? 0;
   const conflicts =
     job?.ids.filter((uid) => config.whitelistUids[uid]).length ?? 0;
   const fresh = (job?.ids.length ?? 0) - duplicates - (move ? 0 : conflicts);
@@ -114,7 +116,7 @@ export function ImportWizard({
                   mutate({
                     type: 'import.apply',
                     id: job.id,
-                    share,
+                    share: share && config.enableCrowdReport,
                     moveConflicts: move,
                   })
                 )
@@ -251,7 +253,7 @@ export function ImportWizard({
             <label className="check-label">
               <input
                 type="checkbox"
-                checked={share}
+                checked={share && config.enableCrowdReport}
                 disabled={!config.enableCrowdReport}
                 onChange={(e) => setShare(e.target.checked)}
               />

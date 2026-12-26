@@ -213,6 +213,15 @@ export default defineContentScript({
       }
     }
 
+    function readAccountId(raw: unknown): string {
+      if (typeof raw === 'string' && /^\d{1,25}$/.test(raw)) return raw;
+      if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0) {
+        return String(raw);
+      }
+      // Preserve invalid rows for the import preview's rejected-record count.
+      return '';
+    }
+
     function getTwidUid(): string {
       try {
         const match = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/);
@@ -452,7 +461,7 @@ export default defineContentScript({
       const legacy = viewerResult.legacy ?? {};
       const core = viewerResult.core ?? {};
       const relCounts = viewerResult.relationship_counts ?? {};
-      const restId = String(viewerResult.rest_id ?? legacy.id_str ?? '');
+      const restId = readAccountId(viewerResult.rest_id ?? legacy.id_str);
       const screenName = String(core.screen_name ?? legacy.screen_name ?? '');
       const createdAt = String(core.created_at ?? legacy.created_at ?? '');
       const createdAtMs =
@@ -1058,7 +1067,7 @@ export default defineContentScript({
                   return;
                 }
                 if (
-                  String(response?.id_str ?? response?.id ?? '') ===
+                  readAccountId(response?.id_str ?? response?.id) ===
                     blockedUserId &&
                   response?.blocking === true &&
                   !response?.errors?.length
@@ -1191,7 +1200,7 @@ export default defineContentScript({
               .json()
               .then((body) => {
                 if (
-                  String(body?.id_str ?? body?.id ?? '') === blockedUserId &&
+                  readAccountId(body?.id_str ?? body?.id) === blockedUserId &&
                   body?.blocking === true &&
                   !body?.errors?.length
                 ) {
@@ -2089,13 +2098,14 @@ export default defineContentScript({
             const match = Array.isArray(body?.users)
               ? body.users.find(
                   (u: Record<string, unknown>) =>
-                    String(u?.screen_name ?? '').toLowerCase() ===
-                      targetLower && /^\d{1,25}$/.test(String(u?.id_str ?? ''))
+                    typeof u?.screen_name === 'string' &&
+                    u.screen_name.toLowerCase() === targetLower &&
+                    readAccountId(u.id_str) !== ''
                 )
               : undefined;
             if (match) {
               const user = {
-                uid: String(match.id_str),
+                uid: readAccountId(match.id_str),
                 screenName: String(match.screen_name),
                 name: match.name ? String(match.name) : undefined,
                 avatarUrl:
@@ -2802,7 +2812,7 @@ export default defineContentScript({
           return;
         }
         if (isBlock) {
-          const returnedUid = String(data?.id_str ?? data?.id ?? '');
+          const returnedUid = readAccountId(data?.id_str ?? data?.id);
           if (returnedUid !== targetUid || data?.blocking !== true) {
             reply({
               ok: false,
@@ -2813,7 +2823,7 @@ export default defineContentScript({
           }
           reply({ ok: true, viewerUid });
         } else if (isMute) {
-          const returnedUid = String(data?.id_str ?? data?.id ?? '');
+          const returnedUid = readAccountId(data?.id_str ?? data?.id);
           if (returnedUid !== targetUid || data?.muting !== true) {
             reply({
               ok: false,
@@ -2833,7 +2843,7 @@ export default defineContentScript({
           reply({
             ok: true,
             viewerUid,
-            ids: data.ids.map(String),
+            ids: data.ids.map(readAccountId),
             nextCursor: data.next_cursor_str,
           });
         }

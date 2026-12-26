@@ -156,6 +156,10 @@ export interface Operation {
   savedEntry?: AccountListEntry;
   cancelled?: boolean;
 }
+export function isPermanentBlock(entry?: AccountListEntry): boolean {
+  return entry !== undefined && entry.expiresAt === undefined;
+}
+
 export interface ImportJob {
   id: string;
   tabId: number;
